@@ -3,6 +3,7 @@ package ec.edu.uce.meditrack.identity.adapters.ldap;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ec.edu.uce.meditrack.identity.TestDirectory;
 import ec.edu.uce.meditrack.identity.domain.Credentials;
 import ec.edu.uce.meditrack.identity.domain.DirectoryAccount;
 import ec.edu.uce.meditrack.identity.domain.DirectoryUnavailableException;
@@ -14,13 +15,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
-import org.testcontainers.images.builder.ImageFromDockerfile;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -31,19 +29,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Testcontainers(disabledWithoutDocker = true)
 class SambaDirectoryIntegrationTest {
 
-    private static final String SECRETS = "/var/lib/samba/meditrack-secrets/";
-    private static final String CA_IN_CONTAINER = "/var/lib/samba/private/tls/ca.crt";
-
-    // The Testcontainers extension starts and closes this container, which the compiler cannot see
-    @SuppressWarnings("resource")
     @Container
-    private static final GenericContainer<?> SAMBA = new GenericContainer<>(
-                    new ImageFromDockerfile("meditrack/samba-ad-test", false)
-                            .withFileFromPath(".", Path.of("../../deploy/samba-ad")))
-            // The certificate of the controller names this host, as in the Compose service
-            .withCreateContainerCmdModifier(command -> command.withHostName("dc1"))
-            .withExposedPorts(636)
-            .waitingFor(Wait.forHealthcheck().withStartupTimeout(Duration.ofMinutes(5)));
+    private static final GenericContainer<?> SAMBA = TestDirectory.newContainer();
 
     @TempDir
     private static Path certificates;
@@ -53,13 +40,9 @@ class SambaDirectoryIntegrationTest {
 
     @BeforeAll
     static void readTheGeneratedSecrets() throws Exception {
-        passwords = read(SECRETS + "synthetic-users.csv")
-                .lines()
-                .skip(1)
-                .map(line -> line.split(","))
-                .collect(Collectors.toMap(fields -> fields[0], fields -> fields[1]));
+        passwords = TestDirectory.passwords(SAMBA);
         certificateAuthority = certificates.resolve("directory-ca.pem");
-        Files.writeString(certificateAuthority, read(CA_IN_CONTAINER));
+        Files.writeString(certificateAuthority, read(TestDirectory.CA_CERTIFICATE));
     }
 
     @Test
@@ -98,7 +81,7 @@ class SambaDirectoryIntegrationTest {
 
     @Test
     void rejectsADirectoryAccountOutsideTheMediTrackBranch() throws Exception {
-        String password = read(SECRETS + "administrator-password").strip();
+        String password = read(TestDirectory.SECRETS + "administrator-password").strip();
 
         assertThatThrownBy(() -> signIn("Administrator", password))
                 .isInstanceOf(InvalidCredentialsException.class);
@@ -152,6 +135,6 @@ class SambaDirectoryIntegrationTest {
     }
 
     private static String read(String file) throws IOException, InterruptedException {
-        return SAMBA.execInContainer("cat", file).getStdout();
+        return TestDirectory.read(SAMBA, file);
     }
 }
