@@ -2,7 +2,7 @@
 
 Spring Boot service (Java 21, hexagonal architecture) for login against Active Directory over LDAPS, RS256 tokens, JWKS, roles, facility scopes and service tokens.
 
-> Status: the directory adapter and the database schema are implemented. There is no login endpoint yet; only the health endpoint is available.
+> Status: sign-in with Active Directory and RS256 access tokens are implemented. The public keys (JWKS) and the service tokens are not available yet.
 
 ## Run
 
@@ -14,8 +14,12 @@ docker compose -f deploy/compose/docker-compose.yml up -d --wait postgres-ms01
 
 DB_PASSWORD="$MS01_DB_PASSWORD" \
 FLYWAY_LOCATIONS=classpath:db/migration,classpath:db/seed \
+JWT_EPHEMERAL_KEY=true \
 ./gradlew :services:ms01-identity:bootRun
 ```
+
+The service does not start without a signing key. `JWT_EPHEMERAL_KEY=true` generates a temporary one,
+only for local development.
 
 In another terminal:
 
@@ -25,17 +29,67 @@ curl http://localhost:8081/actuator/health
 
 Expected response: `"status":"UP"`, which includes the state of the database. The directory is contacted only when somebody signs in, so the service also starts without it.
 
-## Connect to the local directory
+## Sign in with the local directory
 
-Start the Samba controller and export the certificate of its authority. In Git Bash, from the repository root:
+Start the database and the Samba controller, export the certificate of its authority and run the
+service. In Git Bash, from the repository root:
 
 ```bash
+export MS01_DB_PASSWORD='choose-a-local-password'
 docker compose -f deploy/compose/docker-compose.yml up -d --wait
 MSYS_NO_PATHCONV=1 docker compose -f deploy/compose/docker-compose.yml cp \
   samba-ad:/var/lib/samba/private/tls/ca.crt ./meditrack-local-ca.crt
-DB_PASSWORD="$MS01_DB_PASSWORD" LDAP_CA_CERTIFICATE="$(pwd -W)/meditrack-local-ca.crt" \
-  ./gradlew :services:ms01-identity:bootRun
+
+DB_PASSWORD="$MS01_DB_PASSWORD" \
+FLYWAY_LOCATIONS=classpath:db/migration,classpath:db/seed \
+JWT_EPHEMERAL_KEY=true \
+LDAP_CA_CERTIFICATE="$(pwd -W)/meditrack-local-ca.crt" \
+./gradlew :services:ms01-identity:bootRun
 ```
+
+The passwords of the synthetic users are generated inside the container; see
+`deploy/samba-ad/README.md`. In another terminal, read one without showing it and sign in:
+
+```bash
+read -rsp 'Password of physician01: ' PASSWORD; echo
+curl -i http://localhost:8081/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d "{\"username\":\"physician01\",\"password\":\"$PASSWORD\"}"
+```
+
+A token is a credential: do not publish it in screenshots, issues or logs.
+
+MediTrack links each account with the identifier of its directory account at the first sign-in. If
+the directory is created again, the identifiers change: delete the database volume too.
+
+## API
+
+| Method and path | Access | Description |
+| --- | --- | --- |
+| `POST /api/v1/auth/login` | Public | Body `{"username","password"}` |
+| `GET /actuator/health` | Public | State of the service |
+| `GET /swagger-ui.html` | Public | Swagger UI |
+| `GET /v3/api-docs` | Public | OpenAPI description |
+
+A successful login answers `200`:
+
+```json
+{"access_token": "<signed token>", "token_type": "Bearer", "expires_in": 900}
+```
+
+| Status | Meaning |
+| --- | --- |
+| `400` | The body is not valid JSON |
+| `401` | Wrong credentials, disabled account or account without MediTrack roles; always the same answer |
+| `503` | The directory or the database cannot answer |
+
+The token is signed with RS256, lasts 15 minutes and carries `iss`, `aud`, `sub` (identifier of the
+MediTrack account), `roles`, `facility_id` (accounts with a facility), `patient_id` (patients only),
+`iat`, `exp` and `jti`.
+
+Each response has an `X-Correlation-Id` header. The same value appears in the log lines of the
+request, and a value sent by the caller is reused. Logs are one JSON object per line; every login
+attempt records the user name and the result, never the password or the token.
 
 ## Build and test
 
@@ -43,7 +97,7 @@ DB_PASSWORD="$MS01_DB_PASSWORD" LDAP_CA_CERTIFICATE="$(pwd -W)/meditrack-local-c
 ./gradlew :services:ms01-identity:build
 ```
 
-The tests that start the application use a temporary PostgreSQL, so Docker must be running. `SambaDirectoryIntegrationTest` also builds a temporary domain controller from `deploy/samba-ad`, which takes a few minutes; it is skipped when Docker is not running.
+The tests that start the application use a temporary PostgreSQL, so Docker must be running. `SambaDirectoryIntegrationTest` and `LoginFlowIntegrationTest` also build a temporary domain controller from `deploy/samba-ad`, which takes a few minutes; they are skipped when Docker is not running.
 
 ## Configuration
 
@@ -58,6 +112,12 @@ The tests that start the application use a temporary PostgreSQL, so Docker must 
 | `LDAP_DOMAIN` | `meditrack.local` | Domain appended to the user name |
 | `LDAP_BASE_DN` | `OU=MediTrack,DC=meditrack,DC=local` | Branch that holds the MediTrack accounts |
 | `LDAP_CA_CERTIFICATE` | empty | PEM file of the directory certificate authority; when empty only public authorities are trusted |
+| `JWT_PRIVATE_KEY` | empty | RSA private key (PKCS#8 PEM, 2048 bits or more) that signs the tokens, taken from a secret |
+| `JWT_EPHEMERAL_KEY` | `false` | Generates a temporary key when there is none; only for local development |
+| `JWT_ISSUER` | `meditrack-ms01` | `iss` claim |
+| `JWT_AUDIENCE` | `meditrack-api` | `aud` claim |
+| `LOG_FORMAT` | `logstash` | Format of the structured logs |
+| `API_DOCS_ENABLED` | `true` | Publishes Swagger UI and the OpenAPI description |
 
 Spring Boot does not read `.env` files by itself: export the variables in the shell or pass them through Docker Compose.
 
@@ -114,4 +174,4 @@ Dependencies point inwards. `HexagonalArchitectureTest` fails the build when the
 
 ## Security
 
-Only `/actuator/health` and its probes are public. Every other path returns `401` until it is opened explicitly.
+Only the health endpoints, the login and the API description are public. Every other path returns `401` until it is opened explicitly.
