@@ -9,6 +9,7 @@ Reusable Terraform modules shared by all environments.
 | `database` | Private PostgreSQL on Amazon RDS, password managed by Secrets Manager, daily backup | `address`, `master_secret_arn` |
 | `load-balancer` | Application Load Balancer, public or internal, with health checks, 403 on `/internal/*` and the only inbound rule of the host | `dns_name`, `listener_arn` |
 | `api-gateway` | HTTP API with throttling that reaches the internal load balancer through a VPC Link | `endpoint` |
+| `notifications-table` | DynamoDB table of MS-06 with on-demand capacity and encryption; backups and deletion protection are optional | `table_name`, `table_arn` |
 | `ecr` | One container repository per microservice, with immutable tags, scan on push and a limit of stored images | `repository_urls` |
 | `state-backend` | Versioning, encryption, public access block and TLS-only policy of the existing S3 bucket of the Terraform state | `bucket_name` |
 
