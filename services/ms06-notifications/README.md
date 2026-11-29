@@ -3,7 +3,7 @@
 Spring Boot service (Java 21, hexagonal architecture) for the notification inbox of MediTrack. It owns
 its database, a table of Amazon DynamoDB, and identifies callers with the tokens of MS-01.
 
-> Status: the module and its table are ready. Only the health endpoint is available; the inbox and the
+> Status: the module, its table and the validation of MS-01 tokens are ready. The inbox and the
 > creation of notices are added by the next tasks.
 
 ## Run
@@ -44,6 +44,9 @@ The tests that start the application use a temporary DynamoDB Local, so Docker m
 | `AWS_REGION` | `us-east-1` | Region of the table |
 | `DYNAMODB_ENDPOINT` | empty | Address of DynamoDB Local; empty in AWS |
 | `NOTICES_CREATE_TABLE` | `false` | Creates the table when it is missing; only for DynamoDB Local |
+| `MS01_JWKS_URI` | `http://localhost:8081/.well-known/jwks.json` | Public keys of MS-01 |
+| `JWT_ISSUER` | `meditrack-ms01` | Expected `iss` claim |
+| `JWT_AUDIENCE` | `meditrack-api` | Value required in the `aud` claim |
 | `LOG_FORMAT` | `logstash` | Format of the structured logs |
 
 In AWS no access key is configured: the SDK takes temporary credentials from the role of the EC2
@@ -85,5 +88,22 @@ adapter, on Spring or on the AWS SDK.
 
 ## Security
 
-Only `/actuator/health` and its probes are public. Every other path returns `401` until it is opened
-explicitly.
+`/actuator/health` and its probes are public. Paths under `/api` need an access token issued by MS-01
+in the header `Authorization: Bearer <token>`; every other path is denied.
+
+MS-06 checks each token itself, with no call to MS-01 per request:
+
+| Check | A token fails when |
+| --- | --- |
+| Signature | It was not signed with a key published by MS-01, or it was changed after signing |
+| Algorithm | It is not RS256 |
+| `iss` | It was not issued by `meditrack-ms01` |
+| `aud` | It is not meant for `meditrack-api` |
+| `exp`, `nbf` | It expired or is not valid yet (one minute of clock tolerance) |
+
+A missing or invalid token answers `401`. The keys are downloaded from `MS01_JWKS_URI` with 2 s to
+connect and 3 s to read, kept in memory and downloaded again when a token names an unknown key. If
+MS-01 cannot be reached and the keys are not in memory, requests are refused.
+
+The `roles` claim becomes the Spring roles (`ROLE_ADMIN`, `ROLE_PATIENT`, ...) and the `sub` claim
+identifies the caller.

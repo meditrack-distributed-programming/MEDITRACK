@@ -15,6 +15,13 @@ meditrack:
     create-table: ${NOTICES_CREATE_TABLE:false}
     attempt-timeout: 2s
     call-timeout: 5s
+  tokens:
+    # Public keys of MS-01; the tokens themselves are checked locally
+    jwks-uri: ${MS01_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+    issuer: ${JWT_ISSUER:meditrack-ms01}
+    audience: ${JWT_AUDIENCE:meditrack-api}
+    connect-timeout: 2s
+    read-timeout: 3s
 
 logging:
   structured:

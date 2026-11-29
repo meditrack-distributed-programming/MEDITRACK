@@ -147,7 +147,7 @@ class RsaTokenIssuerTest {
 
     private static TokenProperties properties(String privateKey, boolean ephemeralKeyAllowed) {
         return new TokenProperties("meditrack-ms01", "meditrack-api", Duration.ofMinutes(15),
-                privateKey, ephemeralKeyAllowed);
+                privateKey, null, ephemeralKeyAllowed);
     }
 
     private static KeyPair newKeyPair(int bits) throws NoSuchAlgorithmException {

@@ -11,7 +11,9 @@ import java.security.interfaces.RSAPrivateCrtKey;
 import java.security.interfaces.RSAPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.RSAPublicKeySpec;
+import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -55,6 +57,35 @@ final class SigningKeys {
                     .build();
         } catch (GeneralSecurityException | JOSEException e) {
             throw new IllegalStateException("The signing key cannot be used", e);
+        }
+    }
+
+    /**
+     * @return the public key used before the last rotation, if one is configured
+     * @throws IllegalStateException if the configured value is not an RSA public key
+     */
+    static Optional<RSAKey> loadPrevious(TokenProperties properties) {
+        String pem = properties.previousPublicKey();
+        if (pem == null || pem.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            byte[] encoded = Base64.getDecoder().decode(pem
+                    .replace("\\n", "\n")
+                    .replace("-----BEGIN PUBLIC KEY-----", "")
+                    .replace("-----END PUBLIC KEY-----", "")
+                    .replaceAll("\\s", ""));
+            RSAPublicKey publicKey = (RSAPublicKey) KeyFactory.getInstance("RSA")
+                    .generatePublic(new X509EncodedKeySpec(encoded));
+            return Optional.of(new RSAKey.Builder(publicKey)
+                    .keyUse(KeyUse.SIGNATURE)
+                    .algorithm(JWSAlgorithm.RS256)
+                    .keyIDFromThumbprint()
+                    .build());
+        } catch (IllegalArgumentException | ClassCastException | GeneralSecurityException
+                | JOSEException e) {
+            throw new IllegalStateException(
+                    "The previous public key is not an RSA public key in PEM format");
         }
     }
 

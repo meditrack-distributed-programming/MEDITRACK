@@ -2,7 +2,7 @@
 
 Spring Boot service (Java 21, hexagonal architecture) for login against Active Directory over LDAPS, RS256 tokens, JWKS, roles, facility scopes and service tokens.
 
-> Status: sign-in with Active Directory and RS256 access tokens are implemented. The public keys (JWKS) and the service tokens are not available yet.
+> Status: sign-in with Active Directory, RS256 access tokens and the public keys (JWKS) are implemented. The service tokens are not available yet.
 
 ## Run
 
@@ -28,6 +28,29 @@ curl http://localhost:8081/actuator/health
 ```
 
 Expected response: `"status":"UP"`, which includes the state of the database. The directory is contacted only when somebody signs in, so the service also starts without it.
+
+## Forgotten passwords
+
+**Database password (`MS01_DB_PASSWORD`).** PostgreSQL stores this password inside its volume the
+first time the database starts, so changing the variable alone does not work. To choose a new one,
+recreate the volume. The database is rebuilt from the migrations and the synthetic seed, so no
+application data is lost. In Git Bash, from the repository root:
+
+```bash
+docker compose -f deploy/compose/docker-compose.yml stop postgres-ms01
+docker compose -f deploy/compose/docker-compose.yml rm -sf postgres-ms01
+docker volume rm meditrack_postgres-ms01-data
+
+export MS01_DB_PASSWORD='choose-a-new-local-password'
+docker compose -f deploy/compose/docker-compose.yml up -d --wait postgres-ms01
+```
+
+Then start the service again as shown above. Do not capture the `export` line in screenshots.
+
+**Password of a synthetic user (for example `physician01`).** It is generated on the first start of
+the directory and kept in the `samba-data` volume; see `deploy/samba-ad/README.md`. Read it in a
+terminal you can close afterwards, and never capture its output in screenshots, issues or logs.
+
 
 ## Sign in with the local directory
 
@@ -67,6 +90,7 @@ the directory is created again, the identifiers change: delete the database volu
 | Method and path | Access | Description |
 | --- | --- | --- |
 | `POST /api/v1/auth/login` | Public | Body `{"username","password"}` |
+| `GET /.well-known/jwks.json` | Public | Public keys that verify the tokens |
 | `GET /actuator/health` | Public | State of the service |
 | `GET /swagger-ui.html` | Public | Swagger UI |
 | `GET /v3/api-docs` | Public | OpenAPI description |
@@ -91,6 +115,24 @@ Each response has an `X-Correlation-Id` header. The same value appears in the lo
 request, and a value sent by the caller is reused. Logs are one JSON object per line; every login
 attempt records the user name and the result, never the password or the token.
 
+## Public keys and key rotation
+
+`GET /.well-known/jwks.json` publishes the public keys in JWK Set format (RFC 7517), each with its
+`kid`. The header of every token names the `kid` of the key that signed it. Other services download
+the keys once, keep them for up to 5 minutes (`Cache-Control: max-age=300`) and verify each token
+locally. Private parameters are never published.
+
+To rotate the signing key without rejecting valid tokens:
+
+1. Generate a new RSA key of at least 2048 bits and store it in the secret of `JWT_PRIVATE_KEY`.
+2. Put the public key of the old one in `JWT_PREVIOUS_PUBLIC_KEY` and restart MS-01. Both keys are
+   published; new tokens use the new key.
+3. After 20 minutes (15 of token lifetime plus 5 of cache) remove `JWT_PREVIOUS_PUBLIC_KEY` and
+   restart again.
+
+To obtain the public key of a PEM private key: `openssl pkey -in old.pem -pubout`. Keys stay out of
+Git; when the value is kept in one line, `\n` is accepted in place of the line breaks.
+
 ## Build and test
 
 ```bash
@@ -113,6 +155,7 @@ The tests that start the application use a temporary PostgreSQL, so Docker must 
 | `LDAP_BASE_DN` | `OU=MediTrack,DC=meditrack,DC=local` | Branch that holds the MediTrack accounts |
 | `LDAP_CA_CERTIFICATE` | empty | PEM file of the directory certificate authority; when empty only public authorities are trusted |
 | `JWT_PRIVATE_KEY` | empty | RSA private key (PKCS#8 PEM, 2048 bits or more) that signs the tokens, taken from a secret |
+| `JWT_PREVIOUS_PUBLIC_KEY` | empty | Public key (PEM) of the previous signing key, published during a rotation |
 | `JWT_EPHEMERAL_KEY` | `false` | Generates a temporary key when there is none; only for local development |
 | `JWT_ISSUER` | `meditrack-ms01` | `iss` claim |
 | `JWT_AUDIENCE` | `meditrack-api` | `aud` claim |
