@@ -1,4 +1,4 @@
-package ec.edu.uce.meditrack.notifications.adapters.dynamodb;
+package ec.edu.uce.meditrack.notifications.repository;
 
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
@@ -7,12 +7,12 @@ import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.TableStatus;
 
 /** Reports the service as down when the notices table cannot be reached or is not active. */
-class NoticeTableHealthIndicator implements HealthIndicator {
+public class NoticeTableHealthIndicator implements HealthIndicator {
 
     private final DynamoDbClient dynamoDb;
     private final String tableName;
 
-    NoticeTableHealthIndicator(DynamoDbClient dynamoDb, String tableName) {
+    public NoticeTableHealthIndicator(DynamoDbClient dynamoDb, String tableName) {
         this.dynamoDb = dynamoDb;
         this.tableName = tableName;
     }

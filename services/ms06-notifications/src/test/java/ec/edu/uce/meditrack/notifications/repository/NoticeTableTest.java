@@ -1,4 +1,4 @@
-package ec.edu.uce.meditrack.notifications.adapters.dynamodb;
+package ec.edu.uce.meditrack.notifications.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

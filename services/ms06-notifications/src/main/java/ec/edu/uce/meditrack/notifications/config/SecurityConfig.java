@@ -1,4 +1,4 @@
-package ec.edu.uce.meditrack.notifications.adapters.web;
+package ec.edu.uce.meditrack.notifications.config;
 
 import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;

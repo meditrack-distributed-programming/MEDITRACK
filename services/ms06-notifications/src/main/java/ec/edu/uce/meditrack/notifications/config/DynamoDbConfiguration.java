@@ -1,5 +1,8 @@
-package ec.edu.uce.meditrack.notifications.adapters.dynamodb;
+package ec.edu.uce.meditrack.notifications.config;
 
+import ec.edu.uce.meditrack.notifications.repository.NoticeTable;
+import ec.edu.uce.meditrack.notifications.repository.NoticeTableHealthIndicator;
+import ec.edu.uce.meditrack.notifications.repository.NoticeTableProperties;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;

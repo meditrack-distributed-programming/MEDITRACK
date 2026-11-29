@@ -1,4 +1,4 @@
-package ec.edu.uce.meditrack.notifications.adapters.web;
+package ec.edu.uce.meditrack.notifications.config;
 
 import java.util.List;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;

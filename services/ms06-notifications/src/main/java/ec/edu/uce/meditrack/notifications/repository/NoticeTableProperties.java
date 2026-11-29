@@ -1,4 +1,4 @@
-package ec.edu.uce.meditrack.notifications.adapters.dynamodb;
+package ec.edu.uce.meditrack.notifications.repository;
 
 import java.net.URI;
 import java.time.Duration;
@@ -17,7 +17,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param callTimeout time limit of a call, retries included
  */
 @ConfigurationProperties("meditrack.notices")
-record NoticeTableProperties(
+public record NoticeTableProperties(
         @DefaultValue("meditrack_notifications") String tableName,
         @DefaultValue("us-east-1") String region,
         URI endpoint,
@@ -25,7 +25,7 @@ record NoticeTableProperties(
         @DefaultValue("2s") Duration attemptTimeout,
         @DefaultValue("5s") Duration callTimeout) {
 
-    boolean isLocal() {
+    public boolean isLocal() {
         return endpoint != null;
     }
 }
