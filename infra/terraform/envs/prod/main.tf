@@ -78,3 +78,13 @@ module "api_gateway" {
   listener_arn                    = module.internal_load_balancer.listener_arn
   load_balancer_security_group_id = module.internal_load_balancer.security_group_id
 }
+
+module "notifications_table" {
+  source = "../../modules/notifications-table"
+
+  table_name = "${local.name}-notifications"
+
+  # Production keeps continuous backups and cannot be deleted by mistake
+  point_in_time_recovery = true
+  deletion_protection    = true
+}

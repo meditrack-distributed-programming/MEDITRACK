@@ -81,3 +81,13 @@ module "api_gateway" {
   listener_arn                    = module.internal_load_balancer.listener_arn
   load_balancer_security_group_id = module.internal_load_balancer.security_group_id
 }
+
+module "notifications_table" {
+  source = "../../modules/notifications-table"
+
+  table_name = "${local.name}-notifications"
+
+  # QA is disposable: the table is removed with the environment
+  point_in_time_recovery = false
+  deletion_protection    = false
+}

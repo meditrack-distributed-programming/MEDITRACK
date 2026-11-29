@@ -42,3 +42,8 @@ output "api_endpoint" {
   description = "HTTPS address of the API Gateway of QA."
   value       = module.api_gateway.endpoint
 }
+
+output "notifications_table_name" {
+  description = "DynamoDB table of MS-06, for NOTICES_TABLE."
+  value       = module.notifications_table.table_name
+}

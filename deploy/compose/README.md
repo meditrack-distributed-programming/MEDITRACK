@@ -6,6 +6,7 @@ Compose files for the local environment.
 | --- | --- | --- |
 | `samba-ad` | Active Directory compatible domain controller | `ldaps://localhost:636` |
 | `postgres-ms01` | PostgreSQL database of MS-01 | `localhost:5433` |
+| `dynamodb-local` | DynamoDB database of MS-06, in memory | `http://localhost:8000` |
 
 ## Commands
 
