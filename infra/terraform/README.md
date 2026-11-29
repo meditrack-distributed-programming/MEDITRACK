@@ -2,13 +2,13 @@
 
 Infrastructure as code of MediTrack on AWS. State is stored in Amazon S3, never in Git.
 
-> Status: the state bucket, the network and the container repositories are written and validated. Nothing has been created in AWS yet.
+> Status: the state bucket exists in us-east-1. The network and the container repositories are written and validated, but not applied yet.
 
 ## Layout
 
 | Directory | Content | Region |
 | --- | --- | --- |
-| `bootstrap/` | Creates the bucket of the Terraform state, once | us-east-1 |
+| `bootstrap/` | Configures the bucket of the Terraform state, once | us-east-1 |
 | `modules/` | Reusable modules | |
 | `envs/qa/` | QA environment | us-east-1 |
 | `envs/prod/` | Production environment | us-west-2 |
@@ -35,7 +35,14 @@ The same checks run for `bootstrap`, `envs/qa` and `envs/prod` on every pull req
 Nothing is applied without the approval of the project owner.
 
 1. Start the lab and copy the temporary credentials into `~/.aws/credentials`. They expire with each session and are never committed. Check them with `aws sts get-caller-identity`.
-2. Create the state bucket, once:
+2. Create the state bucket with the AWS CLI, once:
+
+   ```bash
+   BUCKET="meditrack-tfstate-$(aws sts get-caller-identity --query Account --output text)"
+   aws s3api create-bucket --bucket "$BUCKET" --region us-east-1
+   ```
+
+   Then configure it with Terraform:
 
    ```bash
    terraform -chdir=infra/terraform/bootstrap init
@@ -76,13 +83,14 @@ Nothing is applied without the approval of the project owner.
    terraform -chdir=infra/terraform/envs/qa destroy
    ```
 
-   The state bucket is protected against deletion.
+   This does not touch the state bucket. Do not run `destroy` on `bootstrap`: it would remove the versioning and the access rules of that bucket.
 
 ## Learner Lab limits
 
 - Only `us-east-1` and `us-west-2`.
 - IAM roles cannot be created: resources use the existing `LabRole` and `LabInstanceProfile`.
 - `LabRole` can only read from Amazon ECR; images are pushed with the user of the lab session.
+- A service control policy denies reading the object lock configuration of S3 buckets, so the `aws_s3_bucket` resource fails after creating a bucket. Buckets are created with the AWS CLI and Terraform manages their settings.
 - Credentials expire with each session.
 - Spending more than the budget deactivates the account.
 

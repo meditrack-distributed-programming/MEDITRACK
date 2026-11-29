@@ -1,5 +1,5 @@
 variable "bucket_name" {
-  description = "Globally unique name of the bucket that stores the Terraform state."
+  description = "Name of the existing bucket that stores the Terraform state."
   type        = string
 
   validation {
