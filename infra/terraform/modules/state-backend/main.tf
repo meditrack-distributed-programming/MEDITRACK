@@ -1,14 +1,14 @@
-resource "aws_s3_bucket" "state" {
-  bucket = var.bucket_name
-
-  # Losing this bucket means losing the record of every resource
-  lifecycle {
-    prevent_destroy = true
-  }
+/*
+ * The bucket is created with the AWS CLI: the Learner Lab denies reading its
+ * object lock configuration, which the aws_s3_bucket resource always does.
+ * This module manages the settings of the existing bucket.
+ */
+locals {
+  bucket_arn = "arn:aws:s3:::${var.bucket_name}"
 }
 
 resource "aws_s3_bucket_versioning" "state" {
-  bucket = aws_s3_bucket.state.id
+  bucket = var.bucket_name
 
   versioning_configuration {
     status = "Enabled"
@@ -16,7 +16,7 @@ resource "aws_s3_bucket_versioning" "state" {
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "state" {
-  bucket = aws_s3_bucket.state.id
+  bucket = var.bucket_name
 
   rule {
     apply_server_side_encryption_by_default {
@@ -26,7 +26,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "state" {
 }
 
 resource "aws_s3_bucket_public_access_block" "state" {
-  bucket = aws_s3_bucket.state.id
+  bucket = var.bucket_name
 
   block_public_acls       = true
   block_public_policy     = true
@@ -41,8 +41,8 @@ data "aws_iam_policy_document" "tls_only" {
     actions = ["s3:*"]
 
     resources = [
-      aws_s3_bucket.state.arn,
-      "${aws_s3_bucket.state.arn}/*",
+      local.bucket_arn,
+      "${local.bucket_arn}/*",
     ]
 
     principals {
@@ -59,7 +59,7 @@ data "aws_iam_policy_document" "tls_only" {
 }
 
 resource "aws_s3_bucket_policy" "state" {
-  bucket = aws_s3_bucket.state.id
+  bucket = var.bucket_name
   policy = data.aws_iam_policy_document.tls_only.json
 
   depends_on = [aws_s3_bucket_public_access_block.state]
