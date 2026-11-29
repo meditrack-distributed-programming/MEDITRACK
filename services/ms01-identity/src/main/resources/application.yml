@@ -26,6 +26,26 @@ meditrack:
     ca-certificate: ${LDAP_CA_CERTIFICATE:}
     connect-timeout: 2s
     read-timeout: 3s
+  token:
+    issuer: ${JWT_ISSUER:meditrack-ms01}
+    audience: ${JWT_AUDIENCE:meditrack-api}
+    lifetime: 15m
+    # RSA private key in PEM format, taken from a secret and never from Git
+    private-key: ${JWT_PRIVATE_KEY:}
+    # Only for local development: generates a key that is lost when the service stops
+    ephemeral-key-allowed: ${JWT_EPHEMERAL_KEY:false}
+
+logging:
+  structured:
+    format:
+      # One JSON object per line, with the correlation identifier of the request
+      console: ${LOG_FORMAT:logstash}
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:true}
 
 management:
   endpoints:

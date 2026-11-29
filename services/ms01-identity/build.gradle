@@ -19,6 +19,12 @@ dependencies {
     annotationProcessor platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
     annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
 
+    // Signs the access tokens
+    implementation 'org.springframework.security:spring-security-oauth2-jose'
+
+    // API description and Swagger UI; this line of releases targets Spring Boot 4.1
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1'
+
     // PostgreSQL storage with versioned migrations
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
     implementation 'org.springframework.boot:spring-boot-starter-flyway'
