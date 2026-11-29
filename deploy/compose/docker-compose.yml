@@ -20,6 +20,27 @@ services:
     restart: unless-stopped
     # The health check is defined in the image, so services can wait for service_healthy
 
+  postgres-ms01:
+    # Same major version as the database on Amazon RDS
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ms01
+      POSTGRES_USER: ms01
+      # No default: export MS01_DB_PASSWORD before the first start
+      POSTGRES_PASSWORD: ${MS01_DB_PASSWORD:-}
+    ports:
+      # Reachable from this computer and not from the network
+      - "127.0.0.1:${MS01_DB_PORT:-5433}:5432"
+    volumes:
+      - postgres-ms01-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ms01 -d ms01"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
 volumes:
   samba-config:
   samba-data:
+  postgres-ms01-data:
