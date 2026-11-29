@@ -40,3 +40,44 @@ module "database" {
   # QA is disposable: no snapshot is kept when it is destroyed
   skip_final_snapshot = true
 }
+
+module "public_load_balancer" {
+  source = "../../modules/load-balancer"
+
+  name       = "${local.name}-public"
+  internal   = false
+  vpc_id     = module.network.vpc_id
+  subnet_ids = module.network.public_subnet_ids
+
+  # Entry point of the domains, to be narrowed to the Cloudflare addresses
+  ingress_cidr_blocks = ["0.0.0.0/0"]
+
+  target_instance_id       = module.app_host.instance_id
+  target_security_group_id = module.app_host.security_group_id
+
+  # An internet-facing load balancer needs the internet gateway
+  depends_on = [module.network]
+}
+
+module "internal_load_balancer" {
+  source = "../../modules/load-balancer"
+
+  name       = "${local.name}-internal"
+  internal   = true
+  vpc_id     = module.network.vpc_id
+  subnet_ids = module.network.private_subnet_ids
+
+  target_instance_id       = module.app_host.instance_id
+  target_security_group_id = module.app_host.security_group_id
+}
+
+module "api_gateway" {
+  source = "../../modules/api-gateway"
+
+  name       = local.name
+  vpc_id     = module.network.vpc_id
+  subnet_ids = module.network.private_subnet_ids
+
+  listener_arn                    = module.internal_load_balancer.listener_arn
+  load_balancer_security_group_id = module.internal_load_balancer.security_group_id
+}

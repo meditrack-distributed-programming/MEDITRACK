@@ -2,7 +2,7 @@
 
 Infrastructure as code of MediTrack on AWS. State is stored in Amazon S3, never in Git.
 
-> Status: QA is applied in us-east-1 (network, container repositories, application host and database). Production is validated but not applied yet.
+> Status: QA is applied in us-east-1 (network, container repositories, application host, database, load balancers and API Gateway). Production is validated but not applied yet.
 
 ## Layout
 
@@ -98,19 +98,30 @@ Nothing is applied without the approval of the project owner.
 
 The network, the empty repositories and the state bucket have no hourly charge; storage and traffic are billed by use.
 
-Each environment has two hourly resources. Approximate list prices, to be checked against the AWS price list:
+Each environment has these hourly resources. Approximate list prices, to be checked against the AWS price list:
 
 | Resource | USD per hour |
 | --- | --- |
 | EC2 `t3.large` with its public address and 30 GiB disk | 0.09 |
 | RDS `db.t3.micro` with 20 GiB and its secret | 0.02 |
+| Public load balancer with its two public addresses | 0.035 |
+| Internal load balancer | 0.025 |
 
-That is about USD 2.7 per day and per environment. The lab stops the EC2 host when a session ends and starts it again with the next one, but the database may keep running and charging. The cost of the load balancer and of the directory is estimated by their own tasks.
+That is about USD 4 per day and per environment; API Gateway is billed by request. The lab stops the EC2 host when a session ends and starts it again with the next one, but the database and the load balancers may keep running and charging. The cost of the directory is estimated by its own tasks.
+
+## Request path
+
+```text
+Cloudflare domain -> public load balancer -> host
+API Gateway -> VPC Link -> internal load balancer -> host
+```
+
+Both load balancers answer 403 on `/internal/*`. Limits: the public load balancer serves plain HTTP and accepts any address until the domains are connected, and requests that arrive through the domains do not pass through API Gateway. Token validation in API Gateway is added after MS-01 issues tokens.
 
 ## Administer the host
 
-There is no SSH key and no inbound rule. Open a shell with Session Manager, from the EC2 console (**Connect**) or from the AWS CLI with its Session Manager plugin.
+There is no SSH key, and only the load balancers can reach the host. Open a shell with Session Manager, from the EC2 console (**Connect**) or from the AWS CLI with its Session Manager plugin.
 
 ## Not included
 
-The bastion host is postponed for this delivery, so there is no bastion module. The load balancer, the API Gateway and the directory are added by their own tasks. The database runs in a single availability zone to protect the budget.
+The bastion host is postponed for this delivery, so there is no bastion module. The directory is added by its own tasks. The database runs in a single availability zone to protect the budget.
