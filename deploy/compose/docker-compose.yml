@@ -40,6 +40,20 @@ services:
       retries: 10
     restart: unless-stopped
 
+  dynamodb-local:
+    # Database of MS-06. The data is kept in memory and lost when the container stops
+    image: amazon/dynamodb-local:3.3.0
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+    ports:
+      # Reachable from this computer and not from the network
+      - "127.0.0.1:${DYNAMODB_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8000'"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
 volumes:
   samba-config:
   samba-data:
