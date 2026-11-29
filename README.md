@@ -37,6 +37,7 @@ Java 21, Spring Boot and Gradle for backend services; React for clients; n8n for
 │   └── mqtt/                       MQTT message schemas
 ├── infra/terraform/
 │   ├── modules/                    Reusable modules
+│   ├── bootstrap/                  Bucket of the Terraform state
 │   └── envs/                       qa (us-east-1) and prod (us-west-2)
 ├── deploy/
 │   ├── compose/                    Docker Compose files
@@ -52,11 +53,11 @@ Java 21, Spring Boot and Gradle for backend services; React for clients; n8n for
 
 | Branch | Purpose |
 | --- | --- |
-| `develop` | Integration of finished work for the current sprint |
-| `qa` | Testing; receives pull requests from `develop` |
+| `dev` | Integration of finished work for the current sprint |
+| `qa` | Testing; receives pull requests from `dev` |
 | `main` | Production; receives approved pull requests from `qa` |
 
-Never push directly to `develop`, `qa` or `main`.
+Never push directly to `dev`, `qa` or `main`.
 
 Short-lived branches use this format:
 
@@ -67,7 +68,7 @@ Short-lived branches use this format:
 - Types: `feature`, `fix`, `refactor`, `test`, `docs`, `infra`, `ci`, `chore`, `spike`, `hotfix`. Release branches use `release/vX.Y.Z`.
 - Use the Jira sub-task key; use the story key only when the branch covers the whole story.
 - Lowercase ASCII, words separated by hyphens, at most 60 characters.
-- Branch from `develop` (from `main` only for `hotfix/`) and delete the branch after merge.
+- Branch from `dev` (from `main` only for `hotfix/`) and delete the branch after merge.
 - Example: `feature/MED-44-ms01-login-endpoint`
 
 Scopes: `ms01` to `ms12`, `web`, `mobile`, `desktop`, `n8n`, `tools`, `contracts`, `infra`, `deploy`, `ci`, `docs`, `repo`.
@@ -91,6 +92,6 @@ Refs: MED-44
 
 ## Pull requests
 
-- Feature work targets `develop` and is merged with a merge commit.
+- Feature work targets `dev` and is merged with a merge commit.
 - The title is a Conventional Commit header with the Jira key, for example `feat(ms01): add ldaps login endpoint [MED-44]`.
 - Required checks: build and tests of the affected service, commitlint, branch name and pull request title.

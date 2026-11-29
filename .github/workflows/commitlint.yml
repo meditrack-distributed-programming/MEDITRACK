@@ -2,7 +2,7 @@ name: commitlint
 
 on:
   pull_request:
-    branches: [develop, qa, main]
+    branches: [dev, qa, main]
     types: [opened, synchronize, reopened, edited]
 
 permissions:
@@ -36,7 +36,7 @@ jobs:
         run: |
           # Promotions between long-lived branches do not follow the task branch format
           case "$HEAD_BRANCH->$BASE_BRANCH" in
-            "develop->qa"|"qa->main"|"main->develop")
+            "dev->qa"|"qa->main"|"main->dev")
               echo "Promotion pull request: $HEAD_BRANCH -> $BASE_BRANCH"; exit 0 ;;
           esac
           PATTERN='^((feature|fix|refactor|test|docs|infra|ci|chore|spike|hotfix)/MED-[0-9]+-[a-z0-9]+(-[a-z0-9]+)*|release/v[0-9]+\.[0-9]+\.[0-9]+)$'
@@ -61,7 +61,7 @@ jobs:
           BASE_BRANCH: ${{ github.base_ref }}
         run: |
           case "$HEAD_BRANCH->$BASE_BRANCH" in
-            "develop->qa"|"qa->main"|"main->develop")
+            "dev->qa"|"qa->main"|"main->dev")
               echo "Promotion pull request: title check not required"; exit 0 ;;
           esac
           npm install --no-save @commitlint/cli@19 @commitlint/config-conventional@19
