@@ -15,6 +15,8 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    // Verifies the access tokens of MS-01 with its public keys
+    implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
 
     // Describes the meditrack.* settings to the editor
     annotationProcessor platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
