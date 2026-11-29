@@ -32,3 +32,13 @@ output "database_secret_arn" {
   description = "Secret with the administrator credentials of the database."
   value       = module.database.master_secret_arn
 }
+
+output "load_balancer_dns_name" {
+  description = "Public load balancer of production, to be registered for the domains."
+  value       = module.public_load_balancer.dns_name
+}
+
+output "api_endpoint" {
+  description = "HTTPS address of the API Gateway of production."
+  value       = module.api_gateway.endpoint
+}
