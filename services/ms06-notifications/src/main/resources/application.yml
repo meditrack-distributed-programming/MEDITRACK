@@ -1,0 +1,34 @@
+spring:
+  application:
+    name: ms06-notifications
+
+server:
+  port: ${SERVER_PORT:8086}
+
+meditrack:
+  notices:
+    table-name: ${NOTICES_TABLE:meditrack_notifications}
+    region: ${AWS_REGION:us-east-1}
+    # Address of DynamoDB Local; leave empty in AWS
+    endpoint: ${DYNAMODB_ENDPOINT:}
+    # Only for DynamoDB Local: in AWS the table is created by Terraform
+    create-table: ${NOTICES_CREATE_TABLE:false}
+    attempt-timeout: 2s
+    call-timeout: 5s
+
+logging:
+  structured:
+    format:
+      # One JSON object per line
+      console: ${LOG_FORMAT:logstash}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
