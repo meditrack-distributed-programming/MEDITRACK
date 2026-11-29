@@ -2,7 +2,7 @@
 
 Infrastructure as code of MediTrack on AWS. State is stored in Amazon S3, never in Git.
 
-> Status: the state bucket exists in us-east-1. The network and the container repositories are written and validated, but not applied yet.
+> Status: QA is applied in us-east-1 (network, container repositories, application host and database). Production is validated but not applied yet.
 
 ## Layout
 
@@ -96,8 +96,21 @@ Nothing is applied without the approval of the project owner.
 
 ## Cost
 
-The network, the empty repositories and the state bucket have no hourly charge; storage and traffic are billed by use. Servers, load balancers and other hourly resources are added by later tasks, with their cost estimated before they are applied.
+The network, the empty repositories and the state bucket have no hourly charge; storage and traffic are billed by use.
+
+Each environment has two hourly resources. Approximate list prices, to be checked against the AWS price list:
+
+| Resource | USD per hour |
+| --- | --- |
+| EC2 `t3.large` with its public address and 30 GiB disk | 0.09 |
+| RDS `db.t3.micro` with 20 GiB and its secret | 0.02 |
+
+That is about USD 2.7 per day and per environment. The lab stops the EC2 host when a session ends and starts it again with the next one, but the database may keep running and charging. The cost of the load balancer and of the directory is estimated by their own tasks.
+
+## Administer the host
+
+There is no SSH key and no inbound rule. Open a shell with Session Manager, from the EC2 console (**Connect**) or from the AWS CLI with its Session Manager plugin.
 
 ## Not included
 
-The bastion host is postponed for this delivery, so there is no bastion module. Compute, load balancer and API Gateway resources are added by their own tasks.
+The bastion host is postponed for this delivery, so there is no bastion module. The load balancer, the API Gateway and the directory are added by their own tasks. The database runs in a single availability zone to protect the budget.
