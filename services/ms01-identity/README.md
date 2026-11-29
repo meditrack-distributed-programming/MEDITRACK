@@ -2,7 +2,7 @@
 
 Spring Boot service (Java 21, hexagonal architecture) for login against Active Directory over LDAPS, RS256 tokens, JWKS, roles, facility scopes and service tokens.
 
-> Status: sign-in with Active Directory and RS256 access tokens are implemented. The public keys (JWKS) and the service tokens are not available yet.
+> Status: sign-in with Active Directory, RS256 access tokens and the public keys (JWKS) are implemented. The service tokens are not available yet.
 
 ## Run
 
@@ -67,6 +67,7 @@ the directory is created again, the identifiers change: delete the database volu
 | Method and path | Access | Description |
 | --- | --- | --- |
 | `POST /api/v1/auth/login` | Public | Body `{"username","password"}` |
+| `GET /.well-known/jwks.json` | Public | Public keys that verify the tokens |
 | `GET /actuator/health` | Public | State of the service |
 | `GET /swagger-ui.html` | Public | Swagger UI |
 | `GET /v3/api-docs` | Public | OpenAPI description |
@@ -91,6 +92,24 @@ Each response has an `X-Correlation-Id` header. The same value appears in the lo
 request, and a value sent by the caller is reused. Logs are one JSON object per line; every login
 attempt records the user name and the result, never the password or the token.
 
+## Public keys and key rotation
+
+`GET /.well-known/jwks.json` publishes the public keys in JWK Set format (RFC 7517), each with its
+`kid`. The header of every token names the `kid` of the key that signed it. Other services download
+the keys once, keep them for up to 5 minutes (`Cache-Control: max-age=300`) and verify each token
+locally. Private parameters are never published.
+
+To rotate the signing key without rejecting valid tokens:
+
+1. Generate a new RSA key of at least 2048 bits and store it in the secret of `JWT_PRIVATE_KEY`.
+2. Put the public key of the old one in `JWT_PREVIOUS_PUBLIC_KEY` and restart MS-01. Both keys are
+   published; new tokens use the new key.
+3. After 20 minutes (15 of token lifetime plus 5 of cache) remove `JWT_PREVIOUS_PUBLIC_KEY` and
+   restart again.
+
+To obtain the public key of a PEM private key: `openssl pkey -in old.pem -pubout`. Keys stay out of
+Git; when the value is kept in one line, `\n` is accepted in place of the line breaks.
+
 ## Build and test
 
 ```bash
@@ -113,6 +132,7 @@ The tests that start the application use a temporary PostgreSQL, so Docker must 
 | `LDAP_BASE_DN` | `OU=MediTrack,DC=meditrack,DC=local` | Branch that holds the MediTrack accounts |
 | `LDAP_CA_CERTIFICATE` | empty | PEM file of the directory certificate authority; when empty only public authorities are trusted |
 | `JWT_PRIVATE_KEY` | empty | RSA private key (PKCS#8 PEM, 2048 bits or more) that signs the tokens, taken from a secret |
+| `JWT_PREVIOUS_PUBLIC_KEY` | empty | Public key (PEM) of the previous signing key, published during a rotation |
 | `JWT_EPHEMERAL_KEY` | `false` | Generates a temporary key when there is none; only for local development |
 | `JWT_ISSUER` | `meditrack-ms01` | `iss` claim |
 | `JWT_AUDIENCE` | `meditrack-api` | `aud` claim |

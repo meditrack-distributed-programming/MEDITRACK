@@ -32,6 +32,8 @@ meditrack:
     lifetime: 15m
     # RSA private key in PEM format, taken from a secret and never from Git
     private-key: ${JWT_PRIVATE_KEY:}
+    # Public key of the previous signing key, published during a rotation (PEM)
+    previous-public-key: ${JWT_PREVIOUS_PUBLIC_KEY:}
     # Only for local development: generates a key that is lost when the service stops
     ephemeral-key-allowed: ${JWT_EPHEMERAL_KEY:false}
 
