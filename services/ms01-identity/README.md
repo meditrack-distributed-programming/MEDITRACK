@@ -29,6 +29,29 @@ curl http://localhost:8081/actuator/health
 
 Expected response: `"status":"UP"`, which includes the state of the database. The directory is contacted only when somebody signs in, so the service also starts without it.
 
+## Forgotten passwords
+
+**Database password (`MS01_DB_PASSWORD`).** PostgreSQL stores this password inside its volume the
+first time the database starts, so changing the variable alone does not work. To choose a new one,
+recreate the volume. The database is rebuilt from the migrations and the synthetic seed, so no
+application data is lost. In Git Bash, from the repository root:
+
+```bash
+docker compose -f deploy/compose/docker-compose.yml stop postgres-ms01
+docker compose -f deploy/compose/docker-compose.yml rm -sf postgres-ms01
+docker volume rm meditrack_postgres-ms01-data
+
+export MS01_DB_PASSWORD='choose-a-new-local-password'
+docker compose -f deploy/compose/docker-compose.yml up -d --wait postgres-ms01
+```
+
+Then start the service again as shown above. Do not capture the `export` line in screenshots.
+
+**Password of a synthetic user (for example `physician01`).** It is generated on the first start of
+the directory and kept in the `samba-data` volume; see `deploy/samba-ad/README.md`. Read it in a
+terminal you can close afterwards, and never capture its output in screenshots, issues or logs.
+
+
 ## Sign in with the local directory
 
 Start the database and the Samba controller, export the certificate of its authority and run the
