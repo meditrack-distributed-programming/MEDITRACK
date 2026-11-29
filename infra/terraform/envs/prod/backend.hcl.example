@@ -1,0 +1,2 @@
+# Copy to backend.hcl (ignored by Git) and use the output of the bootstrap configuration
+bucket = "meditrack-tfstate-ACCOUNT_ID"

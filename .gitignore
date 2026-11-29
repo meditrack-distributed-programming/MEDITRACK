@@ -19,6 +19,16 @@ node_modules/
 *.tfstate.*
 .terraform/
 
+# Terraform local values, saved plans and crash logs (examples are versioned)
+*.tfvars
+*.tfvars.json
+backend.hcl
+*_override.tf
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+
 # Keys and certificates
 *.pem
 *.key
