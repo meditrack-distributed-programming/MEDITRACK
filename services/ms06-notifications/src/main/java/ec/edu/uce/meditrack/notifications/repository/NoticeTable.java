@@ -1,4 +1,4 @@
-package ec.edu.uce.meditrack.notifications.adapters.dynamodb;
+package ec.edu.uce.meditrack.notifications.repository;
 
 import java.time.Duration;
 import java.util.List;
@@ -23,7 +23,7 @@ import software.amazon.awssdk.services.dynamodb.model.ScalarAttributeType;
  *
  * <p>The same layout is defined in Terraform ({@code infra/terraform/modules/notifications-table}).
  */
-final class NoticeTable {
+public final class NoticeTable {
 
     static final String PARTITION_KEY = "recipient_id";
     static final String SORT_KEY = "item_key";
@@ -32,7 +32,7 @@ final class NoticeTable {
     private NoticeTable() {}
 
     /** Creates the table if it does not exist. Used only with DynamoDB Local. */
-    static void createIfMissing(DynamoDbClient dynamoDb, String tableName) {
+    public static void createIfMissing(DynamoDbClient dynamoDb, String tableName) {
         try {
             dynamoDb.createTable(definition(tableName));
         } catch (ResourceInUseException alreadyExists) {

@@ -1,4 +1,4 @@
-package ec.edu.uce.meditrack.notifications.adapters.web;
+package ec.edu.uce.meditrack.notifications.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;

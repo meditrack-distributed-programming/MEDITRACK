@@ -1,4 +1,4 @@
-package ec.edu.uce.meditrack.notifications.adapters.web;
+package ec.edu.uce.meditrack.notifications.config;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;

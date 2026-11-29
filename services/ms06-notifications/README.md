@@ -1,6 +1,6 @@
 # MS-06 Notifications
 
-Spring Boot service (Java 21, hexagonal architecture) for the notification inbox of MediTrack. It owns
+Spring Boot service (Java 21, layered architecture) for the notification inbox of MediTrack. It owns
 its database, a table of Amazon DynamoDB, and identifies callers with the tokens of MS-01.
 
 > Status: the module, its table and the validation of MS-01 tokens are ready. The inbox and the
@@ -70,21 +70,25 @@ the same transaction as its notice, so a repeated request never creates a second
 The table is created by `NoticeTable` in DynamoDB Local and by the Terraform module
 `infra/terraform/modules/notifications-table` in AWS. Both define the same keys.
 
-## Package layout
+## Architecture
+
+MS-06 uses a layered architecture. It is a small service centred on its data, with one database and
+little business logic, so layers are enough and easy to follow. MS-01, which depends on several
+external systems and holds security rules, uses a hexagonal architecture.
 
 Base package: `ec.edu.uce.meditrack.notifications`.
 
-| Package | Responsibility |
-| --- | --- |
-| `domain` | Business model and rules, plain Java |
-| `application` | Use cases |
-| `ports.in` | Operations offered by the service |
-| `ports.out` | Needs from external systems |
-| `adapters.web` | REST endpoints and HTTP security |
-| `adapters.dynamodb` | DynamoDB storage |
+| Package | Layer | Responsibility |
+| --- | --- | --- |
+| `controller` | Presentation | REST endpoints |
+| `service` | Business | Rules of the notices |
+| `repository` | Data access | DynamoDB storage and the health of the table |
+| `model` | Shared | Data of the notices, plain Java |
+| `config` | Configuration | HTTP security, token validation and the DynamoDB client |
 
-Dependencies point inwards. `HexagonalArchitectureTest` fails the build when the core depends on an
-adapter, on Spring or on the AWS SDK.
+The allowed direction is `controller`, then `service`, then `repository`; no layer skips one or
+calls upwards. `controller`, `service` and `model` get their classes with the inbox tasks.
+`LayeredArchitectureTest` fails the build when a rule is broken.
 
 ## Security
 
