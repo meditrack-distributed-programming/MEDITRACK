@@ -2,7 +2,7 @@
 
 Spring Boot service (Java 21, hexagonal architecture) for login against Active Directory over LDAPS, RS256 tokens, JWKS, roles, facility scopes and service tokens.
 
-> Status: sign-in with Active Directory, RS256 access tokens and the public keys (JWKS) are implemented. The service tokens are not available yet.
+> Status: sign-in with Active Directory, RS256 access tokens, the public keys (JWKS) and the service tokens are implemented.
 
 ## Run
 
@@ -90,6 +90,7 @@ the directory is created again, the identifiers change: delete the database volu
 | Method and path | Access | Description |
 | --- | --- | --- |
 | `POST /api/v1/auth/login` | Public | Body `{"username","password"}` |
+| `POST /api/v1/auth/token` | Client credentials | Service token for an automation |
 | `GET /.well-known/jwks.json` | Public | Public keys that verify the tokens |
 | `GET /actuator/health` | Public | State of the service |
 | `GET /swagger-ui.html` | Public | Swagger UI |
@@ -114,6 +115,39 @@ MediTrack account), `roles`, `facility_id` (accounts with a facility), `patient_
 Each response has an `X-Correlation-Id` header. The same value appears in the log lines of the
 request, and a value sent by the caller is reused. Logs are one JSON object per line; every login
 attempt records the user name and the result, never the password or the token.
+
+## Service tokens
+
+Automations such as n8n call MediTrack without a person. They ask for a token with the OAuth 2.0
+client credentials grant, as a form (`application/x-www-form-urlencoded`), authenticating with HTTP
+Basic or with the fields `client_id` and `client_secret`:
+
+```bash
+curl -s http://localhost:8081/api/v1/auth/token \
+  -u "n8n:$N8N_CLIENT_SECRET" -d grant_type=client_credentials
+```
+
+```json
+{"access_token": "<signed token>", "token_type": "Bearer", "expires_in": 300,
+ "scope": "notifications:create"}
+```
+
+The token lasts 5 minutes and carries `sub` = `service:n8n` and `scope`. It has no `roles`, so the
+endpoints for people refuse it.
+
+| Status and `error` | Meaning |
+| --- | --- |
+| `400 invalid_request` | Missing `grant_type`, a repeated field or two ways of authentication |
+| `400 unsupported_grant_type` | The grant is not `client_credentials` |
+| `400 invalid_scope` | A permission that the client does not have |
+| `401 invalid_client` | Unknown or disabled client, or wrong secret; always the same answer |
+| `503` | The database cannot answer |
+
+The client `n8n` is registered when MS-01 starts, if `N8N_CLIENT_SECRET` is set. Generate it with
+`openssl rand -hex 32`, keep it only in the secret store and in the credentials of n8n, and never in
+Git, workflow exports or screenshots. MS-01 stores a BCrypt hash. Changing the variable and
+restarting replaces the secret. To disable a client, set its `status` to `DISABLED` in
+`service_clients`.
 
 ## Public keys and key rotation
 
@@ -159,6 +193,7 @@ The tests that start the application use a temporary PostgreSQL, so Docker must 
 | `JWT_EPHEMERAL_KEY` | `false` | Generates a temporary key when there is none; only for local development |
 | `JWT_ISSUER` | `meditrack-ms01` | `iss` claim |
 | `JWT_AUDIENCE` | `meditrack-api` | `aud` claim |
+| `N8N_CLIENT_SECRET` | empty | Secret of the n8n client, 32 to 72 characters; empty to skip its registration |
 | `LOG_FORMAT` | `logstash` | Format of the structured logs |
 | `API_DOCS_ENABLED` | `true` | Publishes Swagger UI and the OpenAPI description |
 
@@ -174,6 +209,7 @@ Flyway creates the schema when the service starts (`db/migration`). No credentia
 | `role_assignments` | Roles of each account: `ORIGINATING_PHYSICIAN`, `ORIGINATING_COORDINATOR`, `RECEIVING_COORDINATOR`, `PATIENT`, `SUPERVISOR`, `ADMIN` |
 | `facility_scopes` | Facility of each account; the facility catalog belongs to MS-02 |
 | `patient_links` | Synthetic patient of each patient account |
+| `service_clients` | Machine clients: identifier, BCrypt hash of the secret, permissions and status |
 
 The synthetic data (`db/seed`) assigns 23 of the 24 directory users to the six roles and to the
 facilities `center-a`, `hospital-b` and `hospital-c`. `mtadmin04` has no assignment on purpose. It
@@ -217,4 +253,5 @@ Dependencies point inwards. `HexagonalArchitectureTest` fails the build when the
 
 ## Security
 
-Only the health endpoints, the login and the API description are public. Every other path returns `401` until it is opened explicitly.
+Only the health endpoints, the login, the service token endpoint, the public keys and the API
+description are public. Every other path returns `401` until it is opened explicitly.

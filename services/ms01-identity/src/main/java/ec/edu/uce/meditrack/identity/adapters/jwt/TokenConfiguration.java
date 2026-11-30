@@ -3,7 +3,6 @@ package ec.edu.uce.meditrack.identity.adapters.jwt;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
-import ec.edu.uce.meditrack.identity.ports.out.TokenIssuerPort;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,7 +21,7 @@ class TokenConfiguration {
     }
 
     @Bean
-    TokenIssuerPort tokenIssuerPort(RSAKey tokenSigningKey, TokenProperties properties) {
+    RsaTokenIssuer tokenIssuer(RSAKey tokenSigningKey, TokenProperties properties) {
         return new RsaTokenIssuer(tokenSigningKey, properties, Clock.systemUTC());
     }
 

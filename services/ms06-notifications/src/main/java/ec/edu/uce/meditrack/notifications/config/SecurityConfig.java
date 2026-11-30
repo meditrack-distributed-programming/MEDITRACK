@@ -9,11 +9,18 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
- * HTTP security: the health endpoints and the API description are public, the API needs a valid
- * MS-01 access token and everything else is denied. A missing or invalid token answers 401.
+ * HTTP security: the health endpoints and the API description are public, the API needs the token
+ * of a person with a MediTrack role and everything else is denied. A missing or invalid token
+ * answers 401; a valid token without a role, such as a service token, answers 403.
  */
 @Configuration(proxyBeanMethods = false)
 class SecurityConfig {
+
+    // The roles that MS-01 gives to people
+    private static final String[] PEOPLE = {
+        "ORIGINATING_PHYSICIAN", "ORIGINATING_COORDINATOR", "RECEIVING_COORDINATOR",
+        "PATIENT", "SUPERVISOR", "ADMIN"
+    };
 
     @Bean
     SecurityFilterChain securityFilterChain(
@@ -32,7 +39,7 @@ class SecurityConfig {
                                 "/v3/api-docs", "/v3/api-docs/**",
                                 "/swagger-ui.html", "/swagger-ui/**")
                         .permitAll()
-                        .requestMatchers("/api/**").authenticated()
+                        .requestMatchers("/api/**").hasAnyRole(PEOPLE)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)))
