@@ -12,7 +12,8 @@ import org.springframework.context.annotation.Configuration;
         info = @Info(
                 title = "MediTrack MS-06 Notifications",
                 version = "v1",
-                description = "Inbox of notices of the signed-in person."))
+                description = "Inbox of notices of the signed-in person, and creation of "
+                        + "notices by automations (internal)."))
 @SecurityScheme(
         name = "bearerAuth",
         type = SecuritySchemeType.HTTP,

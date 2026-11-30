@@ -1,5 +1,6 @@
 package ec.edu.uce.meditrack.notifications.controller;
 
+import ec.edu.uce.meditrack.notifications.model.IdempotencyKeyConflictException;
 import ec.edu.uce.meditrack.notifications.model.NoticeNotFoundException;
 import ec.edu.uce.meditrack.notifications.model.NoticeStoreUnavailableException;
 import org.slf4j.Logger;
@@ -19,6 +20,12 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(NoticeNotFoundException.class)
     ProblemDetail noticeNotFound(NoticeNotFoundException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "Notice not found");
+    }
+
+    @ExceptionHandler(IdempotencyKeyConflictException.class)
+    ProblemDetail keyConflict(IdempotencyKeyConflictException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT,
+                "Idempotency-Key already used with a different request");
     }
 
     @ExceptionHandler(NoticeStoreUnavailableException.class)
