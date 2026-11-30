@@ -1,6 +1,7 @@
 package ec.edu.uce.meditrack.identity.adapters.ldap;
 
 import ec.edu.uce.meditrack.identity.ports.out.DirectoryPort;
+import ec.edu.uce.meditrack.identity.ports.out.DirectoryProvisioningPort;
 import java.util.Map;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -9,7 +10,7 @@ import org.springframework.ldap.core.support.LdapContextSource;
 
 /** Builds the directory adapter. No connection is opened until somebody signs in. */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(DirectoryProperties.class)
+@EnableConfigurationProperties({DirectoryProperties.class, RegistrarProperties.class})
 class LdapDirectoryConfiguration {
 
     @Bean
@@ -36,5 +37,11 @@ class LdapDirectoryConfiguration {
     DirectoryPort directoryPort(
             LdapContextSource directoryContextSource, DirectoryProperties properties) {
         return new LdapDirectoryAdapter(directoryContextSource, properties);
+    }
+
+    @Bean
+    DirectoryProvisioningPort directoryProvisioningPort(LdapContextSource directoryContextSource,
+            DirectoryProperties properties, RegistrarProperties registrar) {
+        return new LdapProvisioningAdapter(directoryContextSource, properties, registrar);
     }
 }
