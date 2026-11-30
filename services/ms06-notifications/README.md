@@ -3,8 +3,8 @@
 Spring Boot service (Java 21, layered architecture) for the notification inbox of MediTrack. It owns
 its database, a table of Amazon DynamoDB, and identifies callers with the tokens of MS-01.
 
-> Status: the module, its table and the validation of MS-01 tokens are ready. The inbox and the
-> creation of notices are added by the next tasks.
+> Status: the table, the validation of MS-01 tokens and the inbox are ready. The creation of
+> notices is added by the next tasks.
 
 ## Run
 
@@ -47,6 +47,7 @@ The tests that start the application use a temporary DynamoDB Local, so Docker m
 | `MS01_JWKS_URI` | `http://localhost:8081/.well-known/jwks.json` | Public keys of MS-01 |
 | `JWT_ISSUER` | `meditrack-ms01` | Expected `iss` claim |
 | `JWT_AUDIENCE` | `meditrack-api` | Value required in the `aud` claim |
+| `API_DOCS_ENABLED` | `true` | Publishes Swagger UI and the OpenAPI document |
 | `LOG_FORMAT` | `logstash` | Format of the structured logs |
 
 In AWS no access key is configured: the SDK takes temporary credentials from the role of the EC2
@@ -87,8 +88,40 @@ Base package: `ec.edu.uce.meditrack.notifications`.
 | `config` | Configuration | HTTP security, token validation and the DynamoDB client |
 
 The allowed direction is `controller`, then `service`, then `repository`; no layer skips one or
-calls upwards. `controller`, `service` and `model` get their classes with the inbox tasks.
-`LayeredArchitectureTest` fails the build when a rule is broken.
+calls upwards. `LayeredArchitectureTest` fails the build
+when a rule is broken.
+
+## API
+
+Every operation needs `Authorization: Bearer <token>` with an access token of MS-01. The recipient is
+the `sub` claim of that token: no request can name another person.
+
+| Method and path | Description |
+| --- | --- |
+| `GET /api/v1/notifications?limit=20&cursor=<id>` | My notices, newest first. `limit` goes from 1 to 100 |
+| `PATCH /api/v1/notifications/{id}/read` | Marks one of my notices as read; the first date is kept |
+
+```json
+{
+  "items": [
+    {"id": "<uuid>", "type": "WELCOME", "title": "Welcome", "message": "Your account is ready",
+     "created_at": "2026-11-29T12:00:00Z", "read_at": null}
+  ],
+  "next_cursor": null
+}
+```
+
+Send `next_cursor` as `cursor` to get the following page; `null` means there is none.
+
+| Status | Meaning |
+| --- | --- |
+| `400` | `limit` or `cursor` is wrong |
+| `401` | Missing or invalid token |
+| `404` | The caller has no notice with that identifier, also when it belongs to someone else |
+| `503` | The database cannot answer |
+
+Errors are problem details (RFC 9457). Swagger UI is at `http://localhost:8086/swagger-ui.html`;
+press **Authorize** and paste a token.
 
 ## Security
 
