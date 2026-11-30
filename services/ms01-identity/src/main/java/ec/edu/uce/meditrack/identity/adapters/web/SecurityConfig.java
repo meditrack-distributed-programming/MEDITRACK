@@ -11,8 +11,8 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 
 /**
- * HTTP security: only the health endpoints, the login and the API description are public and
- * everything else is denied. Each new endpoint has to be opened explicitly.
+ * HTTP security: only the health endpoints, the two sign-in endpoints, the public keys and the API
+ * description are public and everything else is denied. Each new endpoint has to be opened explicitly.
  */
 @Configuration(proxyBeanMethods = false)
 class SecurityConfig {
@@ -29,6 +29,8 @@ class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
+                        // The client authenticates inside the request
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/token").permitAll()
                         // Public keys that let other services verify the tokens
                         .requestMatchers(HttpMethod.GET, "/.well-known/jwks.json").permitAll()
                         .requestMatchers(

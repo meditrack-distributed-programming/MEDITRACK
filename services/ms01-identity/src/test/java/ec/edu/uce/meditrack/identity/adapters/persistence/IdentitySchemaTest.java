@@ -31,7 +31,8 @@ class IdentitySchemaTest {
                 .query(String.class)
                 .list())
                 .containsExactlyInAnyOrder(
-                        "app_accounts", "role_assignments", "facility_scopes", "patient_links");
+                        "app_accounts", "role_assignments", "facility_scopes", "patient_links",
+                        "service_clients");
     }
 
     @Test
@@ -41,10 +42,22 @@ class IdentitySchemaTest {
                         WHERE table_schema = 'public'
                           AND (column_name ILIKE '%pass%' OR column_name ILIKE '%secret%'
                                OR column_name ILIKE '%hash%')
+                          -- Hashes of machine secrets are the only exception
+                          AND NOT (table_name = 'service_clients' AND column_name = 'secret_hash')
                         """)
                 .query(String.class)
                 .list())
                 .isEmpty();
+    }
+
+    @Test
+    void refusesASecretThatIsNotHashed() {
+        assertThatThrownBy(() -> database.sql("""
+                        INSERT INTO service_clients (client_id, secret_hash, scopes)
+                        VALUES ('plain', 'a-plain-secret', 'notifications:create')
+                        """)
+                .update())
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
