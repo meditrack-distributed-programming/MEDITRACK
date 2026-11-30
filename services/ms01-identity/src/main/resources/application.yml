@@ -26,6 +26,10 @@ meditrack:
     ca-certificate: ${LDAP_CA_CERTIFICATE:}
     connect-timeout: 2s
     read-timeout: 3s
+  # Automation client of n8n; registered at start-up when the secret is set
+  n8n-client:
+    # At least 32 characters, taken from a secret and never from Git
+    secret: ${N8N_CLIENT_SECRET:}
   token:
     issuer: ${JWT_ISSUER:meditrack-ms01}
     audience: ${JWT_AUDIENCE:meditrack-api}
