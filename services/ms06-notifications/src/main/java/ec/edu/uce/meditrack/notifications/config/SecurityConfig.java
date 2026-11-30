@@ -1,6 +1,7 @@
 package ec.edu.uce.meditrack.notifications.config;
 
 import jakarta.servlet.DispatcherType;
+import org.springframework.http.HttpMethod;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -10,8 +11,9 @@ import org.springframework.security.web.SecurityFilterChain;
 
 /**
  * HTTP security: the health endpoints and the API description are public, the API needs the token
- * of a person with a MediTrack role and everything else is denied. A missing or invalid token
- * answers 401; a valid token without a role, such as a service token, answers 403.
+ * of a person with a MediTrack role, the internal API needs a service token with the scope
+ * {@code notifications:create}, and everything else is denied. A missing or invalid token answers
+ * 401; a valid token without the required role or scope answers 403.
  */
 @Configuration(proxyBeanMethods = false)
 class SecurityConfig {
@@ -21,6 +23,9 @@ class SecurityConfig {
         "ORIGINATING_PHYSICIAN", "ORIGINATING_COORDINATOR", "RECEIVING_COORDINATOR",
         "PATIENT", "SUPERVISOR", "ADMIN"
     };
+
+    // The scope that MS-01 gives to the automation client of n8n
+    static final String CREATE_NOTICES = "SCOPE_notifications:create";
 
     @Bean
     SecurityFilterChain securityFilterChain(
@@ -40,6 +45,8 @@ class SecurityConfig {
                                 "/swagger-ui.html", "/swagger-ui/**")
                         .permitAll()
                         .requestMatchers("/api/**").hasAnyRole(PEOPLE)
+                        .requestMatchers(HttpMethod.POST, "/internal/v1/notices")
+                        .hasAuthority(CREATE_NOTICES)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)))
