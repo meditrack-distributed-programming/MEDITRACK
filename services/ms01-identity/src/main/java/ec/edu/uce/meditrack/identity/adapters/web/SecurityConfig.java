@@ -29,6 +29,9 @@ class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
+                        // Patient self-registration and the link of the verification email
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/register").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/verify").permitAll()
                         // The client authenticates inside the request
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/token").permitAll()
                         // Public keys that let other services verify the tokens

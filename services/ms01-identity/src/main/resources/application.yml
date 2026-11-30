@@ -26,6 +26,25 @@ meditrack:
     ca-certificate: ${LDAP_CA_CERTIFICATE:}
     connect-timeout: 2s
     read-timeout: 3s
+    # Service account that registers patients; its rights are limited to the patients OU
+    registrar:
+      username: ${LDAP_REGISTRAR_USERNAME:svc-register}
+      # Taken from a secret and never from Git; empty disables the registration
+      password: ${LDAP_REGISTRAR_PASSWORD:}
+      patients-ou: ${LDAP_PATIENTS_OU:OU=Patients,OU=MediTrack,DC=meditrack,DC=local}
+  registration:
+    # Address of the verification link sent by email; it must be reachable from the patient's device
+    verification-url: ${REGISTRATION_VERIFICATION_URL:http://localhost:8081/api/v1/auth/verify}
+    link-lifetime: 24h
+  outbox:
+    webhook:
+      # n8n webhook that receives the outbox events; empty keeps them waiting
+      url: ${N8N_WEBHOOK_URL:}
+      # Shared secret checked by the webhook; taken from a secret and never from Git
+      token: ${N8N_WEBHOOK_TOKEN:}
+      connect-timeout: 2s
+      read-timeout: 5s
+      poll-interval: 5s
   # Automation client of n8n; registered at start-up when the secret is set
   n8n-client:
     # At least 32 characters, taken from a secret and never from Git
