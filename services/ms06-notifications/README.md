@@ -117,6 +117,7 @@ Send `next_cursor` as `cursor` to get the following page; `null` means there is 
 | --- | --- |
 | `400` | `limit` or `cursor` is wrong |
 | `401` | Missing or invalid token |
+| `403` | Token without a MediTrack role, such as a service token |
 | `404` | The caller has no notice with that identifier, also when it belongs to someone else |
 | `503` | The database cannot answer |
 
@@ -126,7 +127,8 @@ press **Authorize** and paste a token.
 ## Security
 
 `/actuator/health` and its probes are public. Paths under `/api` need an access token issued by MS-01
-in the header `Authorization: Bearer <token>`; every other path is denied.
+in the header `Authorization: Bearer <token>`; every other path is denied. The token must belong to
+a person with a MediTrack role: a service token answers `403`.
 
 MS-06 checks each token itself, with no call to MS-01 per request:
 

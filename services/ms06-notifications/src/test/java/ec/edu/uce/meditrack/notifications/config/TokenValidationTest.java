@@ -86,6 +86,17 @@ class TokenValidationTest {
     }
 
     @Test
+    void refusesAServiceTokenOnTheEndpointsForPeople() throws Exception {
+        JWTClaimsSet service = new JWTClaimsSet.Builder(claims())
+                .subject("service:n8n")
+                .claim("roles", null)
+                .claim("scope", "notifications:create")
+                .build();
+
+        call(token(MS01_KEY, service)).andExpect(status().isForbidden());
+    }
+
+    @Test
     void refusesAnExpiredToken() throws Exception {
         Instant twentyMinutesAgo = Instant.now().minus(Duration.ofMinutes(20));
         JWTClaimsSet expired = new JWTClaimsSet.Builder(claims())

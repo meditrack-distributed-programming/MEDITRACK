@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import ec.edu.uce.meditrack.notifications.TestcontainersConfiguration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -64,6 +65,7 @@ class NoticeInboxTest {
                 .withTokenValue(call.getArgument(0))
                 .header("alg", "RS256")
                 .subject(call.getArgument(0))
+                .claim("roles", List.of("PATIENT"))
                 .build());
     }
 
