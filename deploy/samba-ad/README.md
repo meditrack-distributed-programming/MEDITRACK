@@ -20,6 +20,39 @@ Active Directory compatible domain controller used to develop MS-01 on a laptop.
 
 The directory only authenticates. Application roles and facility scopes are stored by MS-01.
 
+### Registration account
+
+`svc-register` is the service account that MS-01 uses to register patients (US-31). It lives in the
+default `CN=Users` container, outside `OU=MediTrack`, so it can never sign in to MediTrack. Its rights
+are delegated on `OU=Patients` only (`scripts/provision-registrar.sh`):
+
+| Right on `OU=Patients` | Access control entry |
+| --- | --- |
+| Create and delete user objects | `(OA;;CCDC;<user class>;;<SID>)` |
+| Reset the password of the users below it | `(OA;CIIO;CR;<Reset Password>;<user class>;<SID>)` |
+| Read and write the properties of those users | `(OA;CIIO;RPWP;;<user class>;<SID>)` |
+
+It has no right anywhere else: creating a user in another unit answers `Insufficient access (50)`.
+Its password is generated on the first start and kept in `meditrack-secrets/registrar-password`
+inside the volume. An existing volume receives the account the next time the image is rebuilt and
+started:
+
+```bash
+docker compose -f deploy/compose/docker-compose.yml up -d --build --wait samba-ad
+```
+
+Same steps on Windows Server Active Directory (QA), in PowerShell as a domain administrator:
+
+```powershell
+New-ADUser -Name svc-register -SamAccountName svc-register -Path "CN=Users,DC=meditrack,DC=local" `
+  -AccountPassword (Read-Host -AsSecureString "Password") -Enabled $true -PasswordNeverExpires $true
+dsacls "OU=Patients,OU=MediTrack,DC=meditrack,DC=local" /G "MEDITRACK\svc-register:CCDC;user"
+dsacls "OU=Patients,OU=MediTrack,DC=meditrack,DC=local" /I:S /G "MEDITRACK\svc-register:CA;Reset Password;user"
+dsacls "OU=Patients,OU=MediTrack,DC=meditrack,DC=local" /I:S /G "MEDITRACK\svc-register:RPWP;;user"
+```
+
+The password is then stored in AWS Secrets Manager and given to MS-01 as `LDAP_REGISTRAR_PASSWORD`.
+
 ## Run
 
 From the repository root:
@@ -39,6 +72,11 @@ Passwords are generated on the first start, stay inside the `samba-data` volume 
 # Passwords of the synthetic users
 MSYS_NO_PATHCONV=1 docker compose -f deploy/compose/docker-compose.yml exec samba-ad \
   cat /var/lib/samba/meditrack-secrets/synthetic-users.csv
+
+# Password of the registration account, straight into a variable for MS-01 (not printed)
+export LDAP_REGISTRAR_PASSWORD=$(MSYS_NO_PATHCONV=1 docker compose \
+  -f deploy/compose/docker-compose.yml exec -T samba-ad \
+  cat /var/lib/samba/meditrack-secrets/registrar-password | tr -d '\r\n')
 
 # Certificate of the local authority, needed by LDAPS clients
 MSYS_NO_PATHCONV=1 docker compose -f deploy/compose/docker-compose.yml cp \
