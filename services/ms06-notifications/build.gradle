@@ -18,6 +18,9 @@ dependencies {
     // Verifies the access tokens of MS-01 with its public keys
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
 
+    // OpenAPI description of the REST API and Swagger UI
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1'
+
     // Describes the meditrack.* settings to the editor
     annotationProcessor platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
     annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'

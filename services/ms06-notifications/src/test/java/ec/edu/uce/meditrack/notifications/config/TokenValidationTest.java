@@ -47,7 +47,7 @@ import org.springframework.test.web.servlet.ResultActions;
 @Import(TestcontainersConfiguration.class)
 class TokenValidationTest {
 
-    // No such endpoint exists yet: a 404 means the token was accepted and the request went through
+    // The inbox answers 200 when the token is accepted
     private static final String API_PATH = "/api/v1/notifications";
 
     private static final RSAKey MS01_KEY = newKey();
@@ -74,7 +74,7 @@ class TokenValidationTest {
 
     @Test
     void acceptsAValidToken() throws Exception {
-        call(token(MS01_KEY, claims())).andExpect(status().isNotFound());
+        call(token(MS01_KEY, claims())).andExpect(status().isOk());
     }
 
     @Test
@@ -131,7 +131,7 @@ class TokenValidationTest {
     @Test
     void downloadsTheKeysOnceForManyRequests() throws Exception {
         for (int i = 0; i < 5; i++) {
-            call(token(MS01_KEY, claims())).andExpect(status().isNotFound());
+            call(token(MS01_KEY, claims())).andExpect(status().isOk());
         }
 
         assertThat(KEY_DOWNLOADS).hasValueLessThanOrEqualTo(2);
