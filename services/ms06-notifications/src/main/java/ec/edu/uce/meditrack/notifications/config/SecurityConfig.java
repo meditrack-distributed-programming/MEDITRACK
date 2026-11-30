@@ -9,8 +9,8 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
- * HTTP security: the health endpoints are public, the API needs a valid MS-01 access token and
- * everything else is denied. A missing or invalid token answers 401.
+ * HTTP security: the health endpoints and the API description are public, the API needs a valid
+ * MS-01 access token and everything else is denied. A missing or invalid token answers 401.
  */
 @Configuration(proxyBeanMethods = false)
 class SecurityConfig {
@@ -28,6 +28,10 @@ class SecurityConfig {
                         // Lets an unexpected failure keep its status instead of turning into 401
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers(
+                                "/v3/api-docs", "/v3/api-docs/**",
+                                "/swagger-ui.html", "/swagger-ui/**")
+                        .permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server
