@@ -149,6 +149,71 @@ Git, workflow exports or screenshots. MS-01 stores a BCrypt hash. Changing the v
 restarting replaces the secret. To disable a client, set its `status` to `DISABLED` in
 `service_clients`.
 
+## Patient registration
+
+A patient creates an account with a user name, a password and an email address. Only the `PATIENT`
+role can be obtained this way: staff accounts are created by an administrator in Active Directory.
+
+```text
+POST /api/v1/auth/register  {"username", "password", "email"}
+  1. MS-01 creates the user in OU=Patients over LDAPS, signed in as svc-register
+     (created disabled, password set, then enabled; a refused password leaves nothing)
+  2. One PostgreSQL transaction: PENDING account + PATIENT role + patient_id
+     + SHA-256 of the verification token + outbox event PatientRegistered
+     (if it fails, the directory user is deleted again)
+  3. The outbox relay sends PatientRegistered to the n8n webhook, which emails the link
+GET /api/v1/auth/verify?token=...
+  4. The account becomes ACTIVE and the event PatientActivated is stored in the outbox
+  5. n8n sends the welcome email and creates the welcome notice in MS-06
+POST /api/v1/auth/login  works from now on; before step 4 it answers 401
+```
+
+```bash
+curl -s http://localhost:8081/api/v1/auth/register -H 'Content-Type: application/json' \
+  -d '{"username":"patient.demo1","password":"<a password>","email":"you+demo1@example.com"}'
+```
+
+```json
+{"username": "patient.demo1", "status": "PENDING_VERIFICATION",
+ "message": "Check your email to activate the account"}
+```
+
+| Status | Meaning |
+| --- | --- |
+| `201` | Registered; the verification email is on its way |
+| `400` | Invalid field, or a password refused by the password policy of Active Directory |
+| `409` | Username not available (MediTrack or directory account); nothing about it is reported |
+| `503` | The directory or the database cannot answer, or `LDAP_REGISTRAR_PASSWORD` is not set |
+
+The verification link works once and expires after 24 hours (`link-lifetime`). Only the SHA-256 of
+its token is stored, and the link is erased from the outbox once the event is delivered. The page of
+the link sends `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. The password goes only to
+Active Directory, inside TLS; it is never stored or logged.
+
+### Transactional Outbox, Retry and Timeout
+
+The events are written in the same transaction as the change (`outbox_events`), so an event exists if
+and only if its change exists, and a failure of n8n never loses a registration. The relay runs every
+5 seconds and posts each pending event as JSON to `N8N_WEBHOOK_URL`, with the header
+`X-MediTrack-Webhook-Token` and the event identifier in `X-MediTrack-Event-Id`:
+
+```json
+{"event_id": "<uuid>", "event_type": "PatientRegistered", "occurred_at": "2026-11-30T03:00:00Z",
+ "data": {"account_id": "<uuid>", "username": "patient.demo1", "email": "you+demo1@example.com",
+          "verification_url": "http://localhost:8081/api/v1/auth/verify?token=<token>",
+          "expires_at": "2026-12-01T03:00:00Z"}}
+```
+
+| Pattern | Setting |
+| --- | --- |
+| Timeout | 2 s to connect and 5 s to answer per delivery |
+| Retry | Any answer other than 2xx, or no answer, retries after 5 s, 10 s, 20 s ... up to 15 minutes |
+| Give up | After 10 attempts the event is marked `FAILED` and kept for inspection |
+| At least once | A delivery can repeat; n8n drops repetitions with `event_id` |
+
+`PatientActivated` carries `account_id` (the `sub` of the patient's tokens, used as `recipient_id` in
+MS-06), `username` and `email`.
+
 ## Public keys and key rotation
 
 `GET /.well-known/jwks.json` publishes the public keys in JWK Set format (RFC 7517), each with its
@@ -194,6 +259,12 @@ The tests that start the application use a temporary PostgreSQL, so Docker must 
 | `JWT_ISSUER` | `meditrack-ms01` | `iss` claim |
 | `JWT_AUDIENCE` | `meditrack-api` | `aud` claim |
 | `N8N_CLIENT_SECRET` | empty | Secret of the n8n client, 32 to 72 characters; empty to skip its registration |
+| `LDAP_REGISTRAR_USERNAME` | `svc-register` | Service account that registers patients |
+| `LDAP_REGISTRAR_PASSWORD` | empty | Its password, from a secret; empty answers `503` to registrations |
+| `LDAP_PATIENTS_OU` | `OU=Patients,OU=MediTrack,DC=meditrack,DC=local` | Unit where patient accounts are created |
+| `REGISTRATION_VERIFICATION_URL` | `http://localhost:8081/api/v1/auth/verify` | Address of the link sent by email |
+| `N8N_WEBHOOK_URL` | empty | n8n webhook of the outbox events; empty keeps them waiting |
+| `N8N_WEBHOOK_TOKEN` | empty | Shared secret sent to the webhook, from a secret |
 | `LOG_FORMAT` | `logstash` | Format of the structured logs |
 | `API_DOCS_ENABLED` | `true` | Publishes Swagger UI and the OpenAPI description |
 
@@ -210,6 +281,11 @@ Flyway creates the schema when the service starts (`db/migration`). No credentia
 | `facility_scopes` | Facility of each account; the facility catalog belongs to MS-02 |
 | `patient_links` | Synthetic patient of each patient account |
 | `service_clients` | Machine clients: identifier, BCrypt hash of the secret, permissions and status |
+| `email_verifications` | Email of each registered patient, SHA-256 of its link token, expiry and use |
+| `outbox_events` | Transactional outbox: events for n8n, their status, attempts and next attempt |
+
+`app_accounts.status` is `PENDING` for a registered patient until the link is opened, then
+`ACTIVE`.
 
 The synthetic data (`db/seed`) assigns 23 of the 24 directory users to the six roles and to the
 facilities `center-a`, `hospital-b` and `hospital-c`. `mtadmin04` has no assignment on purpose. It

@@ -4,7 +4,10 @@ import ec.edu.uce.meditrack.identity.domain.AccountStoreUnavailableException;
 import ec.edu.uce.meditrack.identity.domain.DirectoryUnavailableException;
 import ec.edu.uce.meditrack.identity.domain.InvalidClientException;
 import ec.edu.uce.meditrack.identity.domain.InvalidCredentialsException;
+import ec.edu.uce.meditrack.identity.domain.InvalidRegistrationException;
 import ec.edu.uce.meditrack.identity.domain.InvalidScopeException;
+import ec.edu.uce.meditrack.identity.domain.UsernameTakenException;
+import ec.edu.uce.meditrack.identity.domain.WeakPasswordException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -27,6 +30,21 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(InvalidCredentialsException.class)
     ResponseEntity<ProblemDetail> refused() {
         return problem(HttpStatus.UNAUTHORIZED, "Invalid credentials");
+    }
+
+    @ExceptionHandler(InvalidRegistrationException.class)
+    ResponseEntity<ProblemDetail> invalidRegistration(InvalidRegistrationException failure) {
+        return problem(HttpStatus.BAD_REQUEST, failure.getMessage());
+    }
+
+    @ExceptionHandler(WeakPasswordException.class)
+    ResponseEntity<ProblemDetail> weakPassword() {
+        return problem(HttpStatus.BAD_REQUEST, "The password does not meet the password policy");
+    }
+
+    @ExceptionHandler(UsernameTakenException.class)
+    ResponseEntity<ProblemDetail> usernameTaken() {
+        return problem(HttpStatus.CONFLICT, "Username not available");
     }
 
     @ExceptionHandler(InvalidClientException.class)

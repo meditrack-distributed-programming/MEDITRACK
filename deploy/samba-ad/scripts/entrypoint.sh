@@ -64,4 +64,9 @@ if [[ -f "$SCRIPTS_DIR/seed-directory.sh" ]]; then
     bash "$SCRIPTS_DIR/seed-directory.sh"
 fi
 
+# Creates the delegated account that registers patients (US-31)
+if [[ -f "$SCRIPTS_DIR/provision-registrar.sh" ]]; then
+    bash "$SCRIPTS_DIR/provision-registrar.sh"
+fi
+
 exec samba --foreground --no-process-group --debug-stdout
