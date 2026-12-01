@@ -23,6 +23,11 @@ output "app_instance_id" {
   value       = module.app_host.instance_id
 }
 
+output "n8n_instance_id" {
+  description = "n8n host of production, reached with Session Manager."
+  value       = module.automation_host.instance_id
+}
+
 output "database_address" {
   description = "Host name of the MS-01 database."
   value       = module.database.address
