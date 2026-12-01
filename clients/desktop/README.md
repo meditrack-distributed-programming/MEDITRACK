@@ -1,3 +1,20 @@
 # Desktop client
 
-Electron desktop application. Provides the login screen that calls MS-01.
+Electron 45 window that shows the build of the web client (`clients/web`).
+
+| Command | What it does |
+| --- | --- |
+| `npm ci` | Installs Electron and electron-builder |
+| `npm start` | Builds the web client, copies it to `renderer/` and opens the window |
+| `npm run package` | Writes the Windows program to `release/win-unpacked/MediTrack.exe` |
+
+## Security
+
+- `contextIsolation` on, `nodeIntegration` off and `sandbox` on; there is no preload script.
+- The page is served from its own origin, `app://meditrack`, and only from the bundled files.
+- A Content Security Policy limits scripts and styles to the app and network calls to the services
+  (`MEDITRACK_CONNECT_SRC`, default `http://localhost:8081 http://localhost:8086 https:`).
+- New windows and navigation away from the app are refused.
+
+The services allow the origin `app://meditrack` in CORS. To point at other services, build the web
+client with the variables described in `clients/web/README.md`.
