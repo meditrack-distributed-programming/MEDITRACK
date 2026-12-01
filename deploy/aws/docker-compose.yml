@@ -18,6 +18,9 @@ services:
     env_file:
       - path: /opt/meditrack/ms01.env
         format: raw
+    ports:
+      # Reached by n8n on its own host; the security group allows only that host
+      - "8081:8081"
     volumes:
       - /opt/meditrack/secrets/ldap-ca.crt:/run/meditrack/ldap-ca.crt:ro
     depends_on:
@@ -31,6 +34,9 @@ services:
       AWS_REGION: ${AWS_REGION}
       NOTICES_TABLE: ${NOTICES_TABLE}
       MS01_JWKS_URI: http://ms01:8081/.well-known/jwks.json
+    ports:
+      # Reached by n8n on its own host; the security group allows only that host
+      - "8086:8086"
     depends_on:
       ms01:
         condition: service_healthy

@@ -29,6 +29,19 @@ module "app_host" {
   depends_on = [module.network]
 }
 
+module "automation_host" {
+  source = "../../modules/automation-host"
+
+  name                  = "${local.name}-n8n"
+  environment           = local.environment
+  vpc_id                = module.network.vpc_id
+  subnet_id             = module.network.public_subnet_ids[0]
+  app_security_group_id = module.app_host.security_group_id
+
+  # The host installs packages at its first start, so the routes must exist
+  depends_on = [module.network]
+}
+
 module "database" {
   source = "../../modules/database"
 
