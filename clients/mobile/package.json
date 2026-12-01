@@ -1,0 +1,16 @@
+{
+  "name": "meditrack-mobile",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/core": "^8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3"
+  },
+  "description": "MediTrack mobile client (Android)",
+  "scripts": {
+    "sync": "npm --prefix ../web run build && cap sync android"
+  }
+}
