@@ -8,6 +8,9 @@ module "network" {
 
   name     = local.name
   vpc_cidr = var.vpc_cidr
+
+  # Two zones are the minimum that the load balancers and the database accept
+  availability_zone_count = 2
 }
 
 module "ecr" {
