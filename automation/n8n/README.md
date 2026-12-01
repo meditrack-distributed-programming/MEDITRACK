@@ -100,3 +100,7 @@ n8n keeps its account, its encryption key and the encrypted credentials in the v
   (valid once, for 24 hours). Keep the editor private.
 - While the Google app is in testing, its authorization expires after about 7 days: sign in again in
   the credential.
+
+## On AWS
+
+QA and production run n8n on its own host. See `deploy/aws/n8n/README.md`.

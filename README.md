@@ -34,15 +34,11 @@ Java 21, Spring Boot 4 and Gradle; PostgreSQL 17 and Amazon DynamoDB; Samba Acti
 │   ├── compose/                  Local environment: directory, databases, n8n
 │   ├── samba-ad/                 Active Directory compatible directory (image and scripts)
 │   ├── ci/                       System started by the load test of the pipeline
-│   ├── aws/                      Containers and deploy script of the AWS hosts
-│   └── rabbitmq/                 Broker definitions (Sprint 3)
+│   └── aws/                      Containers and deploy scripts of the AWS hosts
 ├── infra/terraform/
 │   ├── bootstrap/                Bucket of the Terraform state
 │   ├── modules/                  Reusable modules
 │   └── envs/                     qa (us-east-1) and prod
-├── contracts/                    Message and API contracts (Sprint 3)
-├── tools/                        Synthetic event producers (Sprint 3)
-├── docs/                         Project documentation
 └── .github/                      CI/CD workflows, code owners, pull request template
 ```
 

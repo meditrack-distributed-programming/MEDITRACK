@@ -8,6 +8,9 @@ module "network" {
 
   name     = local.name
   vpc_cidr = var.vpc_cidr
+
+  # Two zones are the minimum that the load balancers and the database accept
+  availability_zone_count = 2
 }
 
 module "ecr" {
@@ -22,6 +25,23 @@ module "app_host" {
   vpc_id      = module.network.vpc_id
   subnet_id   = module.network.public_subnet_ids[0]
 
+  # The largest size the Learner Lab allows, with room for the images and logs
+  instance_type    = "t3.large"
+  root_volume_size = 50
+
+  # The host installs packages at its first start, so the routes must exist
+  depends_on = [module.network]
+}
+
+module "automation_host" {
+  source = "../../modules/automation-host"
+
+  name                  = "${local.name}-n8n"
+  environment           = local.environment
+  vpc_id                = module.network.vpc_id
+  subnet_id             = module.network.public_subnet_ids[0]
+  app_security_group_id = module.app_host.security_group_id
+
   # The host installs packages at its first start, so the routes must exist
   depends_on = [module.network]
 }
@@ -33,6 +53,14 @@ module "database" {
   vpc_id                   = module.network.vpc_id
   subnet_ids               = module.network.private_subnet_ids
   client_security_group_id = module.app_host.security_group_id
+
+  # Moderate size: MS-01 stores a few small tables
+  instance_class    = "db.t3.small"
+  allocated_storage = 30
+
+  # A standby in the second zone and a week of backups
+  multi_az              = true
+  backup_retention_days = 7
 
   # A last snapshot is kept if production is destroyed
   skip_final_snapshot = false

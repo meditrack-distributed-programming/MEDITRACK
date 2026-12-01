@@ -69,7 +69,7 @@ jobs:
       # JUnit unit and functional tests of MS-01; the functional ones start their databases
       # and directory with Testcontainers on the Docker of the runner
       - name: Unit and functional tests (JUnit)
-        run: ./gradlew :services:ms01-identity:test --no-daemon --continue
+        run: bash .github/scripts/gradle-retry.sh :services:ms01-identity:test --no-daemon --continue
       - name: Upload the test report
         if: always()
         uses: actions/upload-artifact@v4
@@ -97,7 +97,7 @@ jobs:
       # JUnit unit and functional tests of MS-06; the functional ones start their databases
       # and directory with Testcontainers on the Docker of the runner
       - name: Unit and functional tests (JUnit)
-        run: ./gradlew :services:ms06-notifications:test --no-daemon --continue
+        run: bash .github/scripts/gradle-retry.sh :services:ms06-notifications:test --no-daemon --continue
       - name: Upload the test report
         if: always()
         uses: actions/upload-artifact@v4
@@ -152,7 +152,7 @@ jobs:
           java-version: '21'
           cache: gradle
       - name: Build the services
-        run: ./gradlew :services:ms01-identity:bootJar :services:ms06-notifications:bootJar --no-daemon -q
+        run: bash .github/scripts/gradle-retry.sh :services:ms01-identity:bootJar :services:ms06-notifications:bootJar --no-daemon -q
       # MS-01, MS-06 and the web client run in Docker; JMeter runs from its Docker image
       # (alpine/jmeter 5.6.3), so nothing is downloaded or installed on the runner
       - name: Load test of the running system (JMeter)
@@ -198,7 +198,7 @@ jobs:
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2
       - name: Build the services
-        run: ./gradlew :services:ms01-identity:bootJar :services:ms06-notifications:bootJar --no-daemon
+        run: bash .github/scripts/gradle-retry.sh :services:ms01-identity:bootJar :services:ms06-notifications:bootJar --no-daemon
       - name: Build and push the images
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
@@ -218,6 +218,56 @@ jobs:
           push ms06-notifications services/ms06-notifications
           push web clients/web
           push samba-ad deploy/samba-ad
+      - name: Copy the n8n image to ECR
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          N8N_VERSION: 2.49.8
+        run: |
+          # The n8n image is the one of the project, copied from Docker Hub so the host pulls it from ECR
+          echo "N8N_TAG=$N8N_VERSION" >> "$GITHUB_ENV"
+          if aws ecr describe-images --repository-name meditrack/n8n --image-ids imageTag="$N8N_VERSION" >/dev/null 2>&1; then
+            echo "meditrack/n8n:$N8N_VERSION already in ECR"; exit 0
+          fi
+          docker pull "n8nio/n8n:$N8N_VERSION"
+          docker tag "n8nio/n8n:$N8N_VERSION" "$REGISTRY/meditrack/n8n:$N8N_VERSION"
+          docker push "$REGISTRY/meditrack/n8n:$N8N_VERSION"
+      - name: Deploy n8n on its host
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+        run: |
+          # n8n goes first: it creates the secrets that MS-01 reads when it is deployed
+          instance="$(aws ec2 describe-instances \
+            --filters "Name=tag:Name,Values=meditrack-$ENVIRONMENT-n8n-app" "Name=instance-state-name,Values=running" \
+            --query 'Reservations[0].Instances[0].InstanceId' --output text)"
+          if [[ -z "$instance" || "$instance" == "None" ]]; then
+            echo "::warning::No running host meditrack-$ENVIRONMENT-n8n-app: n8n was not deployed"; exit 0
+          fi
+          raw="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA"
+          parameters="$(jq -n --arg raw "$raw" --arg env "$ENVIRONMENT" --arg registry "$REGISTRY" \
+            --arg tag "$N8N_TAG" --arg mail "${ALERT_EMAIL:-}" '{
+            executionTimeout: ["1800"],
+            commands: [
+              "set -euo pipefail",
+              "install -d -m 700 /opt/meditrack-n8n/workflows",
+              "curl -fsSL \($raw)/deploy/aws/n8n/docker-compose.yml -o /opt/meditrack-n8n/docker-compose.yml",
+              "curl -fsSL \($raw)/deploy/aws/n8n/deploy-n8n.sh -o /opt/meditrack-n8n/deploy-n8n.sh",
+              "curl -fsSL \($raw)/automation/n8n/workflows/patient-emails.json -o /opt/meditrack-n8n/workflows/patient-emails.json",
+              "curl -fsSL \($raw)/automation/n8n/workflows/automation-errors.json -o /opt/meditrack-n8n/workflows/automation-errors.json",
+              "bash /opt/meditrack-n8n/deploy-n8n.sh \($env) \($registry) \($tag) \"\($mail)\""
+            ]}')"
+          command="$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript \
+            --comment "MediTrack n8n $N8N_TAG" --parameters "$parameters" --query Command.CommandId --output text)"
+          echo "Systems Manager command $command on $instance"
+          for _ in $(seq 1 120); do
+            status="$(aws ssm get-command-invocation --command-id "$command" --instance-id "$instance" \
+              --query Status --output text 2>/dev/null || echo Pending)"
+            case "$status" in Pending|InProgress|Delayed) sleep 15 ;; *) break ;; esac
+          done
+          aws ssm get-command-invocation --command-id "$command" --instance-id "$instance" \
+            --query '[StandardOutputContent, StandardErrorContent]' --output text
+          echo "n8n deployment status: $status"
+          [[ "$status" == "Success" ]]
       - name: Deploy on the application host
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}

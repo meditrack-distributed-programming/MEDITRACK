@@ -43,8 +43,8 @@ resource "aws_db_instance" "this" {
   vpc_security_group_ids = [aws_security_group.database.id]
   publicly_accessible    = false
 
-  # One availability zone, to protect the budget of the lab
-  multi_az = false
+  # A standby in another availability zone takes over if the primary fails
+  multi_az = var.multi_az
 
   backup_retention_period = var.backup_retention_days
   copy_tags_to_snapshot   = true
