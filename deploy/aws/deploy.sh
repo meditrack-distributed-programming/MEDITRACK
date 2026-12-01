@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploys one version of MediTrack on the application host. GitHub Actions runs it through AWS
 # Systems Manager, so the host needs no SSH. Every secret is read on the host from AWS (database
-# password in Secrets Manager) or from the directory volume, and kept in /opt/meditrack (mode 700).
+# password and the n8n secrets in Secrets Manager) or from the directory volume, and kept in /opt/meditrack (mode 700).
 #
 # Usage: deploy.sh <qa|prod> <ECR registry> <image tag>
 set -euo pipefail
@@ -50,6 +50,23 @@ db_password="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["password
 public_host="$(aws elbv2 describe-load-balancers --names "$NAME-public" \
     --query 'LoadBalancers[0].DNSName' --output text)"
 
+# n8n runs on its own host (deploy-n8n.sh): without it the events wait in the outbox
+n8n_settings=""
+n8n_ip="$(aws ec2 describe-instances \
+    --filters "Name=tag:Name,Values=$NAME-n8n-app" "Name=instance-state-name,Values=running" \
+    --query 'Reservations[0].Instances[0].PrivateIpAddress' --output text)"
+if [[ -n "$n8n_ip" && "$n8n_ip" != "None" ]] &&
+    automation="$(aws secretsmanager get-secret-value --secret-id "$NAME/automation" \
+        --query SecretString --output text 2>/dev/null)"; then
+    n8n_webhook_token="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["webhook_token"])' <<<"$automation")"
+    n8n_client_secret="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["client_secret"])' <<<"$automation")"
+    n8n_settings="N8N_WEBHOOK_URL=http://$n8n_ip:5678/webhook/meditrack
+N8N_WEBHOOK_TOKEN=$n8n_webhook_token
+N8N_CLIENT_SECRET=$n8n_client_secret"
+else
+    echo "n8n is not deployed yet: patient emails will wait in the outbox"
+fi
+
 # The signing key of the tokens is created once and kept, so tokens survive a deployment
 if [[ ! -s "$SECRETS/jwt-private.pem" ]]; then
     (umask 077 && openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
@@ -71,9 +88,11 @@ JWT_PRIVATE_KEY=$jwt_key
 REGISTRATION_VERIFICATION_URL=http://$public_host/api/v1/auth/verify
 MEDITRACK_CORS_ALLOWED_ORIGINS=http://$public_host,app://meditrack
 MEDITRACK_OUTBOX_WEBHOOK_READ_TIMEOUT=90s
+${n8n_settings}
 EOF
 )
-unset db_password db_credentials registrar_password jwt_key
+unset db_password db_credentials registrar_password jwt_key automation \
+    n8n_webhook_token n8n_client_secret n8n_settings
 
 say "5/5 Starting the services"
 compose up -d --wait --remove-orphans
