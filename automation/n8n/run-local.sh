@@ -32,7 +32,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-curl -s -f -m 5 -o /dev/null http://localhost:5678/healthz || fail "n8n is not running"
+# Waits for n8n, which can still be starting after "docker start"
+healthy http://localhost:5678/healthz || fail "n8n is not running: docker start meditrack-n8n-1"
 
 say "1/4 Loading the workflows into n8n"
 gmail_id="$(n8n_exec node -e '
