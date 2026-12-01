@@ -54,7 +54,42 @@ services:
       retries: 10
     restart: unless-stopped
 
+  n8n:
+    # Automation of the patient emails (US-13), at http://localhost:5678. The workflows are in
+    # automation/n8n and the credentials are typed in n8n, never written in a file
+    image: n8nio/n8n:2.49.8
+    environment:
+      GENERIC_TIMEZONE: America/Guayaquil
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_TEMPLATES_ENABLED: "false"
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      # Lets the workflows read the three MEDITRACK_ settings below
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      # Receives the automation warnings: export it before starting n8n. The emails are sent
+      # by the Google account connected in the n8n credential
+      MEDITRACK_MAIL_FROM: ${MEDITRACK_MAIL_FROM:-}
+      # The services run on this computer, outside Compose
+      MEDITRACK_MS01_URL: ${MEDITRACK_MS01_URL:-http://host.docker.internal:8081}
+      MEDITRACK_MS06_URL: ${MEDITRACK_MS06_URL:-http://host.docker.internal:8086}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      # Reachable from this computer and not from the network
+      - "127.0.0.1:${N8N_PORT:-5678}:5678"
+    volumes:
+      # Account, credentials (encrypted with a key kept here), workflows and executions
+      - n8n-data:/home/node/.n8n
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:5678/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+    restart: unless-stopped
+
 volumes:
   samba-config:
   samba-data:
   postgres-ms01-data:
+  n8n-data:
