@@ -63,6 +63,12 @@ variable "master_username" {
   default     = "ms01_admin"
 }
 
+variable "multi_az" {
+  description = "Keep a standby copy in a second availability zone. It doubles the cost, so only production uses it."
+  type        = bool
+  default     = false
+}
+
 variable "backup_retention_days" {
   description = "Days that the automatic backups are kept."
   type        = number
