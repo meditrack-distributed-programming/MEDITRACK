@@ -5,7 +5,9 @@ import ec.edu.uce.meditrack.identity.domain.UsernameTakenException;
 import ec.edu.uce.meditrack.identity.domain.WeakPasswordException;
 import ec.edu.uce.meditrack.identity.ports.out.DirectoryProvisioningPort;
 import java.nio.charset.StandardCharsets;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Stream;
 import javax.naming.NameAlreadyBoundException;
 import javax.naming.NamingException;
 import javax.naming.OperationNotSupportedException;
@@ -46,10 +48,15 @@ class LdapProvisioningAdapter implements DirectoryProvisioningPort {
 
     @Override
     public UUID createPatient(String username, String password) {
+        return createPatient(username, password, null, null);
+    }
+
+    @Override
+    public UUID createPatient(String username, String password, String givenName, String surname) {
         DirContext context = connect();
         try {
             LdapName name = dn(username);
-            add(context, name, username);
+            add(context, name, username, givenName, surname);
             try {
                 context.modifyAttributes(name, new ModificationItem[] {
                     replace(new BasicAttribute("unicodePwd", encode(password)))});
@@ -81,7 +88,8 @@ class LdapProvisioningAdapter implements DirectoryProvisioningPort {
         }
     }
 
-    private void add(DirContext context, LdapName name, String username) throws NamingException {
+    private void add(DirContext context, LdapName name, String username, String givenName,
+            String surname) throws NamingException {
         Attribute objectClass = new BasicAttribute("objectClass");
         objectClass.add("top");
         objectClass.add("person");
@@ -92,6 +100,18 @@ class LdapProvisioningAdapter implements DirectoryProvisioningPort {
         attributes.put("sAMAccountName", username);
         attributes.put("userPrincipalName", username + "@" + directory.domain());
         attributes.put("userAccountControl", DISABLED_ACCOUNT);
+        if (givenName != null) {
+            attributes.put("givenName", givenName);
+        }
+        if (surname != null) {
+            attributes.put("sn", surname);
+        }
+        String displayName = String.join(" ", Stream.of(givenName, surname)
+                .filter(Objects::nonNull)
+                .toList());
+        if (!displayName.isEmpty()) {
+            attributes.put("displayName", displayName);
+        }
         try {
             context.createSubcontext(name, attributes).close();
         } catch (NameAlreadyBoundException taken) {

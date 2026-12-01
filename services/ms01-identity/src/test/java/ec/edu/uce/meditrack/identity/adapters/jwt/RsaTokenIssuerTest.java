@@ -132,6 +132,16 @@ class RsaTokenIssuerTest {
                 .hasNoCause();
     }
 
+    @Test
+    void carriesTheNameOfThePersonOnlyWhenTheDirectoryHasOne() throws JOSEException {
+        Account account = account("center-a", null, Role.ADMIN);
+        RsaTokenIssuer issuer = new RsaTokenIssuer(KEY, PROPERTIES, Clock.systemUTC());
+
+        assertThat(decode(issuer.issue(account, "Carlos Andrade")).getClaimAsString("name"))
+                .isEqualTo("Carlos Andrade");
+        assertThat(decode(issuer.issue(account)).hasClaim("name")).isFalse();
+    }
+
     private static AccessToken issue(Account account) {
         return new RsaTokenIssuer(KEY, PROPERTIES, Clock.systemUTC()).issue(account);
     }

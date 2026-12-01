@@ -6,5 +6,14 @@ import ec.edu.uce.meditrack.identity.domain.Account;
 /** Creates signed access tokens. */
 public interface TokenIssuerPort {
 
-    AccessToken issue(Account account);
+    /**
+     * Creates the access token of a person.
+     *
+     * @param name full name from the directory, or {@code null}
+     */
+    AccessToken issue(Account account, String name);
+
+    default AccessToken issue(Account account) {
+        return issue(account, null);
+    }
 }

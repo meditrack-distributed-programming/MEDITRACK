@@ -20,6 +20,11 @@ public interface DirectoryProvisioningPort {
      */
     UUID createPatient(String username, String password);
 
+    /** Same as {@link #createPatient(String, String)}, also storing the name of the person. */
+    default UUID createPatient(String username, String password, String givenName, String surname) {
+        return createPatient(username, password);
+    }
+
     /** Removes a patient account created by {@link #createPatient}; used to undo a registration. */
     void deletePatient(String username);
 }

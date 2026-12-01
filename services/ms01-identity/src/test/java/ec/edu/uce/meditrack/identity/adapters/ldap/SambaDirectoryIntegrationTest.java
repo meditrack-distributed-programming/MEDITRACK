@@ -51,6 +51,8 @@ class SambaDirectoryIntegrationTest {
 
         assertThat(account.username()).isEqualTo("physician01");
         assertThat(account.objectGuid()).isNotNull();
+        // Given name and surname of users.csv
+        assertThat(account.name()).isEqualTo("Carlos Andrade");
     }
 
     @Test

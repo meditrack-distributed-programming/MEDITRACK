@@ -126,7 +126,7 @@ class SignInServiceTest {
     }
 
     private AccessToken signIn(Credentials credentials) {
-        return new SignInService(directory, accounts, account -> {
+        return new SignInService(directory, accounts, (account, name) -> {
                     tokensIssuedFor.add(account);
                     return new AccessToken("signed token", Duration.ofMinutes(15));
                 })

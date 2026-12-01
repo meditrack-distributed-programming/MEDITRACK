@@ -40,7 +40,7 @@ class RsaTokenIssuer implements TokenIssuerPort, ServiceTokenIssuerPort {
     }
 
     @Override
-    public AccessToken issue(Account account) {
+    public AccessToken issue(Account account, String name) {
         JwtClaimsSet.Builder claims = claims(properties.lifetime())
                 .subject(account.id().toString())
                 .claim("roles", account.roles().stream().map(Enum::name).sorted().toList());
@@ -48,6 +48,10 @@ class RsaTokenIssuer implements TokenIssuerPort, ServiceTokenIssuerPort {
             claims.claim("facility_id", account.facilityId());
         }
         account.linkedPatient().ifPresent(patient -> claims.claim("patient_id", patient));
+        if (name != null && !name.isBlank()) {
+            // Standard claim of OpenID Connect, shown by the clients next to the user name
+            claims.claim("name", name);
+        }
         return sign(claims.build(), properties.lifetime());
     }
 

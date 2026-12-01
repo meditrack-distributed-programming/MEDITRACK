@@ -67,7 +67,8 @@ class RegistrationController {
         String result = "ERROR";
         try {
             PatientRegistration registration = new PatientRegistration(
-                    request.username(), request.password(), request.email());
+                    request.username(), request.password(), request.email(),
+                    request.givenName(), request.familyName());
             register.register(registration);
             result = "SUCCESS";
             return ResponseEntity.status(HttpStatus.CREATED).body(new RegisterResponse(
