@@ -1,0 +1,51 @@
+# The running system for the load test of the pipeline: MS-01 with PostgreSQL, MS-06 with DynamoDB
+# Local and the web client behind Nginx. Active Directory is left out: the load test uses the
+# service token of MS-01, which needs no directory. JMeter joins the network of this project. Secrets come from the shell (random per run).
+name: meditrack-ci
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ms01
+      POSTGRES_USER: ms01
+      POSTGRES_PASSWORD: ${CI_DB_PASSWORD:?set CI_DB_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ms01 -d ms01"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  dynamodb:
+    image: amazon/dynamodb-local:3.3.0
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+
+  ms01:
+    build: ../../services/ms01-identity
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/ms01
+      DB_PASSWORD: ${CI_DB_PASSWORD}
+      JWT_EPHEMERAL_KEY: "true"
+      LDAP_URL: ldaps://directory.invalid:636
+      N8N_CLIENT_SECRET: ${CI_CLIENT_SECRET:?set CI_CLIENT_SECRET}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  ms06:
+    build: ../../services/ms06-notifications
+    environment:
+      DYNAMODB_ENDPOINT: http://dynamodb:8000
+      NOTICES_CREATE_TABLE: "true"
+      MS01_JWKS_URI: http://ms01:8081/.well-known/jwks.json
+    depends_on:
+      dynamodb:
+        condition: service_started
+      ms01:
+        condition: service_healthy
+
+  web:
+    build: ../../clients/web
+    depends_on:
+      - ms01
+      - ms06

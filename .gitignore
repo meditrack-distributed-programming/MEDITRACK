@@ -39,3 +39,6 @@ crash.*.log
 # n8n credential exports
 automation/n8n/credentials/
 *credentials*.json
+
+# Load test results
+tests/load/results/

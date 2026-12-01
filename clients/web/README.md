@@ -44,21 +44,11 @@ allow `http://localhost:5173`, `http://localhost:4173` and the desktop client.
 | --- | --- | --- |
 | Unit and functional (component) | Vitest + Testing Library | `src/**/*.test.ts(x)` |
 | End-to-end, desktop and phone sizes | Playwright | `e2e/` |
-| Load | Apache JMeter 5.6.3 | `load/web-load.jmx` |
+| Load (whole system) | Apache JMeter 5.6.3, Docker image | `tests/load/` at the repository root |
 
-All three run in GitHub Actions (`.github/workflows/ci.yml`) on every pull request into `dev`, `qa`
-and `main`, as the jobs `web-unit-tests`, `web-e2e-tests` and `web-load-tests`. Each job uploads its
-report as an artifact.
-
-The load test sends 20 users with 10 visits each to the built site (`npm run preview`). It fails
-when any request fails or when the 95th percentile is above 1 second:
-
-```bash
-jmeter -n -t load/web-load.jmx -Jhost=localhost -Jport=4173 -l load-results/results.csv -e -o load-results/report
-python load/check-thresholds.py load-results/report 0 1000
-```
-
-Change the load with `-Jthreads=50 -Jloops=20 -Jrampup=10`.
+They run in GitHub Actions (`.github/workflows/ci.yml`) on every pull request into `dev`, `qa` and
+`main`, as the jobs `web-unit-tests`, `web-e2e-tests` and `load-tests`. Each job uploads its report
+as an artifact. The load test is described in `tests/load/README.md`.
 
 The end-to-end tests answer the service calls themselves, so they run in CI without MS-01 or MS-06.
 To try the real flow, start the services with `bash automation/n8n/run-local.sh` from the repository
