@@ -1,0 +1,89 @@
+spring:
+  application:
+    name: ms01-identity
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/ms01}
+    username: ${DB_USERNAME:ms01}
+    password: ${DB_PASSWORD:}
+    hikari:
+      # Time budget of the database: 3 seconds to connect and 5 per statement
+      connection-timeout: 3000
+      connection-init-sql: SET statement_timeout = '5s'
+      data-source-properties:
+        connectTimeout: 3
+  flyway:
+    # Add classpath:db/seed to load the synthetic accounts
+    locations: ${FLYWAY_LOCATIONS:classpath:db/migration}
+
+server:
+  port: ${SERVER_PORT:8081}
+
+meditrack:
+  directory:
+    url: ${LDAP_URL:ldaps://localhost:636}
+    domain: ${LDAP_DOMAIN:meditrack.local}
+    base-dn: ${LDAP_BASE_DN:OU=MediTrack,DC=meditrack,DC=local}
+    ca-certificate: ${LDAP_CA_CERTIFICATE:}
+    connect-timeout: 2s
+    read-timeout: 3s
+    # Service account that registers patients; its rights are limited to the patients OU
+    registrar:
+      username: ${LDAP_REGISTRAR_USERNAME:svc-register}
+      # Taken from a secret and never from Git; empty disables the registration
+      password: ${LDAP_REGISTRAR_PASSWORD:}
+      patients-ou: ${LDAP_PATIENTS_OU:OU=Patients,OU=MediTrack,DC=meditrack,DC=local}
+  registration:
+    # Address of the verification link sent by email; it must be reachable from the patient's device
+    verification-url: ${REGISTRATION_VERIFICATION_URL:http://localhost:8081/api/v1/auth/verify}
+    link-lifetime: 24h
+  outbox:
+    webhook:
+      # n8n webhook that receives the outbox events; empty keeps them waiting
+      url: ${N8N_WEBHOOK_URL:}
+      # Shared secret checked by the webhook; taken from a secret and never from Git
+      token: ${N8N_WEBHOOK_TOKEN:}
+      connect-timeout: 2s
+      read-timeout: 5s
+      poll-interval: 5s
+  # Automation client of n8n; registered at start-up when the secret is set
+  n8n-client:
+    # At least 32 characters, taken from a secret and never from Git
+    secret: ${N8N_CLIENT_SECRET:}
+  token:
+    issuer: ${JWT_ISSUER:meditrack-ms01}
+    audience: ${JWT_AUDIENCE:meditrack-api}
+    lifetime: 15m
+    # RSA private key in PEM format, taken from a secret and never from Git
+    private-key: ${JWT_PRIVATE_KEY:}
+    # Public key of the previous signing key, published during a rotation (PEM)
+    previous-public-key: ${JWT_PREVIOUS_PUBLIC_KEY:}
+    # Only for local development: generates a key that is lost when the service stops
+    ephemeral-key-allowed: ${JWT_EPHEMERAL_KEY:false}
+
+logging:
+  structured:
+    format:
+      # One JSON object per line, with the correlation identifier of the request
+      console: ${LOG_FORMAT:logstash}
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:true}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    # The default check opens an anonymous connection that skips the sign-in rules of the adapter.
+    # The state of the directory is reported by its circuit breaker (MED-29)
+    ldap:
+      enabled: false
