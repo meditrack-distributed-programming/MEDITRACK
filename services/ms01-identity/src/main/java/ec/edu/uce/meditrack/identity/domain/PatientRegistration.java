@@ -12,8 +12,11 @@ import java.util.regex.Pattern;
  * @param username user name, stored in lowercase
  * @param password password for Active Directory
  * @param email address where the verification link is sent
+ * @param givenName given name, or {@code null}
+ * @param surname surname, or {@code null}
  */
-public record PatientRegistration(String username, String password, String email) {
+public record PatientRegistration(
+        String username, String password, String email, String givenName, String surname) {
 
     // sAMAccountName allows 20 characters; a letter first and no characters that need escaping in a DN
     private static final Pattern USERNAME = Pattern.compile("[a-z][a-z0-9._-]{2,19}");
@@ -23,6 +26,8 @@ public record PatientRegistration(String username, String password, String email
     private static final int MAX_EMAIL_LENGTH = 254;
     private static final int MIN_PASSWORD_LENGTH = 8;
     private static final int MAX_PASSWORD_LENGTH = 128;
+    // Letters of any language, spaces, apostrophes, dots and hyphens
+    private static final Pattern NAME = Pattern.compile("\\p{L}[\\p{L} .'-]{0,63}");
 
     public PatientRegistration {
         username = username == null ? null : username.toLowerCase(Locale.ROOT);
@@ -42,6 +47,24 @@ public record PatientRegistration(String username, String password, String email
         if (email == null || email.length() > MAX_EMAIL_LENGTH || !EMAIL.matcher(email).matches()) {
             throw new InvalidRegistrationException("email is not a valid address");
         }
+        givenName = checkName(givenName, "given name");
+        surname = checkName(surname, "surname");
+    }
+
+    public PatientRegistration(String username, String password, String email) {
+        this(username, password, email, null, null);
+    }
+
+    private static String checkName(String value, String field) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String name = value.strip().replaceAll("\\s+", " ");
+        if (!NAME.matcher(name).matches()) {
+            throw new InvalidRegistrationException(field + " may have up to 64 letters, spaces, "
+                    + "apostrophes, dots or hyphens");
+        }
+        return name;
     }
 
     @Override

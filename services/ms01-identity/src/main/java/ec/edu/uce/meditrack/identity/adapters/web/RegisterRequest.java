@@ -1,5 +1,6 @@
 package ec.edu.uce.meditrack.identity.adapters.web;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /** Body of a patient registration. There is no role field: the role is always PATIENT. */
@@ -9,7 +10,11 @@ record RegisterRequest(
         @Schema(description = "Must meet the password policy of Active Directory")
         String password,
         @Schema(example = "someone+patient1@example.com", description = "Receives the link")
-        String email) {
+        String email,
+        @JsonProperty("given_name") @Schema(example = "Ana", description = "Optional")
+        String givenName,
+        @JsonProperty("family_name") @Schema(example = "Torres", description = "Optional")
+        String familyName) {
 
     @Override
     public String toString() {

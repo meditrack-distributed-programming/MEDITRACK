@@ -1,0 +1,13 @@
+{
+  "appId": "ec.edu.uce.meditrack",
+  "appName": "MediTrack",
+  "webDir": "../web/dist",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}

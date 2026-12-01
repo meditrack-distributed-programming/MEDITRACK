@@ -37,7 +37,7 @@ public class SignInService implements SignInUseCase {
             // Same failure as a wrong password: the caller learns nothing about the account
             throw new InvalidCredentialsException();
         }
-        return tokens.issue(account);
+        return tokens.issue(account, person.name());
     }
 
     /**

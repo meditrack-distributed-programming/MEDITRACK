@@ -58,4 +58,23 @@ class PatientRegistrationTest {
 
         assertThat(text).contains("patient.demo").doesNotContain(PASSWORD).doesNotContain(EMAIL);
     }
+
+    @Test
+    void keepsAnOptionalNameWithoutExtraSpaces() {
+        PatientRegistration registration = new PatientRegistration(
+                "patient.demo", PASSWORD, EMAIL, "  María  José ", "Pérez-Núñez");
+
+        assertThat(registration.givenName()).isEqualTo("María José");
+        assertThat(registration.surname()).isEqualTo("Pérez-Núñez");
+        assertThat(new PatientRegistration("patient.demo", PASSWORD, EMAIL, " ", null).givenName())
+                .isNull();
+    }
+
+    @Test
+    void refusesANameWithOtherCharacters() {
+        assertThatThrownBy(() -> new PatientRegistration(
+                        "patient.demo", PASSWORD, EMAIL, "Ana<script>", "Torres"))
+                .isInstanceOf(InvalidRegistrationException.class)
+                .hasMessageStartingWith("given name");
+    }
 }

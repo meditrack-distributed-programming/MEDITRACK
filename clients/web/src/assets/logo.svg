@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 100" role="img" aria-labelledby="title desc">
+  <title id="title">MediTrack logo</title>
+  <desc id="desc">MediTrack wordmark with a teal medical tracking-path symbol.</desc>
+  <defs>
+    <linearGradient id="mark" x1="10" y1="8" x2="78" y2="78" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0B6E6E"/>
+      <stop offset="1" stop-color="#095757"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(10 10)">
+    <rect width="80" height="80" rx="23" fill="url(#mark)"/>
+    <path d="M19 55V25.5c0-3.1 3.8-4.5 5.8-2.1L40 41l15.2-17.6c2-2.4 5.8-1 5.8 2.1V55"
+          fill="none" stroke="#FFFFFF" stroke-width="5.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M40 41v13" fill="none" stroke="#9DE2D8" stroke-width="5.2" stroke-linecap="round"/>
+    <circle cx="40" cy="61" r="5.3" fill="#9DE2D8"/>
+    <circle cx="19" cy="55" r="3" fill="#FFFFFF"/>
+    <circle cx="61" cy="55" r="3" fill="#FFFFFF"/>
+  </g>
+  <text x="108" y="61" font-family="Inter, Arial, sans-serif" font-size="43" font-weight="750" letter-spacing="-1.7" fill="#14232B">Medi<tspan fill="#0B6E6E">Track</tspan></text>
+  <text x="111" y="80" font-family="Inter, Arial, sans-serif" font-size="9.5" font-weight="600" letter-spacing="2.15" fill="#4A5D66">REFERRAL FOLLOW-UP</text>
+</svg>

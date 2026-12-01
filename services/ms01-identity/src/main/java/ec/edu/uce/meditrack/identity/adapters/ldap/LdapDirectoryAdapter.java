@@ -7,8 +7,11 @@ import ec.edu.uce.meditrack.identity.domain.InvalidCredentialsException;
 import ec.edu.uce.meditrack.identity.ports.out.DirectoryPort;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Stream;
 import javax.naming.NamingEnumeration;
+import javax.naming.directory.Attribute;
 import javax.naming.directory.Attributes;
 import javax.naming.directory.DirContext;
 import javax.naming.directory.SearchControls;
@@ -61,7 +64,9 @@ class LdapDirectoryAdapter implements DirectoryPort {
         controls.setCountLimit(1);
         controls.setTimeLimit(Math.toIntExact(properties.readTimeout().toMillis()));
         controls.setReturningAttributes(
-                new String[] {"sAMAccountName", "objectGUID", "userAccountControl"});
+                new String[] {
+                    "sAMAccountName", "objectGUID", "userAccountControl",
+                    "displayName", "givenName", "sn"});
 
         NamingEnumeration<SearchResult> results = context.search(
                 properties.baseDn(), ACCOUNT_FILTER, new Object[] {username}, controls);
@@ -77,10 +82,33 @@ class LdapDirectoryAdapter implements DirectoryPort {
             }
             return new DirectoryAccount(
                     toUuid((byte[]) account.get("objectGUID").get()),
-                    (String) account.get("sAMAccountName").get());
+                    (String) account.get("sAMAccountName").get(),
+                    fullName(account));
         } finally {
             results.close();
         }
+    }
+
+    /** The display name, or the given name and surname when the directory has no display name. */
+    static String fullName(Attributes account) throws javax.naming.NamingException {
+        String display = text(account, "displayName");
+        if (display != null) {
+            return display;
+        }
+        String joined = String.join(" ", Stream.of(text(account, "givenName"), text(account, "sn"))
+                .filter(Objects::nonNull)
+                .toList());
+        return joined.isEmpty() ? null : joined;
+    }
+
+    private static String text(Attributes account, String attribute)
+            throws javax.naming.NamingException {
+        Attribute value = account.get(attribute);
+        if (value == null || value.get() == null) {
+            return null;
+        }
+        String text = value.get().toString().strip();
+        return text.isEmpty() ? null : text;
     }
 
     /**

@@ -48,7 +48,8 @@ public class RegisterPatientService implements RegisterPatientUseCase {
         if (registrations.usernameExists(registration.username())) {
             throw new UsernameTakenException();
         }
-        UUID directoryId = directory.createPatient(registration.username(), registration.password());
+        UUID directoryId = directory.createPatient(registration.username(), registration.password(),
+                registration.givenName(), registration.surname());
 
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         String token = tokens.newToken();
