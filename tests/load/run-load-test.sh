@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Starts MS-01, MS-06 and the web client with Docker Compose, runs the JMeter load test from its
+# Docker image inside the same network and checks the thresholds. Used by the pipeline and by hand.
+# The jars must be built first: ./gradlew :services:ms01-identity:bootJar :services:ms06-notifications:bootJar
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+# Git Bash on Windows would rewrite the paths given to the container
+export MSYS_NO_PATHCONV=1
+
+readonly JMETER_IMAGE="alpine/jmeter:5.6.3@sha256:9fe8c9e66350dc1760fa77054e81f37aec551949d87d6d003c9a7dea190e7b0b"
+readonly RESULTS=tests/load/results
+compose() { docker compose -f deploy/ci/docker-compose.yml "$@"; }
+
+# Random secrets for this run only; nothing is stored
+CI_DB_PASSWORD="$(openssl rand -hex 16)"
+CI_CLIENT_SECRET="$(openssl rand -hex 24)"
+export CI_DB_PASSWORD CI_CLIENT_SECRET
+client_basic="$(printf 'n8n:%s' "$CI_CLIENT_SECRET" | base64 | tr -d '\n')"
+
+cleanup() {
+    status=$?
+    if (( status != 0 )); then compose logs --tail 40 ms01 ms06 web || true; fi
+    compose down -v --remove-orphans >/dev/null 2>&1 || true
+    exit "$status"
+}
+trap cleanup EXIT
+
+echo "== Starting the system"
+compose up -d --build --wait --wait-timeout 300
+compose ps --format 'table {{.Service}}\t{{.Status}}'
+
+echo "== Warm-up (not measured): the first calls of a new JVM are slow"
+compose exec -T web sh -c 'for i in $(seq 1 30); do
+    wget -q -O /dev/null http://localhost/
+    wget -q -O /dev/null http://ms01:8081/.well-known/jwks.json
+    wget -q -O /dev/null http://localhost/api/v1/notifications 2>/dev/null || true
+done'
+
+echo "== Load test"
+rm -rf "$RESULTS" && mkdir -p "$RESULTS"
+docker run --rm --network meditrack-ci_default -v "$(pwd -W 2>/dev/null || pwd)/tests/load:/load" \
+    "$JMETER_IMAGE" -n -t /load/meditrack-load.jmx \
+    -Jclient_basic="$client_basic" ${LOAD_OPTIONS:-} \
+    -l /load/results/results.csv -j /load/results/jmeter.log -e -o /load/results/report
+
+echo "== Thresholds: at most 1 % errors, 95th percentile under 1.5 s"
+# python3 on Linux; on Windows "python3" can be a shortcut to the Store, so the one that runs is used
+for python in python3 python; do "$python" -c '' 2>/dev/null && break; done
+"$python" tests/load/check-thresholds.py "$RESULTS/report" 1 1500

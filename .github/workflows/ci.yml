@@ -1,8 +1,8 @@
 name: ci
 
 # Automated tests that a change must pass before it reaches dev, QA (qa) and production (main).
-# Scope for this delivery (owner decision, 2026-12-01): the web client. Container-based tests of
-# the services are not part of this pipeline.
+# Unit, functional and end-to-end tests of the web client, and a JMeter load test of the running
+# system (web client, MS-01 and MS-06 in Docker).
 on:
   pull_request:
     branches: [dev, qa, main]
@@ -19,7 +19,6 @@ concurrency:
 
 env:
   NODE_VERSION: '22'
-  JMETER_VERSION: '5.6.3'
 
 defaults:
   run:
@@ -81,52 +80,33 @@ jobs:
             clients/web/test-results/
           if-no-files-found: ignore
 
-  web-load-tests:
-    name: web-load-tests
+  load-tests:
+    name: load-tests
     runs-on: ubuntu-latest
     needs: web-unit-tests
     timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: .
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: clients/web/package-lock.json
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install dependencies and build
-        run: |
-          npm ci
-          npm run build
-      - name: Install Apache JMeter
-        working-directory: ${{ runner.temp }}
-        run: |
-          url="https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-${JMETER_VERSION}.tgz"
-          curl -sSfL -o jmeter.tgz "$url"
-          curl -sSfL -o jmeter.tgz.sha512 "$url.sha512"
-          # The archive must match the checksum published by Apache
-          echo "$(awk '{print $1}' jmeter.tgz.sha512)  jmeter.tgz" | sha512sum --check
-          tar -xzf jmeter.tgz
-          echo "$RUNNER_TEMP/apache-jmeter-${JMETER_VERSION}/bin" >> "$GITHUB_PATH"
-      - name: Serve the built site
-        run: |
-          npx vite preview --port 4173 --strictPort > preview.log 2>&1 &
-          curl -sf --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:4173/
-      - name: Load test (JMeter, 20 users, 10 visits each)
-        run: |
-          jmeter -n -t load/web-load.jmx -Jhost=localhost -Jport=4173 \
-            -l load-results/results.csv -j load-results/jmeter.log -e -o load-results/report
-      - name: Check the thresholds (no errors, 95th percentile under 1 s)
-        run: python3 load/check-thresholds.py load-results/report 0 1000
+          cache: gradle
+      - name: Build the services
+        run: ./gradlew :services:ms01-identity:bootJar :services:ms06-notifications:bootJar --no-daemon -q
+      # MS-01, MS-06 and the web client run in Docker; JMeter runs from its Docker image
+      # (alpine/jmeter 5.6.3), so nothing is downloaded or installed on the runner
+      - name: Load test of the running system (JMeter)
+        run: bash tests/load/run-load-test.sh
       - name: Upload the load test report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: web-load-test-report
-          path: clients/web/load-results/
+          name: load-test-report
+          path: tests/load/results/
           if-no-files-found: ignore
 
   # Builds the images, pushes them to Amazon ECR and starts them on the application host of the
@@ -136,7 +116,7 @@ jobs:
   deploy:
     name: deploy
     runs-on: ubuntu-latest
-    needs: [web-unit-tests, web-e2e-tests, web-load-tests]
+    needs: [web-unit-tests, web-e2e-tests, load-tests]
     if: github.ref == 'refs/heads/qa' || github.ref == 'refs/heads/main'
     environment: ${{ github.ref == 'refs/heads/main' && 'production' || 'qa' }}
     timeout-minutes: 40
