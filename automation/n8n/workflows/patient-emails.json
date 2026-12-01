@@ -1,0 +1,290 @@
+{
+  "id": "meditrackPatient",
+  "name": "MediTrack - patient emails",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "meditrackErrors1"
+  },
+  "pinData": {},
+  "nodes": [
+    {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "name": "MS-01 event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "meditrack",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "webhookId": "meditrack-patient-events",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "meditrackHook001",
+          "name": "MediTrack webhook token"
+        }
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "name": "Event type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-PatientRegistered",
+                    "leftValue": "={{ $json.body.event_type }}",
+                    "rightValue": "PatientRegistered",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "PatientRegistered"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-PatientActivated",
+                    "leftValue": "={{ $json.body.event_type }}",
+                    "rightValue": "PatientActivated",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "PatientActivated"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "33333333-3333-4333-8333-333333333333",
+      "name": "Send verification email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        460,
+        -160
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.body.data.email }}",
+        "subject": "Confirm your MediTrack account",
+        "emailType": "html",
+        "message": "=<p>Hello {{ $json.body.data.username }},</p><p>Confirm your email to activate your MediTrack account:</p><p><a href=\"{{ $json.body.data.verification_url }}\">Activate my account</a></p><p>The link works once and expires in 24 hours. If you did not register, ignore this message.</p>",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "MediTrack"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "meditrackGmail01",
+          "name": "MediTrack Gmail API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "44444444-4444-4444-8444-444444444444",
+      "name": "Get service token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MEDITRACK_MS01_URL }}/api/v1/auth/token",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "client_credentials"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "meditrackClient1",
+          "name": "MediTrack n8n client"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "55555555-5555-4555-8555-555555555555",
+      "name": "Create welcome notice",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MEDITRACK_MS06_URL }}/internal/v1/notices",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.access_token }}"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "=welcome:{{ $('MS-01 event').item.json.body.data.account_id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ recipient_id: $('MS-01 event').item.json.body.data.account_id, type: 'WELCOME', title: 'Welcome to MediTrack', message: 'Your account is active. You can now sign in.' }) }}",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "66666666-6666-4666-8666-666666666666",
+      "name": "Send welcome email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        940,
+        120
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('MS-01 event').item.json.body.data.email }}",
+        "subject": "Welcome to MediTrack",
+        "emailType": "html",
+        "message": "=<p>Hello {{ $('MS-01 event').item.json.body.data.username }},</p><p>Your MediTrack account is active. You can now sign in with your username and password.</p>",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "MediTrack"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "meditrackGmail01",
+          "name": "MediTrack Gmail API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "MS-01 event": {
+      "main": [
+        [
+          {
+            "node": "Event type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Event type": {
+      "main": [
+        [
+          {
+            "node": "Send verification email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get service token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get service token": {
+      "main": [
+        [
+          {
+            "node": "Create welcome notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create welcome notice": {
+      "main": [
+        [
+          {
+            "node": "Send welcome email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

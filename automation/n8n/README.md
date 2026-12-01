@@ -1,3 +1,102 @@
 # n8n workflows
 
-Exported workflows (JSON) for the deadline escalation flow. Never include credentials in exported files.
+n8n sends the emails of the patient registration (US-13). It receives the events of the MS-01 outbox
+and uses MS-06 for the welcome notice.
+
+```text
+patient ──register──▶ MS-01 ──PatientRegistered──▶ n8n ──▶ verification email (Gmail API)
+patient ──opens link─▶ MS-01 ──PatientActivated───▶ n8n ──▶ service token from MS-01
+                                                       ──▶ welcome notice in MS-06
+                                                       ──▶ welcome email (Gmail API)
+```
+
+| File | Content |
+| --- | --- |
+| `workflows/patient-emails.json` | Webhook, switch by event type, the three HTTP and email steps |
+| `workflows/automation-errors.json` | Emails the owner when a step of the other workflow fails |
+| `run-local.sh` | Loads the workflows into n8n and runs the whole flow on this computer |
+
+The exported files hold no secrets: they only name the credentials.
+
+## First setup
+
+Needed once. Run the commands from the repository root.
+
+1. Start n8n. `MEDITRACK_MAIL_FROM` is the address that receives the warnings of the error workflow.
+
+   ```bash
+   export MEDITRACK_MAIL_FROM='you@gmail.com'
+   docker compose -f deploy/compose/docker-compose.yml up -d --wait n8n
+   ```
+
+2. Open <http://localhost:5678> and create the owner account.
+3. In the [Google Cloud console](https://console.cloud.google.com/): create a project, enable the
+   **Gmail API**, configure the OAuth consent screen (external, in testing, with your address as test
+   user) and create an OAuth client of type **Web application** with this redirect URI:
+
+   ```text
+   http://localhost:5678/rest/oauth2-credential/callback
+   ```
+
+4. In n8n create a **Gmail OAuth2 API** credential named exactly `MediTrack Gmail API`, paste the
+   client ID and secret, and sign in with Google.
+
+The email is sent through the Gmail API (HTTPS, port 443), so it also works on networks or security
+software that block the SMTP ports.
+
+## Run the flow
+
+```bash
+bash automation/n8n/run-local.sh
+```
+
+The script creates the other two credentials with new random secrets, imports and publishes the
+workflows, starts Samba AD, DynamoDB Local, a temporary PostgreSQL, MS-06 and MS-01, and shows the
+events until `Ctrl+C`. In a second terminal, register a patient with an address you own:
+
+```bash
+curl -s http://localhost:8081/api/v1/auth/register -H 'Content-Type: application/json' \
+  -d '{"username":"<new user name>","password":"<patient password>","email":"you+patient1@gmail.com"}'
+```
+
+Open the email **on the same computer** (the link points to `localhost`) and press the link once.
+
+## Credentials
+
+| Name in n8n | Type | Used for | Created by |
+| --- | --- | --- | --- |
+| `MediTrack Gmail API` | Gmail OAuth2 | Sending the emails | The owner, in n8n |
+| `MediTrack webhook token` | Header auth, `X-MediTrack-Webhook-Token` | Only MS-01 can call the webhook | `run-local.sh` |
+| `MediTrack n8n client` | Basic auth, user `n8n` | Service token of MS-01 (scope `notifications:create`) | `run-local.sh` |
+
+To import by hand instead: import both JSON files in the editor, select the credential in each step
+that asks for one, choose the error workflow in the settings of the patient workflow, and publish
+both. n8n and MS-01 must share the same token and client secret.
+
+## Settings of n8n (Docker Compose)
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `MEDITRACK_MAIL_FROM` | empty | Receives the error warnings |
+| `MEDITRACK_MS01_URL` | `http://host.docker.internal:8081` | MS-01 as seen from the container |
+| `MEDITRACK_MS06_URL` | `http://host.docker.internal:8086` | MS-06 as seen from the container |
+| `N8N_PORT` | `5678` | Port of the editor, on this computer only |
+
+n8n keeps its account, its encryption key and the encrypted credentials in the volume `n8n-data`. No
+`.env` file is used.
+
+## Reliability and limits
+
+- Each HTTP and email step retries three times, two seconds apart; the calls time out after 5 s.
+- The webhook answers after the last step. If a step fails, MS-01 keeps the event in its outbox and
+  sends it again with a growing delay.
+- MS-06 receives the `Idempotency-Key` `welcome:<account_id>`, so a repeated event creates only one
+  notice.
+- **MS-01 must wait longer than the slowest run.** Set `MEDITRACK_OUTBOX_WEBHOOK_READ_TIMEOUT=90s`
+  (the script does). With 20 s, a slow first run made MS-01 resend the event and the welcome email
+  arrived three times.
+- Delivery is at least once: an email can still be repeated if a run fails after sending it.
+- The execution history of n8n holds the data of each event, including the address and the link
+  (valid once, for 24 hours). Keep the editor private.
+- While the Google app is in testing, its authorization expires after about 7 days: sign in again in
+  the credential.
