@@ -1,0 +1,51 @@
+# Containers of one AWS environment (QA or production), on the application host. Started by
+# deploy.sh with REGISTRY (the ECR address) and TAG (the commit); the secrets are in
+# /opt/meditrack on the host, never in Git.
+name: meditrack
+
+services:
+  samba-ad:
+    # Active Directory compatible directory of the environment
+    image: ${REGISTRY}/meditrack/samba-ad:${TAG}
+    hostname: dc1
+    volumes:
+      - samba-config:/etc/samba
+      - samba-data:/var/lib/samba
+    restart: unless-stopped
+
+  ms01:
+    image: ${REGISTRY}/meditrack/ms01-identity:${TAG}
+    env_file:
+      - path: /opt/meditrack/ms01.env
+        format: raw
+    volumes:
+      - /opt/meditrack/secrets/ldap-ca.crt:/run/meditrack/ldap-ca.crt:ro
+    depends_on:
+      samba-ad:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ms06:
+    image: ${REGISTRY}/meditrack/ms06-notifications:${TAG}
+    environment:
+      AWS_REGION: ${AWS_REGION}
+      NOTICES_TABLE: ${NOTICES_TABLE}
+      MS01_JWKS_URI: http://ms01:8081/.well-known/jwks.json
+    depends_on:
+      ms01:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    # Web client and reverse proxy; the only container reachable from the load balancer
+    image: ${REGISTRY}/meditrack/web:${TAG}
+    ports:
+      - "80:80"
+    depends_on:
+      - ms01
+      - ms06
+    restart: unless-stopped
+
+volumes:
+  samba-config:
+  samba-data:
