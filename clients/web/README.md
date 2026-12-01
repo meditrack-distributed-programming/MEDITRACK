@@ -40,6 +40,16 @@ allow `http://localhost:5173`, `http://localhost:4173` and the desktop client.
 
 ## Tests
 
+| Kind | Tool | Where |
+| --- | --- | --- |
+| Unit and functional (component) | Vitest + Testing Library | `src/**/*.test.ts(x)` |
+| End-to-end, desktop and phone sizes | Playwright | `e2e/` |
+| Load (whole system) | Apache JMeter 5.6.3, Docker image | `tests/load/` at the repository root |
+
+They run in GitHub Actions (`.github/workflows/ci.yml`) on every pull request into `dev`, `qa` and
+`main`, as the jobs `web-unit-tests`, `web-e2e-tests` and `load-tests`. Each job uploads its report
+as an artifact. The load test is described in `tests/load/README.md`.
+
 The end-to-end tests answer the service calls themselves, so they run in CI without MS-01 or MS-06.
 To try the real flow, start the services with `bash automation/n8n/run-local.sh` from the repository
 root and then `npm run dev`.
