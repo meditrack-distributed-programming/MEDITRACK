@@ -7,28 +7,25 @@
       "env": ["VITE_*"],
       "outputs": ["dist/**", "renderer/**"]
     },
+    "meditrack-ms01-identity#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**", "build.gradle", "$TURBO_ROOT$/build.gradle", "$TURBO_ROOT$/settings.gradle", "$TURBO_ROOT$/gradle/**"],
+      "outputs": ["build/libs/**"]
+    },
+    "meditrack-ms06-notifications#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**", "build.gradle", "$TURBO_ROOT$/build.gradle", "$TURBO_ROOT$/settings.gradle", "$TURBO_ROOT$/gradle/**"],
+      "outputs": ["build/libs/**"]
+    },
     "lint": {},
     "typecheck": {},
     "test": {},
-    "test:e2e": {
-      "cache": false
-    },
-    "dev": {
-      "cache": false,
-      "persistent": true
-    },
-    "start": {
-      "dependsOn": ["build"],
-      "cache": false,
-      "persistent": true
-    },
-    "package": {
-      "dependsOn": ["build"],
-      "cache": false
-    },
-    "sync": {
-      "dependsOn": ["^build"],
-      "cache": false
-    }
+    "meditrack-ms01-identity#test": { "cache": false },
+    "meditrack-ms06-notifications#test": { "cache": false },
+    "test:e2e": { "cache": false },
+    "dev": { "cache": false, "persistent": true },
+    "start": { "dependsOn": ["build"], "cache": false, "persistent": true },
+    "package": { "dependsOn": ["build"], "cache": false },
+    "sync": { "dependsOn": ["^build"], "cache": false }
   }
 }

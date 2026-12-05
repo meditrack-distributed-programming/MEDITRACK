@@ -1,0 +1,10 @@
+{
+  "name": "meditrack-ms01-identity",
+  "version": "0.0.0",
+  "private": true,
+  "description": "MediTrack MS-01 identity service (Gradle project; this file only lets Turborepo run it)",
+  "scripts": {
+    "build": "node ../../scripts/gradle.cjs :services:ms01-identity:bootJar",
+    "test": "node ../../scripts/gradle.cjs :services:ms01-identity:test"
+  }
+}
