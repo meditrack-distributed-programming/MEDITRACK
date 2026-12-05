@@ -1,0 +1,16 @@
+{
+  "name": "meditrack",
+  "private": true,
+  "description": "MediTrack monorepo: Turborepo orchestrates the clients (npm) and the Java services (Gradle)",
+  "packageManager": "npm@10.9.2",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "clients/*",
+    "services/*"
+  ],
+  "devDependencies": {
+    "turbo": "2.11.13"
+  }
+}
