@@ -9,6 +9,8 @@ import ec.edu.uce.meditrack.identity.domain.DirectoryAccount;
 import ec.edu.uce.meditrack.identity.domain.DirectoryUnavailableException;
 import ec.edu.uce.meditrack.identity.domain.InvalidCredentialsException;
 import ec.edu.uce.meditrack.identity.ports.out.DirectoryPort;
+import ec.edu.uce.meditrack.identity.resilience.CircuitBreakerProperties;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -133,7 +135,9 @@ class SambaDirectoryIntegrationTest {
         LdapDirectoryConfiguration configuration = new LdapDirectoryConfiguration();
         var contextSource = configuration.directoryContextSource(properties);
         contextSource.afterPropertiesSet();
-        return configuration.directoryPort(contextSource, properties);
+        return configuration.directoryPort(contextSource, properties,
+                CircuitBreakerRegistry.ofDefaults(), new CircuitBreakerProperties(
+                        10, 50, Duration.ofSeconds(30), 3, Duration.ofSeconds(2)));
     }
 
     private static String read(String file) throws IOException, InterruptedException {
