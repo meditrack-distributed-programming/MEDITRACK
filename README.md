@@ -10,12 +10,12 @@ MediTrack is a distributed platform for the administrative tracking of medical r
 | **MS-06 Notifications** (`services/ms06-notifications`) | Inbox of the signed-in person (list, pages, mark as read) on DynamoDB, and idempotent creation of notices for services (`Idempotency-Key`) |
 | **n8n** (`automation/n8n`) | Verification and welcome emails of patients through the Gmail API, and the welcome notice in MS-06 |
 | **Clients** (`clients/`) | Web (React), desktop (Electron) and Android (Capacitor): home, sign-in, patient registration and inbox, in English and Spanish |
-| **CI/CD** (`.github/workflows/ci.yml`) | JUnit tests of both services, Vitest and Playwright tests of the web client, JMeter load test of the running system, and deployment to AWS |
+| **CI/CD** (`.github/workflows/ci.yml`) | Turborepo pipeline: JUnit tests of both services, Vitest and Playwright tests of the web client, JMeter load test of the running system, and deployment to AWS |
 | **Infrastructure** (`infra/terraform`) | QA and production on AWS: network, application host, RDS, DynamoDB, ECR, load balancers and API Gateway |
 
 ## Technology
 
-Java 21, Spring Boot 4 and Gradle; PostgreSQL 17 and Amazon DynamoDB; Samba Active Directory; React 19, TypeScript and Vite; Electron and Capacitor; n8n; Docker and Docker Compose; Terraform on AWS; GitHub Actions with JUnit, Vitest, Playwright and Apache JMeter.
+Java 21, Spring Boot 4 and Gradle; Turborepo and npm workspaces for the monorepo; PostgreSQL 17 and Amazon DynamoDB; Samba Active Directory; React 19, TypeScript and Vite; Electron and Capacitor; n8n; Docker and Docker Compose; Terraform on AWS; GitHub Actions with JUnit, Vitest, Playwright and Apache JMeter.
 
 ## Repository layout
 
@@ -29,6 +29,7 @@ Java 21, Spring Boot 4 and Gradle; PostgreSQL 17 and Amazon DynamoDB; Samba Acti
 │   ├── mobile/                   Capacitor Android client
 │   └── desktop/                  Electron desktop client
 ├── automation/n8n/               n8n workflows (JSON, no credentials) and local run script
+├── scripts/                      Helper that runs the Gradle wrapper from Turborepo
 ├── tests/load/                   JMeter load test of the running system
 ├── deploy/
 │   ├── compose/                  Local environment: directory, databases, n8n
@@ -39,8 +40,42 @@ Java 21, Spring Boot 4 and Gradle; PostgreSQL 17 and Amazon DynamoDB; Samba Acti
 │   ├── bootstrap/                Bucket of the Terraform state
 │   ├── modules/                  Reusable modules
 │   └── envs/                     qa (us-east-1) and prod
-└── .github/                      CI/CD workflows, code owners, pull request template
+├── .github/                      CI/CD workflows, code owners, pull request template
+├── package.json                  npm workspaces (clients and services) and the root scripts
+├── turbo.json                    Turborepo tasks, cache inputs and outputs
+└── settings.gradle               Gradle projects of the services
 ```
+
+## Monorepo with Turborepo
+
+The repository is one npm workspace (`clients/*` and `services/*`) with one `package-lock.json` in
+the root. Turborepo runs the same task in every workspace, in dependency order, and keeps the result
+in a local cache (`.turbo/`, not versioned). The Java services stay Gradle projects: their
+`package.json` only calls the Gradle wrapper so Turborepo can run and cache them.
+
+| Workspace | Type | Tasks |
+| --- | --- | --- |
+| `meditrack-web` | npm | `dev`, `build`, `lint`, `typecheck`, `test`, `test:e2e` |
+| `meditrack-desktop` | npm | `build` (copies the web build), `start`, `package`; depends on the web build |
+| `meditrack-mobile` | npm | `sync`; depends on the web build |
+| `meditrack-ms01-identity`, `meditrack-ms06-notifications` | Gradle | `build` (`bootJar`), `test` (no cache: it needs Docker) |
+
+Run these from the root of the repository (Node.js 22 or later, `npm ci` once):
+
+| Command | What it does |
+| --- | --- |
+| `npm ci` | Installs the dependencies of every workspace from the root lockfile |
+| `npm run build` | Builds the web client, the desktop renderer and the service JARs |
+| `npm run lint` · `npm run typecheck` | Static checks and types of the web client |
+| `npm test` | Vitest of the web client and JUnit of both services (JUnit needs Docker) |
+| `npm run test:e2e` | Playwright tests of the web client |
+| `npm run dev:web` | Web client at <http://localhost:5173> |
+| `npm run desktop` · `npm run desktop:package` | Opens the desktop client · writes the Windows program |
+| `npm run mobile:sync` | Builds the web client and copies it into the Android project |
+| `npx turbo run build --filter=meditrack-web` | One workspace only |
+
+A second run with the same sources is answered from the cache (`FULL TURBO`). A change of a
+`VITE_*` variable rebuilds the web client. The CI uses the same commands; see `.github/workflows/ci.yml`.
 
 Each folder has its own README with commands and details.
 
@@ -53,14 +88,15 @@ Requirements: JDK 21, Node.js 22, Docker Desktop and Git Bash.
 bash automation/n8n/run-local.sh
 
 # In a second terminal: the web client at http://localhost:5173
-cd clients/web && npm ci && npm run dev
+npm ci && npm run dev:web
 ```
 
 Tests:
 
 ```bash
 ./gradlew :services:ms01-identity:test :services:ms06-notifications:test   # JUnit (needs Docker)
-cd clients/web && npm test && npx playwright test                            # Vitest and Playwright
+npx turbo run test --filter=meditrack-web                                    # Vitest
+npm run test:e2e                                                             # Playwright
 bash tests/load/run-load-test.sh                                             # JMeter (needs Docker)
 ```
 
@@ -71,6 +107,9 @@ pull request ─▶ ms01-tests · ms06-tests · web-unit-tests ─▶ web-e2e-te
 merge into qa   ─▶ the same tests ─▶ deploy to QA
 merge into main ─▶ the same tests ─▶ deploy to production (after the instructor approves the pull request)
 ```
+
+Every job installs only its workspace with `npm ci --workspace=<name> --include-workspace-root` and
+runs its task with `turbo run`; the job names did not change.
 
 The deployment builds the images, pushes them to Amazon ECR and starts them on the host through AWS Systems Manager; see `deploy/aws/README.md`.
 
