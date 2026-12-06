@@ -4,15 +4,16 @@
   "private": true,
   "devDependencies": {
     "electron": "^45.5.0",
-    "electron-builder": "^26.18.0"
+    "electron-builder": "^26.18.0",
+    "meditrack-web": "*"
   },
   "main": "main.cjs",
   "description": "MediTrack desktop client",
   "author": "MediTrack",
   "scripts": {
-    "web": "npm --prefix ../web run build && node scripts/copy-web.cjs",
-    "start": "npm run web && electron .",
-    "package": "npm run web && electron-builder --win --dir"
+    "build": "node scripts/copy-web.cjs",
+    "start": "electron .",
+    "package": "electron-builder --win --dir"
   },
   "build": {
     "appId": "ec.edu.uce.meditrack.desktop",

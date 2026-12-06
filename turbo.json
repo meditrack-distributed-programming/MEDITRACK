@@ -1,0 +1,31 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "globalPassThroughEnv": ["CI", "JAVA_HOME", "GRADLE_USER_HOME", "DOCKER_HOST", "TESTCONTAINERS_*", "PLAYWRIGHT_*"],
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "env": ["VITE_*"],
+      "outputs": ["dist/**", "renderer/**"]
+    },
+    "meditrack-ms01-identity#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**", "build.gradle", "$TURBO_ROOT$/build.gradle", "$TURBO_ROOT$/settings.gradle", "$TURBO_ROOT$/gradle/**"],
+      "outputs": ["build/libs/**"]
+    },
+    "meditrack-ms06-notifications#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**", "build.gradle", "$TURBO_ROOT$/build.gradle", "$TURBO_ROOT$/settings.gradle", "$TURBO_ROOT$/gradle/**"],
+      "outputs": ["build/libs/**"]
+    },
+    "lint": {},
+    "typecheck": {},
+    "test": { "outputs": ["test-results/**"] },
+    "meditrack-ms01-identity#test": { "cache": false },
+    "meditrack-ms06-notifications#test": { "cache": false },
+    "test:e2e": { "cache": false },
+    "dev": { "cache": false, "persistent": true },
+    "start": { "dependsOn": ["build"], "cache": false, "persistent": true },
+    "package": { "dependsOn": ["build"], "cache": false },
+    "sync": { "dependsOn": ["^build"], "cache": false }
+  }
+}

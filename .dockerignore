@@ -1,0 +1,14 @@
+# The images are built with the root of the repository as context: send only what they need
+.git
+**/node_modules
+**/dist
+**/build
+**/.gradle
+**/.turbo
+**/test-results
+**/playwright-report
+**/load-results
+clients/desktop/renderer
+clients/desktop/release
+clients/mobile/android
+infra

@@ -2,11 +2,17 @@
 
 Electron 45 window that shows the build of the web client (`clients/web`).
 
+Run the commands from the root of the repository. Turborepo builds `meditrack-web` first, because
+this client depends on it, and `build` copies `clients/web/dist` to `renderer/`.
+
 | Command | What it does |
 | --- | --- |
-| `npm ci` | Installs Electron and electron-builder |
-| `npm start` | Builds the web client, copies it to `renderer/` and opens the window |
-| `npm run package` | Writes the Windows program to `release/win-unpacked/MediTrack.exe` |
+| `npm ci` | Installs Electron and electron-builder (one lockfile in the root) |
+| `npm run desktop` | Builds the web client, copies it to `renderer/` and opens the window |
+| `npm run desktop:package` | Writes the Windows program to `clients/desktop/release/win-unpacked/MediTrack.exe` |
+
+Inside `clients/desktop`, `npm run build` only copies an existing web build, and `npm start` and
+`npm run package` do not build the web client by themselves.
 
 ## Security
 

@@ -9,6 +9,9 @@ build/
 # Dependencies
 node_modules/
 
+# Turborepo local cache
+.turbo/
+
 # Environment files (only the example is versioned)
 .env
 .env.*

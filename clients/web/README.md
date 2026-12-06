@@ -6,11 +6,13 @@ and Spanish. It calls MS-01 (`/api/v1/auth/login`, `/api/v1/auth/register`) and 
 
 ## Commands
 
-Run them in `clients/web` (Node.js 22 or later).
+Node.js 22 or later. The dependencies are installed once from the root of the repository
+(`npm ci`, one `package-lock.json` for every workspace). The commands below run in `clients/web`;
+from the root, `npx turbo run <task> --filter=meditrack-web` runs the same task with the Turborepo cache.
 
 | Command | What it does |
 | --- | --- |
-| `npm ci` | Installs the exact dependencies of `package-lock.json` |
+| `npm ci` (in the root) | Installs the exact dependencies of the root `package-lock.json` |
 | `npm run dev` | Serves the app at <http://localhost:5173> |
 | `npm run build` | Type-checks and writes the static site to `dist/` |
 | `npm test` | Unit and component tests (Vitest, Testing Library) |
@@ -52,4 +54,4 @@ as an artifact. The load test is described in `tests/load/README.md`.
 
 The end-to-end tests answer the service calls themselves, so they run in CI without MS-01 or MS-06.
 To try the real flow, start the services with `bash automation/n8n/run-local.sh` from the repository
-root and then `npm run dev`.
+root and then `npm run dev:web` there (or `npm run dev` here).

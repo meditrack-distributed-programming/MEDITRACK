@@ -7,10 +7,11 @@
     "@capacitor/core": "^8.6.3"
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.6.3"
+    "@capacitor/cli": "^8.6.3",
+    "meditrack-web": "*"
   },
   "description": "MediTrack mobile client (Android)",
   "scripts": {
-    "sync": "npm --prefix ../web run build && cap sync android"
+    "sync": "cap sync android"
   }
 }

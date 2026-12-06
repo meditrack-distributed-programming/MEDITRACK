@@ -45,7 +45,9 @@ services:
         condition: service_healthy
 
   web:
-    build: ../../clients/web
+    build:
+      context: ../..
+      dockerfile: clients/web/Dockerfile
     depends_on:
       - ms01
       - ms06

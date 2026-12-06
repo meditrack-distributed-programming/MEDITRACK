@@ -5,17 +5,20 @@ Capacitor 8 Android app that packages the build of the web client (`clients/web/
 Requirements: Android Studio with the Android SDK (platform 36), JDK 21 and `ANDROID_HOME` pointing
 to the SDK.
 
+Run the commands from the root of the repository. Turborepo builds `meditrack-web` first, because
+this client depends on it.
+
 | Command | What it does |
 | --- | --- |
-| `npm ci` | Installs Capacitor |
-| `npm run sync` | Builds the web client and copies it into the Android project |
+| `npm ci` | Installs Capacitor (one lockfile in the root) |
+| `npm run mobile:sync` | Builds the web client and copies it into the Android project |
 
 Build the APK from Git Bash (the Windows `gradlew.bat` can fail when the folder path contains
 parentheses):
 
 ```bash
-cd android && ./gradlew assembleDebug
-# android/app/build/outputs/apk/debug/app-debug.apk
+cd clients/mobile/android && ./gradlew assembleDebug
+# clients/mobile/android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
 ## Service addresses
@@ -25,9 +28,9 @@ reach, then sync:
 
 ```bash
 # Android emulator: 10.0.2.2 is the computer
-VITE_IDENTITY_URL=http://10.0.2.2:8081 VITE_NOTIFICATIONS_URL=http://10.0.2.2:8086 npm run sync
+VITE_IDENTITY_URL=http://10.0.2.2:8081 VITE_NOTIFICATIONS_URL=http://10.0.2.2:8086 npm run mobile:sync
 # Phone on the same Wi-Fi: the IP address of the computer
-VITE_IDENTITY_URL=http://192.168.1.10:8081 VITE_NOTIFICATIONS_URL=http://192.168.1.10:8086 npm run sync
+VITE_IDENTITY_URL=http://192.168.1.10:8081 VITE_NOTIFICATIONS_URL=http://192.168.1.10:8086 npm run mobile:sync
 ```
 
 ## Network security
