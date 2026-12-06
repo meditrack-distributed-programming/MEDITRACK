@@ -206,17 +206,18 @@ jobs:
           tag="${GITHUB_SHA::12}"
           echo "TAG=$tag" >> "$GITHUB_ENV"
           push() {
-            local repository="meditrack/$1" context="$2"
+            local repository="meditrack/$1" context="$2" dockerfile="${3:-$2/Dockerfile}"
             # The tags are immutable: an image already pushed for this commit is reused
             if aws ecr describe-images --repository-name "$repository" --image-ids imageTag="$tag" >/dev/null 2>&1; then
               echo "$repository:$tag already in ECR"; return
             fi
-            docker build -t "$REGISTRY/$repository:$tag" "$context"
+            docker build -f "$dockerfile" -t "$REGISTRY/$repository:$tag" "$context"
             docker push "$REGISTRY/$repository:$tag"
           }
           push ms01-identity services/ms01-identity
           push ms06-notifications services/ms06-notifications
-          push web clients/web
+          # The web image is built from the root of the repository, which holds the npm workspace
+          push web . clients/web/Dockerfile
           push samba-ad deploy/samba-ad
       - name: Copy the n8n image to ECR
         env:
