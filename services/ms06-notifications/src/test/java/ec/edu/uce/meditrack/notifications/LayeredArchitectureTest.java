@@ -49,6 +49,17 @@ class LayeredArchitectureTest {
             .should().dependOnClassesThat().resideInAPackage("software.amazon..")
             .allowEmptyShould(true);
 
+    /**
+     * The circuit breakers are decorators built in the repository (DynamoDB) and in the
+     * configuration (download of the MS-01 keys): the controllers, the rules and the model never
+     * know that they exist (open/closed principle, low coupling).
+     */
+    @ArchTest
+    static final ArchRule onlyDataAccessAndConfigurationUseTheResilienceLibrary = noClasses()
+            .that().resideInAnyPackage(CONTROLLER, SERVICE, MODEL)
+            .should().dependOnClassesThat().resideInAPackage("io.github.resilience4j..")
+            .allowEmptyShould(true);
+
     @ArchTest
     static final ArchRule lowerLayersDoNotKnowAboutHttp = noClasses()
             .that().resideInAnyPackage(SERVICE, REPOSITORY)
