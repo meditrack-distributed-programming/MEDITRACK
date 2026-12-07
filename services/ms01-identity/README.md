@@ -90,11 +90,20 @@ the directory is created again, the identifiers change: delete the database volu
 | Method and path | Access | Description |
 | --- | --- | --- |
 | `POST /api/v1/auth/login` | Public | Body `{"username","password"}` |
+| `POST /api/v1/auth/refresh` | Session cookie | New access token and new session cookie |
+| `POST /api/v1/auth/logout` | Session cookie | Closes the session and deletes the cookie |
 | `POST /api/v1/auth/token` | Client credentials | Service token for an automation |
 | `GET /.well-known/jwks.json` | Public | Public keys that verify the tokens |
 | `GET /actuator/health` | Public | State of the service |
 | `GET /swagger-ui.html` | Public | Swagger UI |
 | `GET /v3/api-docs` | Public | OpenAPI description |
+
+A login also sets the `meditrack_session` cookie (HttpOnly, Secure, SameSite=Strict, path
+`/api/v1/auth`). The web client exchanges it on `/refresh` after a page reload and before the
+access token expires. Each cookie works once; a reused cookie closes the whole session. A session
+ends after 30 minutes without use (`MEDITRACK_SESSION_IDLE_TIMEOUT`) or 8 hours after the sign-in
+(`MEDITRACK_SESSION_MAX_LIFETIME`), following NIST SP 800-63B AAL2. Only the SHA-256 hash of the
+cookie is stored, in the `refresh_tokens` table.
 
 A successful login answers `200`:
 
