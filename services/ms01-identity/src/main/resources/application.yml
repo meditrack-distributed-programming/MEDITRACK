@@ -19,6 +19,15 @@ server:
   port: ${SERVER_PORT:8081}
 
 meditrack:
+  # Shared by every circuit breaker (MED-183): after 10 calls, 50 % failed or slower than 2 s opens
+  # it for 30 s; then 3 test calls decide whether it closes again
+  resilience:
+    circuit-breaker:
+      sliding-window-size: 10
+      failure-rate-threshold: 50
+      wait-in-open-state: 30s
+      calls-in-half-open-state: 3
+      slow-call-threshold: 2s
   directory:
     url: ${LDAP_URL:ldaps://localhost:636}
     domain: ${LDAP_DOMAIN:meditrack.local}
@@ -82,8 +91,15 @@ management:
       probes:
         enabled: true
       show-details: never
+      group:
+        # State of the circuit breakers (MED-191). Public in the service; nginx still blocks
+        # /actuator/ from the internet, so in QA it is read from inside the host
+        resilience:
+          include: circuitBreakers
+          show-components: always
+          show-details: always
   health:
     # The default check opens an anonymous connection that skips the sign-in rules of the adapter.
-    # The state of the directory is reported by its circuit breaker (MED-29)
+    # The state of the directory is reported by its circuit breaker (/actuator/health/resilience)
     ldap:
       enabled: false

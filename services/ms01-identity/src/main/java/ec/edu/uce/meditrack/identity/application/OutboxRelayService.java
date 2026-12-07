@@ -39,6 +39,10 @@ public class OutboxRelayService implements RelayOutboxUseCase {
         }
         int delivered = 0;
         for (OutboxEvent event : outbox.findDue(clock.instant(), BATCH)) {
+            if (!publisher.enabled()) {
+                // The receiver went down during this round: the rest wait and keep their attempts
+                break;
+            }
             try {
                 publisher.publish(event);
                 outbox.markDelivered(event.id(), clock.instant());

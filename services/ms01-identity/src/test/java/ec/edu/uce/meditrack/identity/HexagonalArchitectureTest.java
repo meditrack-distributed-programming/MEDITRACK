@@ -42,6 +42,17 @@ class HexagonalArchitectureTest {
             .resideInAnyPackage("org.springframework..", "jakarta..")
             .allowEmptyShould(true);
 
+    /**
+     * The circuit breakers are decorators of the ports, built in the adapters: the core never knows
+     * that they exist (open/closed principle, low coupling).
+     */
+    @ArchTest
+    static final ArchRule coreDoesNotKnowTheResilienceLibrary = noClasses()
+            .that().resideInAnyPackage(DOMAIN, APPLICATION, PORTS)
+            .should().dependOnClassesThat()
+            .resideInAnyPackage("io.github.resilience4j..", "..identity.resilience..")
+            .allowEmptyShould(true);
+
     @ArchTest
     static final ArchRule portsDoNotDependOnUseCases = noClasses()
             .that().resideInAPackage(PORTS)
