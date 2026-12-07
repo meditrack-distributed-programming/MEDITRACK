@@ -45,9 +45,13 @@ class LdapDirectoryConfiguration {
                 ResilientDirectoryPort.breaker(breakers, breakerSettings));
     }
 
+    /** The registration reaches the directory through its own circuit breaker. */
     @Bean
     DirectoryProvisioningPort directoryProvisioningPort(LdapContextSource directoryContextSource,
-            DirectoryProperties properties, RegistrarProperties registrar) {
-        return new LdapProvisioningAdapter(directoryContextSource, properties, registrar);
+            DirectoryProperties properties, RegistrarProperties registrar,
+            CircuitBreakerRegistry breakers, CircuitBreakerProperties breakerSettings) {
+        return new ResilientProvisioningPort(
+                new LdapProvisioningAdapter(directoryContextSource, properties, registrar),
+                ResilientProvisioningPort.breaker(breakers, breakerSettings));
     }
 }
