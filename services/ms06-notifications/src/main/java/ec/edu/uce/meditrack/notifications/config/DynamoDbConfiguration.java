@@ -1,8 +1,12 @@
 package ec.edu.uce.meditrack.notifications.config;
 
+import ec.edu.uce.meditrack.notifications.repository.DynamoDbNoticeRepository;
+import ec.edu.uce.meditrack.notifications.repository.NoticeRepository;
 import ec.edu.uce.meditrack.notifications.repository.NoticeTable;
 import ec.edu.uce.meditrack.notifications.repository.NoticeTableHealthIndicator;
 import ec.edu.uce.meditrack.notifications.repository.NoticeTableProperties;
+import ec.edu.uce.meditrack.notifications.repository.ResilientNoticeRepository;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -51,6 +55,16 @@ class DynamoDbConfiguration {
                 NoticeTable.createIfMissing(dynamoDbClient, properties.tableName());
             }
         };
+    }
+
+    /** The DynamoDB repository behind its circuit breaker; the service receives the decorated one. */
+    @Bean
+    NoticeRepository noticeRepository(DynamoDbClient dynamoDbClient,
+            NoticeTableProperties properties, CircuitBreakerRegistry breakers,
+            CircuitBreakerProperties breakerSettings) {
+        return new ResilientNoticeRepository(
+                new DynamoDbNoticeRepository(dynamoDbClient, properties),
+                ResilientNoticeRepository.breaker(breakers, breakerSettings.toConfig()));
     }
 
     @Bean

@@ -30,7 +30,7 @@ class NoticeStoreUnavailableTest {
                     .apiCallTimeout(Duration.ofSeconds(2)))
             .build();
 
-    private final NoticeRepository repository = new NoticeRepository(CLIENT,
+    private final NoticeRepository repository = new DynamoDbNoticeRepository(CLIENT,
             new NoticeTableProperties("notices", "us-east-1", NOWHERE, false,
                     Duration.ofSeconds(1), Duration.ofSeconds(2)));
 
