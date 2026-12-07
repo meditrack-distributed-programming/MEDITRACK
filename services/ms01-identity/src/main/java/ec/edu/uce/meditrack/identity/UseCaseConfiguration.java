@@ -17,12 +17,15 @@ import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
 import ec.edu.uce.meditrack.identity.application.RegisterServiceClientService;
 import ec.edu.uce.meditrack.identity.application.ServiceTokenService;
+import ec.edu.uce.meditrack.identity.application.SessionService;
 import ec.edu.uce.meditrack.identity.application.SignInService;
 import ec.edu.uce.meditrack.identity.ports.in.IssueServiceTokenUseCase;
 import ec.edu.uce.meditrack.identity.ports.in.RegisterServiceClientUseCase;
+import ec.edu.uce.meditrack.identity.ports.in.SessionUseCase;
 import ec.edu.uce.meditrack.identity.ports.in.SignInUseCase;
 import ec.edu.uce.meditrack.identity.ports.out.AccountRepositoryPort;
 import ec.edu.uce.meditrack.identity.ports.out.DirectoryPort;
+import ec.edu.uce.meditrack.identity.ports.out.RefreshTokenRepositoryPort;
 import ec.edu.uce.meditrack.identity.ports.out.SecretHasherPort;
 import ec.edu.uce.meditrack.identity.ports.out.ServiceClientRepositoryPort;
 import ec.edu.uce.meditrack.identity.ports.out.ServiceTokenIssuerPort;
@@ -38,6 +41,16 @@ class UseCaseConfiguration {
     SignInUseCase signInUseCase(
             DirectoryPort directory, AccountRepositoryPort accounts, TokenIssuerPort tokens) {
         return new SignInService(directory, accounts, tokens);
+    }
+
+    // NIST SP 800-63B, AAL2: 30 minutes without activity and 8 hours at most
+    @Bean
+    SessionUseCase sessionUseCase(RefreshTokenRepositoryPort store, AccountRepositoryPort accounts,
+            TokenIssuerPort tokens,
+            @Value("${meditrack.session.idle-timeout:30m}") Duration idleTimeout,
+            @Value("${meditrack.session.max-lifetime:8h}") Duration maxLifetime) {
+        return new SessionService(store, accounts, tokens, new VerificationTokens(), idleTimeout,
+                maxLifetime, Clock.systemUTC());
     }
 
     @Bean

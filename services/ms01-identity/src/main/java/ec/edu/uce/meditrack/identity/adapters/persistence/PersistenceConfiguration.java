@@ -1,6 +1,7 @@
 package ec.edu.uce.meditrack.identity.adapters.persistence;
 
 import ec.edu.uce.meditrack.identity.ports.out.AccountRepositoryPort;
+import ec.edu.uce.meditrack.identity.ports.out.RefreshTokenRepositoryPort;
 import ec.edu.uce.meditrack.identity.ports.out.RegistrationRepositoryPort;
 import ec.edu.uce.meditrack.identity.ports.out.ServiceClientRepositoryPort;
 import org.springframework.context.annotation.Bean;
@@ -17,6 +18,11 @@ class PersistenceConfiguration {
     @Bean
     AccountRepositoryPort accountRepositoryPort(JdbcClient database) {
         return new JdbcAccountRepository(database);
+    }
+
+    @Bean
+    RefreshTokenRepositoryPort refreshTokenRepositoryPort(JdbcClient database) {
+        return new JdbcRefreshTokenRepository(database);
     }
 
     @Bean
