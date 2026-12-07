@@ -18,7 +18,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 /**
- * HTTP security: only the health endpoints, the two sign-in endpoints, the public keys and the API
+ * HTTP security: only the health endpoints, the sign-in and session endpoints, the public keys and the API
  * description are public and everything else is denied. Each new endpoint has to be opened explicitly.
  */
 @Configuration(proxyBeanMethods = false)
@@ -27,7 +27,9 @@ class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         return http
-                // No cookies and no server session, so there is nothing a CSRF attack could reuse
+                // No server session. The only cookie (the refresh session) is SameSite=Strict, so the
+                // browser never sends it from another site, and CORS keeps other sites from reading
+                // the answer
                 .csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
                 .sessionManagement(session ->
@@ -37,6 +39,9 @@ class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
+                        // The session cookie is checked inside the request
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/v1/auth/refresh", "/api/v1/auth/logout").permitAll()
                         // Patient self-registration and the link of the verification email
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/verify").permitAll()
@@ -66,8 +71,9 @@ class SecurityConfig {
         cors.setAllowedOrigins(origins);
         cors.setAllowedMethods(List.of("GET", "POST", "PATCH", "OPTIONS"));
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
-        // Tokens travel in the Authorization header, never in cookies
-        cors.setAllowCredentials(false);
+        // Access tokens travel in the Authorization header; only the refresh session uses a cookie,
+        // which the browser sends to the listed origins only
+        cors.setAllowCredentials(true);
         cors.setMaxAge(Duration.ofHours(1));
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", cors);

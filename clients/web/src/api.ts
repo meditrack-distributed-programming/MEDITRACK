@@ -53,12 +53,48 @@ async function call<T>(url: string, init: RequestInit = {}): Promise<T> {
 const json = { 'Content-Type': 'application/json' }
 const bearer = (token: string) => ({ Authorization: `Bearer ${token}` })
 
+interface TokenBody {
+  access_token: string
+  expires_in: number
+  username: string
+}
+
+// The session cookie is HttpOnly: the browser keeps and sends it, this code never sees it
+const withSessionCookie: RequestInit = { credentials: 'include' }
+
 export async function signIn(username: string, password: string) {
-  const body = await call<{ access_token: string; expires_in: number }>(
-    `${identityUrl}/api/v1/auth/login`,
-    { method: 'POST', headers: json, body: JSON.stringify({ username, password }) },
-  )
+  const body = await call<TokenBody>(`${identityUrl}/api/v1/auth/login`, {
+    ...withSessionCookie,
+    method: 'POST',
+    headers: json,
+    body: JSON.stringify({ username, password }),
+  })
   return { token: body.access_token, expiresIn: body.expires_in }
+}
+
+// One renewal at a time: a session cookie sent twice looks like a stolen one and closes the session
+let renewing: Promise<{ token: string; expiresIn: number; username: string }> | null = null
+
+/** A new access token from the session cookie, after a reload or before the token expires. */
+export function refreshSession() {
+  renewing ??= call<TokenBody>(`${identityUrl}/api/v1/auth/refresh`, {
+    ...withSessionCookie,
+    method: 'POST',
+  })
+    .then((body) => ({ token: body.access_token, expiresIn: body.expires_in, username: body.username }))
+    .finally(() => {
+      renewing = null
+    })
+  return renewing
+}
+
+/** Closes the session in MS-01; the person is signed out here even if MS-01 cannot be reached. */
+export async function signOut() {
+  try {
+    await fetch(`${identityUrl}/api/v1/auth/logout`, { ...withSessionCookie, method: 'POST' })
+  } catch {
+    // The cookie ends with the session anyway
+  }
 }
 
 export interface Registration {

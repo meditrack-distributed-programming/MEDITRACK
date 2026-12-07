@@ -32,7 +32,8 @@ class IdentitySchemaTest {
                 .list())
                 .containsExactlyInAnyOrder(
                         "app_accounts", "role_assignments", "facility_scopes", "patient_links",
-                        "service_clients", "email_verifications", "outbox_events");
+                        "service_clients", "email_verifications", "outbox_events",
+                        "refresh_tokens");
     }
 
     @Test
@@ -42,10 +43,11 @@ class IdentitySchemaTest {
                         WHERE table_schema = 'public'
                           AND (column_name ILIKE '%pass%' OR column_name ILIKE '%secret%'
                                OR column_name ILIKE '%hash%')
-                          -- Hashes of machine secrets and of one-time verification tokens are the
-                          -- only exceptions; no password of a person is ever stored
+                          -- Hashes of machine secrets and of one-time verification and session
+                          -- tokens are the only exceptions; no password of a person is ever stored
                           AND NOT (table_name = 'service_clients' AND column_name = 'secret_hash')
                           AND NOT (table_name = 'email_verifications' AND column_name = 'token_hash')
+                          AND NOT (table_name = 'refresh_tokens' AND column_name = 'token_hash')
                         """)
                 .query(String.class)
                 .list())
