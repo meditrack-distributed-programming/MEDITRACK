@@ -91,8 +91,15 @@ management:
       probes:
         enabled: true
       show-details: never
+      group:
+        # State of the circuit breakers (MED-191). Public in the service; nginx still blocks
+        # /actuator/ from the internet, so in QA it is read from inside the host
+        resilience:
+          include: circuitBreakers
+          show-components: always
+          show-details: always
   health:
     # The default check opens an anonymous connection that skips the sign-in rules of the adapter.
-    # The state of the directory is reported by its circuit breaker (MED-29)
+    # The state of the directory is reported by its circuit breaker (/actuator/health/resilience)
     ldap:
       enabled: false
