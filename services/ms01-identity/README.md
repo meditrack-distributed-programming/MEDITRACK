@@ -208,6 +208,7 @@ and only if its change exists, and a failure of n8n never loses a registration. 
 | --- | --- |
 | Timeout | 2 s to connect and 5 s to answer per delivery |
 | Retry | Any answer other than 2xx, or no answer, retries after 5 s, 10 s, 20 s ... up to 15 minutes |
+| Circuit breaker | While n8n is known to be down the events wait without spending attempts (see Circuit breaker) |
 | Give up | After 10 attempts the event is marked `FAILED` and kept for inspection |
 | At least once | A delivery can repeat; n8n drops repetitions with `event_id` |
 
@@ -308,7 +309,81 @@ the synthetic data can only name the users.
 | Wrong password, unknown user, disabled or locked account, account outside the base branch | `InvalidCredentialsException`, the same for all of them |
 | Directory unreachable, too slow or not trusted | `DirectoryUnavailableException` |
 
-Time limits: 2 seconds to connect and 3 seconds to wait for an answer. Passwords are never stored or logged. Retries and the circuit breaker are added by their own tasks.
+Time limits: 2 seconds to connect and 3 seconds to wait for an answer. Passwords are never stored or logged. The calls go through a circuit breaker (next section).
+
+## Circuit breaker
+
+When a dependency is down, every request would wait for its timeout before failing. A circuit
+breaker ([Resilience4j](https://resilience4j.readme.io/docs/circuitbreaker)) counts the recent
+failures and, past a limit, stops calling the dependency for a while: requests fail at once and the
+dependency gets time to recover.
+
+```mermaid
+stateDiagram-v2
+    [*] --> CLOSED
+    CLOSED --> OPEN: 50 % of the last 10 calls failed or took more than 2 s
+    OPEN --> HALF_OPEN: after 30 s
+    HALF_OPEN --> CLOSED: the 3 test calls succeed
+    HALF_OPEN --> OPEN: the test calls fail
+```
+
+| State | What happens |
+| --- | --- |
+| `CLOSED` | Normal: every call reaches the dependency and its result is counted |
+| `OPEN` | No call reaches the dependency; the request fails at once |
+| `HALF_OPEN` | 3 test calls are let through to decide whether it closes again |
+
+Each breaker is a **decorator of a port**: it implements the same interface as the adapter and wraps
+it, so the use cases do not change and the core never depends on Resilience4j
+(`HexagonalArchitectureTest` checks it).
+
+```mermaid
+flowchart LR
+    SignIn[SignInService] --> DP[DirectoryPort]
+    DP -.-> RDP[ResilientDirectoryPort<br/>breaker: directory] --> LDA[LdapDirectoryAdapter] --> AD[(Active Directory)]
+    Register[RegisterPatientService] --> PP[DirectoryProvisioningPort]
+    PP -.-> RPP[ResilientProvisioningPort<br/>breaker: directory-provisioning] --> LPA[LdapProvisioningAdapter] --> AD
+    Relay[OutboxRelayService] --> EP[EventPublisherPort]
+    EP -.-> REP[ResilientEventPublisher<br/>breaker: n8n-webhook] --> WEP[WebhookEventPublisher] --> N8N[(n8n)]
+```
+
+| Breaker | Protects | Counts as failure | Not counted | While open |
+| --- | --- | --- | --- | --- |
+| `directory` | Sign-in | Directory unreachable or slow | Wrong password, unknown, disabled or locked account | `503`, the directory is not called |
+| `directory-provisioning` | Creation of patient accounts | Directory unreachable or slow | Name in use, weak password | `503`; removing an account to undo a registration is never blocked |
+| `n8n-webhook` | Delivery of outbox events | No answer or an answer other than 2xx | | The events wait in the outbox without spending attempts; it goes to `HALF_OPEN` by itself |
+
+The account creation is never retried, because it is not idempotent.
+
+The values are shared by the three breakers and can be changed without rebuilding:
+
+| Setting | Value | Meaning |
+| --- | --- | --- |
+| `meditrack.resilience.circuit-breaker.sliding-window-size` | `10` | Calls evaluated; it never opens before this many |
+| `...failure-rate-threshold` | `50` | Percentage of failed or slow calls that opens it |
+| `...wait-in-open-state` | `30s` | Time open before the test calls |
+| `...calls-in-half-open-state` | `3` | Test calls |
+| `...slow-call-threshold` | `2s` | A call longer than this counts as slow |
+
+### State of the breakers
+
+`GET /actuator/health/resilience` shows each breaker with its state, failure rate (`-1` until the
+window is full) and calls. It needs no token.
+
+```json
+{"status": "UNKNOWN", "components": {"circuitBreakers": {"status": "UNKNOWN", "details": {
+  "directory": {"state": "OPEN", "failureRate": 60.0, "bufferedCalls": 10, "failedCalls": 6},
+  "directory-provisioning": {"state": "CLOSED", "failureRate": -1.0, "bufferedCalls": 0, "failedCalls": 0},
+  "n8n-webhook": {"state": "CLOSED", "failureRate": -1.0, "bufferedCalls": 0, "failedCalls": 0}}}}}
+```
+
+A breaker that is not closed is reported as `UNKNOWN`, never `DOWN`: `/actuator/health`, which the
+load balancer and the Docker health check read, stays `UP`, so a directory that is down does not take
+the whole service out of rotation.
+
+- Local: `curl http://localhost:8081/actuator/health/resilience`
+- QA: nginx blocks `/actuator/` from the internet, so it is read from the host (AWS Systems Manager
+  session): `sudo docker exec $(sudo docker ps -qf name=ms01) wget -qO- http://127.0.0.1:8081/actuator/health/resilience`
 
 ## Package layout
 
@@ -324,8 +399,10 @@ Base package: `ec.edu.uce.meditrack.identity`.
 | `adapters.ldap` | Active Directory over LDAPS |
 | `adapters.jwt` | RS256 tokens and public keys |
 | `adapters.persistence` | PostgreSQL storage |
+| `adapters.messaging` | Outbox relay and delivery to n8n |
+| `resilience` | Shared circuit breaker values, registry and health report; used by the adapters only |
 
-Dependencies point inwards. `HexagonalArchitectureTest` fails the build when the core depends on an adapter or on a framework.
+Dependencies point inwards. `HexagonalArchitectureTest` fails the build when the core depends on an adapter, on a framework or on Resilience4j.
 
 ## Security
 
