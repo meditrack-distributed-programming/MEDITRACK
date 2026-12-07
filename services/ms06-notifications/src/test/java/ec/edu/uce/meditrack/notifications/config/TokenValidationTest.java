@@ -16,6 +16,8 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpServer;
 import ec.edu.uce.meditrack.notifications.TestcontainersConfiguration;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -61,6 +63,9 @@ class TokenValidationTest {
 
     @Autowired
     private Converter<Jwt, ? extends AbstractAuthenticationToken> jwtAuthenticationConverter;
+
+    @Autowired
+    private CircuitBreakerRegistry breakers;
 
     @DynamicPropertySource
     static void useTheKeyServer(DynamicPropertyRegistry registry) {
@@ -183,6 +188,25 @@ class TokenValidationTest {
         }
 
         assertThat(KEY_DOWNLOADS.get() - before).isLessThanOrEqualTo(1);
+    }
+
+    @Test
+    void cachedKeysKeepWorkingWhileTheBreakerOfMs01IsOpen() throws Exception {
+        // The keys are downloaded and cached, then MS-01 is considered down
+        call(token(MS01_KEY, claims())).andExpect(status().isOk());
+        CircuitBreaker keys = breakers.circuitBreaker("ms01-keys");
+        keys.transitionToOpenState();
+        try {
+            int before = KEY_DOWNLOADS.get();
+
+            for (int i = 0; i < 3; i++) {
+                call(token(MS01_KEY, claims())).andExpect(status().isOk());
+            }
+
+            assertThat(KEY_DOWNLOADS.get()).isEqualTo(before);
+        } finally {
+            keys.reset();
+        }
     }
 
     @Test

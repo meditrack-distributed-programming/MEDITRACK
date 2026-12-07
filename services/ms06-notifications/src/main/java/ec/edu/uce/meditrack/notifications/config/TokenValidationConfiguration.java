@@ -1,5 +1,6 @@
 package ec.edu.uce.meditrack.notifications.config;
 
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -29,16 +30,21 @@ import org.springframework.web.client.RestTemplate;
 class TokenValidationConfiguration {
 
     @Bean
-    JwtDecoder jwtDecoder(TokenValidationProperties properties) {
+    JwtDecoder jwtDecoder(TokenValidationProperties properties,
+            CircuitBreakerRegistry breakers, CircuitBreakerProperties breakerSettings) {
         SimpleClientHttpRequestFactory requests = new SimpleClientHttpRequestFactory();
         requests.setConnectTimeout(properties.connectTimeout());
         requests.setReadTimeout(properties.readTimeout());
+        RestTemplate keyDownloads = new RestTemplate(requests);
+        // A circuit breaker in front of MS-01; the keys already downloaded keep working
+        keyDownloads.getInterceptors().add(new CircuitBreakerInterceptor(
+                CircuitBreakerInterceptor.keysBreaker(breakers, breakerSettings)));
 
         NimbusJwtDecoder decoder = NimbusJwtDecoder
                 .withJwkSetUri(properties.jwksUri().toString())
                 // Only RS256: a token signed with another algorithm is refused
                 .jwsAlgorithm(SignatureAlgorithm.RS256)
-                .restOperations(new RestTemplate(requests))
+                .restOperations(keyDownloads)
                 .build();
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
                 // Expiry and not-before, with one minute of clock tolerance, and the issuer

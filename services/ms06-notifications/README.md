@@ -89,9 +89,9 @@ Base package: `ec.edu.uce.meditrack.notifications`.
 | --- | --- | --- |
 | `controller` | Presentation | REST endpoints |
 | `service` | Business | Rules of the notices |
-| `repository` | Data access | DynamoDB storage and the health of the table |
+| `repository` | Data access | DynamoDB storage, its circuit breaker and the health of the table |
 | `model` | Shared | Data of the notices, plain Java |
-| `config` | Configuration | HTTP security, token validation and the DynamoDB client |
+| `config` | Configuration | HTTP security, token validation, the DynamoDB client and the circuit breakers |
 
 The allowed direction is `controller`, then `service`, then `repository`; no layer skips one or
 calls upwards. `LayeredArchitectureTest` fails the build
@@ -187,3 +187,72 @@ MS-01 cannot be reached and the keys are not in memory, requests are refused.
 
 The `roles` claim becomes the Spring roles (`ROLE_ADMIN`, `ROLE_PATIENT`, ...), the `scope` claim
 becomes authorities (`SCOPE_notifications:create`) and the `sub` claim identifies the caller.
+
+## Circuit breaker
+
+When DynamoDB or MS-01 is down, every request would wait for its timeout before failing. A circuit
+breaker ([Resilience4j](https://resilience4j.readme.io/docs/circuitbreaker)) counts the recent
+failures and, past a limit, stops calling the dependency for a while: requests fail at once and the
+dependency gets time to recover. The values and the behaviour are the same as in MS-01.
+
+```mermaid
+stateDiagram-v2
+    [*] --> CLOSED
+    CLOSED --> OPEN: 50 % of the last 10 calls failed or took more than 2 s
+    OPEN --> HALF_OPEN: after 30 s
+    HALF_OPEN --> CLOSED: the 3 test calls succeed
+    HALF_OPEN --> OPEN: the test calls fail
+```
+
+The breaker of DynamoDB is a **decorator of the repository**: `NoticeRepository` is an interface,
+`DynamoDbNoticeRepository` talks to DynamoDB and `ResilientNoticeRepository` wraps it with the same
+interface, so `NoticeService` does not change. The breaker of the keys is an interceptor of the HTTP
+client that downloads them. The controllers, the service and the model never depend on Resilience4j
+(`LayeredArchitectureTest` checks it).
+
+```mermaid
+flowchart LR
+    Service[NoticeService] --> NR[NoticeRepository]
+    NR -.-> RNR[ResilientNoticeRepository<br/>breaker: notice-store] --> DNR[DynamoDbNoticeRepository] --> DDB[(DynamoDB)]
+    Decoder[JwtDecoder] --> Cache{Key in memory?}
+    Cache -- yes --> OK[Token checked locally]
+    Cache -- no --> CBI[CircuitBreakerInterceptor<br/>breaker: ms01-keys] --> MS01[(MS-01 keys)]
+```
+
+| Breaker | Protects | Counts as failure | Not counted | While open |
+| --- | --- | --- | --- | --- |
+| `notice-store` | Every read and write of the notices | DynamoDB unreachable, failing or slow | No such notice, idempotency key already used | `503` at once, DynamoDB is not called; the request can be repeated with the same key |
+| `ms01-keys` | Download of the MS-01 public keys | No answer, timeout or `5xx` from MS-01 | `4xx` (a wrong address is a configuration error) | MS-01 is not contacted; tokens signed with keys already in memory keep working |
+
+There is no retry in these breakers: the AWS SDK already retries each DynamoDB call within its
+5 seconds, the notice writes are idempotent through their conditional write, and the next request
+that needs the keys tries the download again.
+
+The values can be changed without rebuilding:
+
+| Setting | Value | Meaning |
+| --- | --- | --- |
+| `meditrack.resilience.circuit-breaker.sliding-window-size` | `10` | Calls evaluated; it never opens before this many |
+| `...failure-rate-threshold` | `50` | Percentage of failed or slow calls that opens it |
+| `...wait-in-open-state` | `30s` | Time open before the test calls |
+| `...calls-in-half-open-state` | `3` | Test calls |
+| `...slow-call-threshold` | `2s` | A call longer than this counts as slow |
+
+### State of the breakers
+
+`GET /actuator/health/resilience` shows each breaker with its state, failure rate (`-1` until the
+window is full) and calls. It needs no token.
+
+```json
+{"status": "UNKNOWN", "components": {"circuitBreakers": {"status": "UNKNOWN", "details": {
+  "ms01-keys": {"state": "CLOSED", "failureRate": -1.0, "bufferedCalls": 0, "failedCalls": 0},
+  "notice-store": {"state": "OPEN", "failureRate": 100.0, "bufferedCalls": 10, "failedCalls": 10}}}}}
+```
+
+A breaker that is not closed is reported as `UNKNOWN`, never `DOWN`, so `/actuator/health`, which
+the load balancer and the Docker health check read, keeps answering for the breakers. The table
+itself is still checked there: when DynamoDB cannot be reached, `/actuator/health` is `DOWN`.
+
+- Local: `curl http://localhost:8086/actuator/health/resilience`
+- QA: nginx blocks `/actuator/` from the internet, so it is read from the host (AWS Systems Manager
+  session): `sudo docker exec $(sudo docker ps -qf name=ms06) wget -qO- http://127.0.0.1:8086/actuator/health/resilience`
