@@ -5,19 +5,27 @@ import ec.edu.uce.meditrack.identity.domain.AccountStoreUnavailableException;
 import ec.edu.uce.meditrack.identity.domain.Credentials;
 import ec.edu.uce.meditrack.identity.domain.DirectoryUnavailableException;
 import ec.edu.uce.meditrack.identity.domain.InvalidCredentialsException;
+import ec.edu.uce.meditrack.identity.domain.SessionTokens;
+import ec.edu.uce.meditrack.identity.ports.in.SessionUseCase;
 import ec.edu.uce.meditrack.identity.ports.in.SignInUseCase;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.time.Duration;
+import java.util.Locale;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -33,10 +41,19 @@ class LoginController {
     // Anything else is not logged: it could be a password typed in the wrong field
     private static final Pattern LOGGABLE_USERNAME = Pattern.compile("[A-Za-z0-9._-]{1,20}");
 
-    private final SignInUseCase signIn;
+    // Only the browser sends it, only to /api/v1/auth, and JavaScript can never read it
+    private static final String SESSION_COOKIE = "meditrack_session";
+    private static final String COOKIE_PATH = "/api/v1/auth";
 
-    LoginController(SignInUseCase signIn) {
+    private final SignInUseCase signIn;
+    private final SessionUseCase sessions;
+    private final Duration sessionLifetime;
+
+    LoginController(SignInUseCase signIn, SessionUseCase sessions,
+            @Value("${meditrack.session.max-lifetime:8h}") Duration sessionLifetime) {
         this.signIn = signIn;
+        this.sessions = sessions;
+        this.sessionLifetime = sessionLifetime;
     }
 
     @Operation(
@@ -67,13 +84,10 @@ class LoginController {
         try {
             AccessToken token =
                     signIn.signIn(new Credentials(request.username(), request.password()));
+            String refreshToken = sessions.start(request.username());
             result = "SUCCESS";
-            return ResponseEntity.ok()
-                    .contentType(MediaType.APPLICATION_JSON)
-                    // A token must not stay in any cache
-                    .cacheControl(CacheControl.noStore())
-                    .body(new LoginResponse(
-                            token.value(), "Bearer", token.lifetime().toSeconds()));
+            return tokenResponse(token, request.username().toLowerCase(Locale.ROOT),
+                    sessionCookie(refreshToken, sessionLifetime));
         } catch (InvalidCredentialsException e) {
             result = "REJECTED";
             throw e;
@@ -83,6 +97,62 @@ class LoginController {
         } finally {
             logAttempt(request.username(), result);
         }
+    }
+
+    @Operation(
+            summary = "Renew the access token with the session cookie",
+            description = "Exchanges the session cookie for a new access token and a new cookie. "
+                    + "Used by the web client after a page reload and before the token expires.")
+    @ApiResponse(responseCode = "200", description = "Session renewed")
+    @ApiResponse(
+            responseCode = "401",
+            description = "No session, or the session expired or was closed",
+            content = @Content(schema = @Schema(implementation = ProblemDetail.class)))
+    @PostMapping(path = "/refresh", produces = {
+        MediaType.APPLICATION_JSON_VALUE, MediaType.APPLICATION_PROBLEM_JSON_VALUE
+    })
+    ResponseEntity<LoginResponse> refresh(
+            @CookieValue(name = SESSION_COOKIE, required = false) String refreshToken) {
+        if (refreshToken == null) {
+            throw new InvalidCredentialsException();
+        }
+        SessionTokens renewed = sessions.refresh(refreshToken);
+        return tokenResponse(renewed.accessToken(), renewed.username(),
+                sessionCookie(renewed.refreshToken(), sessionLifetime));
+    }
+
+    @Operation(summary = "Sign out", description = "Closes the session and deletes its cookie.")
+    @ApiResponse(responseCode = "204", description = "Signed out")
+    @PostMapping("/logout")
+    ResponseEntity<Void> logout(
+            @CookieValue(name = SESSION_COOKIE, required = false) String refreshToken) {
+        if (refreshToken != null) {
+            sessions.end(refreshToken);
+        }
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, sessionCookie("", Duration.ZERO).toString())
+                .build();
+    }
+
+    private static ResponseEntity<LoginResponse> tokenResponse(
+            AccessToken token, String username, ResponseCookie cookie) {
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_JSON)
+                // A token must not stay in any cache
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.SET_COOKIE, cookie.toString())
+                .body(new LoginResponse(
+                        token.value(), "Bearer", token.lifetime().toSeconds(), username));
+    }
+
+    private static ResponseCookie sessionCookie(String value, Duration maxAge) {
+        return ResponseCookie.from(SESSION_COOKIE, value)
+                .httpOnly(true)
+                .secure(true)
+                .sameSite("Strict")
+                .path(COOKIE_PATH)
+                .maxAge(maxAge)
+                .build();
     }
 
     private static void logAttempt(String username, String result) {
