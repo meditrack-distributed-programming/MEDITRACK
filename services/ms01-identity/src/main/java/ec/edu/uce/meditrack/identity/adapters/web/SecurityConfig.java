@@ -70,7 +70,9 @@ class SecurityConfig {
         CorsConfiguration cors = new CorsConfiguration();
         cors.setAllowedOrigins(origins);
         cors.setAllowedMethods(List.of("GET", "POST", "PATCH", "OPTIONS"));
-        cors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        // X-MediTrack-Client marks the desktop client, which keeps its session without the cookie
+        cors.setAllowedHeaders(
+                List.of("Authorization", "Content-Type", LoginController.CLIENT_HEADER));
         // Access tokens travel in the Authorization header; only the refresh session uses a cookie,
         // which the browser sends to the listed origins only
         cors.setAllowCredentials(true);

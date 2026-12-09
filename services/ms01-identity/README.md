@@ -90,8 +90,8 @@ the directory is created again, the identifiers change: delete the database volu
 | Method and path | Access | Description |
 | --- | --- | --- |
 | `POST /api/v1/auth/login` | Public | Body `{"username","password"}` |
-| `POST /api/v1/auth/refresh` | Session cookie | New access token and new session cookie |
-| `POST /api/v1/auth/logout` | Session cookie | Closes the session and deletes the cookie |
+| `POST /api/v1/auth/refresh` | Session cookie or body | New access token and new session token |
+| `POST /api/v1/auth/logout` | Session cookie or body | Closes the session and deletes the cookie |
 | `POST /api/v1/auth/token` | Client credentials | Service token for an automation |
 | `GET /.well-known/jwks.json` | Public | Public keys that verify the tokens |
 | `GET /actuator/health` | Public | State of the service |
@@ -104,6 +104,13 @@ access token expires. Each cookie works once; a reused cookie closes the whole s
 ends after 30 minutes without use (`MEDITRACK_SESSION_IDLE_TIMEOUT`) or 8 hours after the sign-in
 (`MEDITRACK_SESSION_MAX_LIFETIME`), following NIST SP 800-63B AAL2. Only the SHA-256 hash of the
 cookie is stored, in the `refresh_tokens` table.
+
+Desktop and mobile clients cannot use the cookie. They send the header `X-MediTrack-Client: native`:
+`/login` and `/refresh` then return the session token in the `refresh_token` field of the body
+instead of the cookie, and `/refresh` and `/logout` read it from the body
+`{"refresh_token": "..."}`. The client keeps it in the secure storage of the device (Electron
+`safeStorage`, Android Keystore). In this mode the cookie is ignored, and without the header the
+body is ignored, so a web page never receives its own session token.
 
 A successful login answers `200`:
 
