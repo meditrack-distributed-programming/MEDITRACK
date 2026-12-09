@@ -16,7 +16,13 @@ Inside `clients/desktop`, `npm run build` only copies an existing web build, and
 
 ## Security
 
-- `contextIsolation` on, `nodeIntegration` off and `sandbox` on; there is no preload script.
+- `contextIsolation` on, `nodeIntegration` off and `sandbox` on. The preload script `preload.cjs`
+  exposes only three functions to the page (`window.meditrackSession`: save, load, clear).
+- The session token of MS-01 is kept in `session.bin`, in the user data folder of the app, encrypted
+  with Electron `safeStorage` (DPAPI on Windows: only the same Windows user can read it). It lets
+  the app restore the session after it is closed, within the limits of MS-01 (30 minutes without
+  use, 8 hours in total). Signing out deletes the file. The main process refuses calls that do not
+  come from `app://meditrack`.
 - The page is served from its own origin, `app://meditrack`, and only from the bundled files.
 - A Content Security Policy limits scripts and styles to the app and network calls to the services
   (`MEDITRACK_CONNECT_SRC`, default `http://localhost:8081 http://localhost:8086 https:`).

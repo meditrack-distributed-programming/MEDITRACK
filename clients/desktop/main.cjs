@@ -1,6 +1,7 @@
 // Desktop client of MediTrack: a window that shows the web client built in ../web.
 // The page has no Node.js access and can only load its own bundled files.
-const { app, BrowserWindow, Menu, net, protocol, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, Menu, net, protocol, safeStorage, shell } = require('electron')
+const fs = require('node:fs/promises')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 
@@ -39,6 +40,46 @@ async function serveBundledFile(request) {
   return new Response(response.body, { status: response.status, headers })
 }
 
+// The session token of MS-01 is kept encrypted with the key of the Windows user (DPAPI), so the
+// file is useless on another computer or for another user. The page reaches it only through the
+// three functions of preload.cjs.
+const MAX_TOKEN_LENGTH = 1024
+const sessionFile = () => path.join(app.getPath('userData'), 'session.bin')
+
+function onlyFromTheApp(event) {
+  // Not URL.origin: for a scheme of our own it is "null"
+  if (!event.senderFrame || !event.senderFrame.url.startsWith(`${ORIGIN}/`)) {
+    throw new Error('Refused: the call does not come from the app')
+  }
+}
+
+function handleSession() {
+  ipcMain.handle('session:save', async (event, token) => {
+    onlyFromTheApp(event)
+    if (typeof token !== 'string' || token.length === 0 || token.length > MAX_TOKEN_LENGTH) {
+      throw new Error('Invalid session token')
+    }
+    // Without encryption the token is not saved: the person signs in again next time
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure storage is not available')
+    await fs.writeFile(sessionFile(), safeStorage.encryptString(token))
+  })
+
+  ipcMain.handle('session:load', async (event) => {
+    onlyFromTheApp(event)
+    try {
+      return safeStorage.decryptString(await fs.readFile(sessionFile()))
+    } catch {
+      // No file, or one that this user cannot decrypt: there is no session to restore
+      return null
+    }
+  })
+
+  ipcMain.handle('session:clear', async (event) => {
+    onlyFromTheApp(event)
+    await fs.rm(sessionFile(), { force: true })
+  })
+}
+
 function createWindow() {
   const window = new BrowserWindow({
     width: 1280,
@@ -49,6 +90,7 @@ function createWindow() {
     backgroundColor: '#F6F8F9',
     show: false,
     webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -74,6 +116,10 @@ function createWindow() {
       )
       console.log(`Window loaded: ${text}`)
       console.log(`Isolation: contextIsolation=${window.webContents.getLastWebPreferences().contextIsolation}`)
+      const bridge = await window.webContents.executeJavaScript(
+        "Object.keys(window.meditrackSession ?? {}).join(',') + ' | node=' + typeof window.require",
+      )
+      console.log(`Session bridge: ${bridge}`)
       app.quit()
     })
   }
@@ -82,6 +128,7 @@ function createWindow() {
 
 app.whenReady().then(() => {
   protocol.handle('app', serveBundledFile)
+  handleSession()
   Menu.setApplicationMenu(null)
   createWindow()
   app.on('activate', () => {
