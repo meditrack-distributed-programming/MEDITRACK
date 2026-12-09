@@ -87,6 +87,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     title: 'MediTrack',
+    icon: path.join(__dirname, 'assets', 'icon.png'),
     backgroundColor: '#F6F8F9',
     show: false,
     webPreferences: {

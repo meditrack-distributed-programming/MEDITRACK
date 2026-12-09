@@ -24,8 +24,12 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "assets/**/*",
       "renderer/**/*",
       "package.json"
-    ]
+    ],
+    "win": {
+      "icon": "assets/icon.png"
+    }
   }
 }

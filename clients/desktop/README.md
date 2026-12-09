@@ -14,6 +14,12 @@ this client depends on it, and `build` copies `clients/web/dist` to `renderer/`.
 Inside `clients/desktop`, `npm run build` only copies an existing web build, and `npm start` and
 `npm run package` do not build the web client by themselves.
 
+## Icon
+
+`assets/icon.png` (512 x 512, transparent) is the icon of the window, the taskbar and the Windows
+program. It is drawn from `clients/web/public/favicon.svg`, which stays the single source of the
+logo. If the logo changes, render the SVG again to a 512 x 512 PNG and replace this file.
+
 ## Security
 
 - `contextIsolation` on, `nodeIntegration` off and `sandbox` on. The preload script `preload.cjs`
