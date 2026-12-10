@@ -39,7 +39,7 @@ Java 21, Spring Boot 4 and Gradle; Turborepo and npm workspaces for the monorepo
 ├── infra/
 │   ├── scripts/                  Buckets, secrets and remote commands of the deployment
 │   └── terraform/                Modules, and the qa (us-east-1) and prod (us-west-2) environments
-├── .github/                      CI/CD workflows, code owners, pull request template
+├── .github/                      CI/CD workflows, pull request template
 ├── package.json                  npm workspaces (clients and services) and the root scripts
 ├── turbo.json                    Turborepo tasks, cache inputs and outputs
 └── settings.gradle               Gradle projects of the services
