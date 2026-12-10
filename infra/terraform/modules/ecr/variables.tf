@@ -7,7 +7,7 @@ variable "namespace" {
 variable "repositories" {
   description = "One repository is created for each name."
   type        = set(string)
-  default     = ["ms01-identity", "ms06-notifications", "web", "samba-ad", "n8n"]
+  default     = ["ms01-identity", "ms06-notifications", "samba-ad", "n8n"]
 }
 
 variable "images_to_keep" {

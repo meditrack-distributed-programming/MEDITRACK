@@ -23,3 +23,14 @@ variable "availability_zone_count" {
     error_message = "availability_zone_count must be 2 or 3."
   }
 }
+
+variable "nat_gateway_count" {
+  description = "NAT gateways. One saves money; one per zone survives the loss of a zone."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.nat_gateway_count >= 1 && var.nat_gateway_count <= var.availability_zone_count
+    error_message = "nat_gateway_count must be between 1 and availability_zone_count."
+  }
+}

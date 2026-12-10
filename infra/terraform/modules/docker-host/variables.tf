@@ -3,25 +3,20 @@ variable "name" {
   type        = string
 }
 
-variable "environment" {
-  description = "Environment shown on the placeholder page."
-  type        = string
-}
-
 variable "vpc_id" {
   description = "Network of the host."
   type        = string
 }
 
 variable "subnet_id" {
-  description = "Public subnet of the host, which reaches the internet without a NAT gateway."
+  description = "Private subnet of the host."
   type        = string
 }
 
 variable "instance_type" {
   description = "Size of the host. The Learner Lab allows up to large."
   type        = string
-  default     = "t3.large"
+  default     = "t3.small"
 
   validation {
     condition     = can(regex("^t3\\.(micro|small|medium|large)$", var.instance_type))
@@ -58,8 +53,24 @@ variable "compose_sha256" {
   default     = "cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359"
 }
 
-variable "placeholder_image" {
-  description = "Web server that answers on port 80 until the services are deployed."
+variable "bastion_security_group_id" {
+  description = "Security group of the bastion, the only source of SSH."
   type        = string
-  default     = "public.ecr.aws/nginx/nginx:1.28-alpine"
+}
+
+variable "key_name" {
+  description = "Key pair of the administrator. Null leaves the host without SSH keys."
+  type        = string
+  default     = null
+}
+
+variable "service_port" {
+  description = "Port of the service that the host runs."
+  type        = number
+}
+
+variable "client_security_group_ids" {
+  description = "Who may call that port, as name => security group."
+  type        = map(string)
+  default     = {}
 }
