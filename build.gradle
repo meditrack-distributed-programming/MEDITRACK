@@ -29,4 +29,21 @@ configure(subprojects.findAll { it.childProjects.isEmpty() }) {
     tasks.withType(Test).configureEach {
         useJUnitPlatform()
     }
+
+    // The two kinds of tests the pipeline reports apart. `test` still runs all of them.
+    // Functional tests (@Tag("functional")) start Spring and, with Testcontainers, real databases
+    [unitTest: false, functionalTest: true].each { taskName, functional ->
+        tasks.register(taskName, Test) {
+            group = 'verification'
+            testClassesDirs = sourceSets.test.output.classesDirs
+            classpath = sourceSets.test.runtimeClasspath
+            useJUnitPlatform {
+                if (functional) {
+                    includeTags 'functional'
+                } else {
+                    excludeTags 'functional'
+                }
+            }
+        }
+    }
 }

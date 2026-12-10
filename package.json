@@ -19,7 +19,9 @@
     "dev:web": "turbo run dev --filter=meditrack-web",
     "desktop": "turbo run start --filter=meditrack-desktop",
     "desktop:package": "turbo run package --filter=meditrack-desktop",
-    "mobile:sync": "turbo run sync --filter=meditrack-mobile"
+    "mobile:sync": "turbo run sync --filter=meditrack-mobile",
+    "test:unit": "turbo run test:unit",
+    "test:functional": "turbo run test:functional"
   },
   "devDependencies": {
     "turbo": "2.11.13"
