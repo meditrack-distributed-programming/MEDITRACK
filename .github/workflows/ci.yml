@@ -1,9 +1,11 @@
 name: ci
 
-# Automated tests that a change must pass before it reaches dev, QA (qa) and production (main).
-# JUnit unit and functional tests of MS-01 and MS-06, unit, functional and end-to-end tests of the
-# web client, and a JMeter load test of the running system (web client, MS-01 and MS-06 in Docker).
-# Turborepo runs the tasks of every workspace (npm clients and Gradle services) from the root.
+# The checks of every pull request, each kind of test as its own job. A part of the project that is
+# not in the branch yet is skipped (see .github/scripts/delivered-parts.sh):
+#   scope -> lint, build -> unit-tests, functional-tests, e2e-tests, usability-tests,
+#   load-tests -> deploy (only after a push to qa or main, and only if every job passed)
+# The same tests run again on the way to QA and to production. Turborepo runs the tasks of
+# every workspace (npm clients and Gradle services) from the root.
 on:
   pull_request:
     branches: [dev, qa, main]
@@ -14,315 +16,201 @@ on:
 permissions:
   contents: read
 
+# A newer commit cancels the run it makes obsolete, except on the branches that deploy
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/qa' && github.ref != 'refs/heads/main' }}
 
 env:
   NODE_VERSION: '22'
   TURBO_TELEMETRY_DISABLED: '1'
 
 jobs:
-  web-unit-tests:
-    name: web-unit-tests
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      web: ${{ steps.parts.outputs.web }}
+      services: ${{ steps.parts.outputs.services }}
+      compile: ${{ steps.parts.outputs.compile }}
+      system: ${{ steps.parts.outputs.system }}
+      complete: ${{ steps.parts.outputs.complete }}
+      terraform: ${{ steps.parts.outputs.terraform }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: parts
+        run: bash .github/scripts/delivered-parts.sh >> "$GITHUB_OUTPUT"
+
+  lint:
+    needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: package-lock.json
-      # Only the workspace of this job and the root (Turborepo) are installed
-      - name: Install dependencies
-        run: npm ci --workspace=meditrack-web --include-workspace-root
-      - name: Restore the Turborepo cache
-        uses: actions/cache@v4
-        with:
-          path: .turbo
-          key: turbo-${{ runner.os }}-web-${{ github.sha }}
-          restore-keys: turbo-${{ runner.os }}-web-
-      - name: Static checks, type check and build
-        run: npx turbo run lint build --filter=meditrack-web
-      - name: Unit and functional tests (Vitest)
-        run: npx turbo run test --filter=meditrack-web -- --reporter=default --reporter=junit --outputFile=test-results/vitest-junit.xml
-      - name: Upload the test report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: web-unit-test-report
-          path: clients/web/test-results/
-          if-no-files-found: ignore
-
-  ms01-tests:
-    name: ms01-tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
+        if: needs.scope.outputs.web == 'true'
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
       - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: gradle
-      - uses: actions/setup-node@v5
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: package-lock.json
-      # Only the workspace of this job and the root (Turborepo) are installed
-      - name: Install dependencies
-        run: npm ci --workspace=meditrack-ms01-identity --include-workspace-root
-      # JUnit unit and functional tests of MS-01; the functional ones start their databases
-      # and directory with Testcontainers on the Docker of the runner
-      - name: Unit and functional tests (JUnit)
-        run: npx turbo run test --filter=meditrack-ms01-identity -- --no-daemon --continue
-      - name: Upload the test report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ms01-tests-report
-          path: |
-            services/ms01-identity/build/reports/tests/test/
-            services/ms01-identity/build/test-results/test/
-          if-no-files-found: ignore
+        if: needs.scope.outputs.compile != ''
+        with: { distribution: temurin, java-version: '21', cache: gradle }
+      - uses: hashicorp/setup-terraform@v4
+        if: needs.scope.outputs.terraform == 'true'
+        with: { terraform_version: 1.17.2 }
+      - run: npm ci --workspace=meditrack-web --include-workspace-root
+        if: needs.scope.outputs.web == 'true'
+      - name: Web (oxlint and TypeScript)
+        if: needs.scope.outputs.web == 'true'
+        run: npx turbo run lint typecheck --filter=meditrack-web
+      - name: Services (compiler)
+        if: needs.scope.outputs.compile != ''
+        run: ./gradlew ${{ needs.scope.outputs.compile }} --no-daemon
+      - name: Terraform format
+        if: needs.scope.outputs.terraform == 'true'
+        run: terraform fmt -check -recursive -diff infra/terraform
+      - name: Shell scripts (syntax)
+        run: for script in $(git ls-files '*.sh'); do bash -n "$script"; done
 
-  ms06-tests:
-    name: ms06-tests
+  build:
+    needs: scope
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: gradle
-      - uses: actions/setup-node@v5
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: package-lock.json
-      # Only the workspace of this job and the root (Turborepo) are installed
-      - name: Install dependencies
-        run: npm ci --workspace=meditrack-ms06-notifications --include-workspace-root
-      # JUnit unit and functional tests of MS-06; the functional ones start their databases
-      # and directory with Testcontainers on the Docker of the runner
-      - name: Unit and functional tests (JUnit)
-        run: npx turbo run test --filter=meditrack-ms06-notifications -- --no-daemon --continue
-      - name: Upload the test report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ms06-tests-report
-          path: |
-            services/ms06-notifications/build/reports/tests/test/
-            services/ms06-notifications/build/test-results/test/
-          if-no-files-found: ignore
-
-  web-e2e-tests:
-    name: web-e2e-tests
-    runs-on: ubuntu-latest
-    needs: web-unit-tests
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: package-lock.json
-      # Only the workspace of this job and the root (Turborepo) are installed
-      - name: Install dependencies
-        run: npm ci --workspace=meditrack-web --include-workspace-root
-      - name: Install the test browser
-        working-directory: clients/web
-        run: npx playwright install --with-deps chromium
-      - name: End-to-end tests (Playwright, desktop and phone)
-        run: npx turbo run test:e2e --filter=meditrack-web
-      - name: Upload the test report
+        if: needs.scope.outputs.web == 'true' || needs.scope.outputs.services != ''
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - uses: actions/setup-java@v5
+        if: needs.scope.outputs.services != ''
+        with: { distribution: temurin, java-version: '21', cache: gradle }
+      - run: npm ci
+        if: needs.scope.outputs.web == 'true' || needs.scope.outputs.services != ''
+      - name: Web client and service jars
+        if: needs.scope.outputs.web == 'true' || needs.scope.outputs.services != ''
+        run: npx turbo run build ${{ needs.scope.outputs.web == 'true' && '--filter=meditrack-web' || '' }} ${{ needs.scope.outputs.services }}
+
+  unit-tests:
+    needs: [scope, lint, build]
+    if: needs.scope.outputs.web == 'true' || needs.scope.outputs.services != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - uses: actions/setup-java@v5
+        if: needs.scope.outputs.services != ''
+        with: { distribution: temurin, java-version: '21', cache: gradle }
+      - run: npm ci
+      - name: Backend (JUnit)
+        if: needs.scope.outputs.services != ''
+        run: npx turbo run test:unit ${{ needs.scope.outputs.services }} --continue
+      - name: Web client (Vitest)
+        if: (success() || failure()) && needs.scope.outputs.web == 'true'
+        run: npx turbo run test:unit --filter=meditrack-web
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: web-e2e-test-report
+          name: unit-test-report
+          path: services/*/build/reports/tests/unitTest/
+          if-no-files-found: ignore
+
+  functional-tests:
+    needs: [scope, lint, build]
+    if: needs.scope.outputs.services != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '21', cache: gradle }
+      - run: npm ci
+      # Spring with real PostgreSQL, DynamoDB and directory, started by Testcontainers
+      - name: Backend (JUnit + Testcontainers)
+        run: npx turbo run test:functional ${{ needs.scope.outputs.services }} --continue --concurrency=1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: functional-test-report
+          path: services/*/build/reports/tests/functionalTest/
+          if-no-files-found: ignore
+
+  e2e-tests:
+    needs: [scope, lint, build]
+    if: needs.scope.outputs.system == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '21', cache: gradle }
+      - run: npm ci
+      - run: npx turbo run build --filter=meditrack-ms01-identity --filter=meditrack-ms06-notifications
+      - run: npx playwright install --with-deps chromium
+        working-directory: clients/web
+      - name: Business flows against the real system (Playwright)
+        run: bash tests/system/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-test-report
+          path: |
+            clients/web/playwright-report/
+            clients/web/test-results/
+          if-no-files-found: ignore
+
+  usability-tests:
+    needs: [scope, lint, build]
+    if: needs.scope.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci --workspace=meditrack-web --include-workspace-root
+      - run: npx playwright install --with-deps chromium
+        working-directory: clients/web
+      - name: Accessibility, keyboard and phone screens (Playwright + axe)
+        run: npx turbo run test:e2e --filter=meditrack-web
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: usability-test-report
           path: |
             clients/web/playwright-report/
             clients/web/test-results/
           if-no-files-found: ignore
 
   load-tests:
-    name: load-tests
+    needs: [scope, lint, build]
+    if: needs.scope.outputs.system == 'true'
     runs-on: ubuntu-latest
-    needs: web-unit-tests
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: gradle
       - uses: actions/setup-node@v5
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: package-lock.json
-      # Only the workspace of this job and the root (Turborepo) are installed
-      - name: Install dependencies
-        run: npm ci --workspace=meditrack-ms01-identity --workspace=meditrack-ms06-notifications --include-workspace-root
-      - name: Build the services
-        run: npx turbo run build --filter=meditrack-ms01-identity --filter=meditrack-ms06-notifications -- --no-daemon -q
-      # MS-01, MS-06 and the web client run in Docker; JMeter runs from its Docker image
-      # (alpine/jmeter 5.6.3), so nothing is downloaded or installed on the runner
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '21', cache: gradle }
+      - run: npm ci
+      - run: npx turbo run build --filter=meditrack-ms01-identity --filter=meditrack-ms06-notifications
       - name: Load test of the running system (JMeter)
         run: bash tests/load/run-load-test.sh
-      - name: Upload the load test report
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
           name: load-test-report
           path: tests/load/results/
           if-no-files-found: ignore
 
-  # Builds the images, pushes them to Amazon ECR and starts them on the application host of the
-  # environment through AWS Systems Manager (no SSH, no bastion). Runs only after a push to qa (QA)
-  # or main (production), when every test above has passed. The AWS credentials of the Learner Lab
-  # session are kept as secrets of the GitHub environment and must be renewed for each session.
   deploy:
-    name: deploy
-    runs-on: ubuntu-latest
-    needs: [ms01-tests, ms06-tests, web-unit-tests, web-e2e-tests, load-tests]
-    if: github.ref == 'refs/heads/qa' || github.ref == 'refs/heads/main'
-    environment: ${{ github.ref == 'refs/heads/main' && 'production' || 'qa' }}
-    timeout-minutes: 40
-    env:
-      ENVIRONMENT: ${{ github.ref == 'refs/heads/main' && 'prod' || 'qa' }}
-      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: gradle
-      - uses: actions/setup-node@v5
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: package-lock.json
-      # Only the workspace of this job and the root (Turborepo) are installed
-      - name: Install dependencies
-        run: npm ci --workspace=meditrack-ms01-identity --workspace=meditrack-ms06-notifications --include-workspace-root
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
-          aws-region: ${{ env.AWS_REGION }}
-      - id: ecr
-        uses: aws-actions/amazon-ecr-login@v2
-      - name: Build the services
-        run: npx turbo run build --filter=meditrack-ms01-identity --filter=meditrack-ms06-notifications -- --no-daemon
-      - name: Build and push the images
-        env:
-          REGISTRY: ${{ steps.ecr.outputs.registry }}
-        run: |
-          tag="${GITHUB_SHA::12}"
-          echo "TAG=$tag" >> "$GITHUB_ENV"
-          push() {
-            local repository="meditrack/$1" context="$2" dockerfile="${3:-$2/Dockerfile}"
-            # The tags are immutable: an image already pushed for this commit is reused
-            if aws ecr describe-images --repository-name "$repository" --image-ids imageTag="$tag" >/dev/null 2>&1; then
-              echo "$repository:$tag already in ECR"; return
-            fi
-            docker build -f "$dockerfile" -t "$REGISTRY/$repository:$tag" "$context"
-            docker push "$REGISTRY/$repository:$tag"
-          }
-          push ms01-identity services/ms01-identity
-          push ms06-notifications services/ms06-notifications
-          # The web image is built from the root of the repository, which holds the npm workspace
-          push web . clients/web/Dockerfile
-          push samba-ad deploy/samba-ad
-      - name: Copy the n8n image to ECR
-        env:
-          REGISTRY: ${{ steps.ecr.outputs.registry }}
-          N8N_VERSION: 2.49.8
-        run: |
-          # The n8n image is the one of the project, copied from Docker Hub so the host pulls it from ECR
-          echo "N8N_TAG=$N8N_VERSION" >> "$GITHUB_ENV"
-          if aws ecr describe-images --repository-name meditrack/n8n --image-ids imageTag="$N8N_VERSION" >/dev/null 2>&1; then
-            echo "meditrack/n8n:$N8N_VERSION already in ECR"; exit 0
-          fi
-          docker pull "n8nio/n8n:$N8N_VERSION"
-          docker tag "n8nio/n8n:$N8N_VERSION" "$REGISTRY/meditrack/n8n:$N8N_VERSION"
-          docker push "$REGISTRY/meditrack/n8n:$N8N_VERSION"
-      - name: Deploy n8n on its host
-        env:
-          REGISTRY: ${{ steps.ecr.outputs.registry }}
-          ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
-        run: |
-          # n8n goes first: it creates the secrets that MS-01 reads when it is deployed
-          instance="$(aws ec2 describe-instances \
-            --filters "Name=tag:Name,Values=meditrack-$ENVIRONMENT-n8n-app" "Name=instance-state-name,Values=running" \
-            --query 'Reservations[0].Instances[0].InstanceId' --output text)"
-          if [[ -z "$instance" || "$instance" == "None" ]]; then
-            echo "::warning::No running host meditrack-$ENVIRONMENT-n8n-app: n8n was not deployed"; exit 0
-          fi
-          raw="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA"
-          parameters="$(jq -n --arg raw "$raw" --arg env "$ENVIRONMENT" --arg registry "$REGISTRY" \
-            --arg tag "$N8N_TAG" --arg mail "${ALERT_EMAIL:-}" '{
-            executionTimeout: ["1800"],
-            commands: [
-              "set -euo pipefail",
-              "install -d -m 700 /opt/meditrack-n8n/workflows",
-              "curl -fsSL \($raw)/deploy/aws/n8n/docker-compose.yml -o /opt/meditrack-n8n/docker-compose.yml",
-              "curl -fsSL \($raw)/deploy/aws/n8n/deploy-n8n.sh -o /opt/meditrack-n8n/deploy-n8n.sh",
-              "curl -fsSL \($raw)/automation/n8n/workflows/patient-emails.json -o /opt/meditrack-n8n/workflows/patient-emails.json",
-              "curl -fsSL \($raw)/automation/n8n/workflows/automation-errors.json -o /opt/meditrack-n8n/workflows/automation-errors.json",
-              "bash /opt/meditrack-n8n/deploy-n8n.sh \($env) \($registry) \($tag) \"\($mail)\""
-            ]}')"
-          command="$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript \
-            --comment "MediTrack n8n $N8N_TAG" --parameters "$parameters" --query Command.CommandId --output text)"
-          echo "Systems Manager command $command on $instance"
-          for _ in $(seq 1 120); do
-            status="$(aws ssm get-command-invocation --command-id "$command" --instance-id "$instance" \
-              --query Status --output text 2>/dev/null || echo Pending)"
-            case "$status" in Pending|InProgress|Delayed) sleep 15 ;; *) break ;; esac
-          done
-          aws ssm get-command-invocation --command-id "$command" --instance-id "$instance" \
-            --query '[StandardOutputContent, StandardErrorContent]' --output text
-          echo "n8n deployment status: $status"
-          [[ "$status" == "Success" ]]
-      - name: Deploy on the application host
-        env:
-          REGISTRY: ${{ steps.ecr.outputs.registry }}
-        run: |
-          instance="$(aws ec2 describe-instances \
-            --filters "Name=tag:Name,Values=meditrack-$ENVIRONMENT-app" "Name=instance-state-name,Values=running" \
-            --query 'Reservations[0].Instances[0].InstanceId' --output text)"
-          if [[ -z "$instance" || "$instance" == "None" ]]; then
-            echo "No running host meditrack-$ENVIRONMENT-app: apply the Terraform of $ENVIRONMENT first"; exit 1
-          fi
-          raw="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/deploy/aws"
-          parameters="$(jq -n --arg raw "$raw" --arg env "$ENVIRONMENT" --arg registry "$REGISTRY" --arg tag "$TAG" '{
-            executionTimeout: ["1800"],
-            commands: [
-              "set -euo pipefail",
-              "install -d -m 700 /opt/meditrack",
-              "curl -fsSL \($raw)/docker-compose.yml -o /opt/meditrack/docker-compose.yml",
-              "curl -fsSL \($raw)/deploy.sh -o /opt/meditrack/deploy.sh",
-              "bash /opt/meditrack/deploy.sh \($env) \($registry) \($tag)"
-            ]}')"
-          command="$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript \
-            --comment "MediTrack $TAG" --parameters "$parameters" --query Command.CommandId --output text)"
-          echo "Systems Manager command $command on $instance"
-          for _ in $(seq 1 120); do
-            status="$(aws ssm get-command-invocation --command-id "$command" --instance-id "$instance" \
-              --query Status --output text 2>/dev/null || echo Pending)"
-            case "$status" in Pending|InProgress|Delayed) sleep 15 ;; *) break ;; esac
-          done
-          aws ssm get-command-invocation --command-id "$command" --instance-id "$instance" \
-            --query '[StandardOutputContent, StandardErrorContent]' --output text
-          echo "Deployment status: $status"
-          [[ "$status" == "Success" ]]
+    needs: [scope, unit-tests, functional-tests, e2e-tests, usability-tests, load-tests]
+    if: needs.scope.outputs.complete == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/qa' || github.ref == 'refs/heads/main')
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: ${{ github.ref == 'refs/heads/main' && 'prod' || 'qa' }}
+    secrets: inherit

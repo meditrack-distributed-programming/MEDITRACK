@@ -10,8 +10,8 @@ MediTrack is a distributed platform for the administrative tracking of medical r
 | **MS-06 Notifications** (`services/ms06-notifications`) | Inbox of the signed-in person (list, pages, mark as read) on DynamoDB, and idempotent creation of notices for services (`Idempotency-Key`) |
 | **n8n** (`automation/n8n`) | Verification and welcome emails of patients through the Gmail API, and the welcome notice in MS-06 |
 | **Clients** (`clients/`) | Web (React), desktop (Electron) and Android (Capacitor): home, sign-in, patient registration and inbox, in English and Spanish |
-| **CI/CD** (`.github/workflows/ci.yml`) | Turborepo pipeline: JUnit tests of both services, Vitest and Playwright tests of the web client, JMeter load test of the running system, and deployment to AWS |
-| **Infrastructure** (`infra/terraform`) | QA and production on AWS: network, application host, RDS, DynamoDB, ECR, load balancers and API Gateway |
+| **CI/CD** (`.github/workflows`) | Lint, build, unit, functional, end-to-end, usability and load tests; then deployment to AWS |
+| **Infrastructure** (`infra/terraform`) | Separate QA and production on AWS: API Gateway, internal load balancer, ECS Fargate with auto scaling, bastion, RDS, DynamoDB, ECR and S3 |
 
 ## Technology
 
@@ -25,21 +25,20 @@ Java 21, Spring Boot 4 and Gradle; Turborepo and npm workspaces for the monorepo
 │   ├── ms01-identity/            Identity and Access (hexagonal architecture)
 │   └── ms06-notifications/       Notifications (layered architecture)
 ├── clients/
-│   ├── web/                      React web client and its Nginx image
+│   ├── web/                      React web client (published to S3)
 │   ├── mobile/                   Capacitor Android client
 │   └── desktop/                  Electron desktop client
 ├── automation/n8n/               n8n workflows (JSON, no credentials) and local run script
 ├── scripts/                      Helper that runs the Gradle wrapper from Turborepo
-├── tests/load/                   JMeter load test of the running system
+├── tests/                        Load (JMeter) and system tests, Postman collection of the API
 ├── deploy/
 │   ├── compose/                  Local environment: directory, databases, n8n
 │   ├── samba-ad/                 Active Directory compatible directory (image and scripts)
-│   ├── ci/                       System started by the load test of the pipeline
-│   └── aws/                      Containers and deploy scripts of the AWS hosts
-├── infra/terraform/
-│   ├── bootstrap/                Bucket of the Terraform state
-│   ├── modules/                  Reusable modules
-│   └── envs/                     qa (us-east-1) and prod
+│   ├── ci/                       System started by the system tests of the pipeline
+│   └── aws/                      Directory and n8n of the AWS hosts
+├── infra/
+│   ├── scripts/                  Buckets, secrets and remote commands of the deployment
+│   └── terraform/                Modules, and the qa (us-east-1) and prod (us-west-2) environments
 ├── .github/                      CI/CD workflows, code owners, pull request template
 ├── package.json                  npm workspaces (clients and services) and the root scripts
 ├── turbo.json                    Turborepo tasks, cache inputs and outputs
@@ -98,20 +97,32 @@ Tests:
 npx turbo run test --filter=meditrack-web                                    # Vitest
 npm run test:e2e                                                             # Playwright
 bash tests/load/run-load-test.sh                                             # JMeter (needs Docker)
+bash tests/system/run.sh                                                     # Playwright, running system
 ```
 
 ## CI/CD
 
 ```text
-pull request ─▶ ms01-tests · ms06-tests · web-unit-tests ─▶ web-e2e-tests · load-tests
+pull request    ─▶ lint, build ─▶ unit · functional · end-to-end · usability · load
 merge into qa   ─▶ the same tests ─▶ deploy to QA
 merge into main ─▶ the same tests ─▶ deploy to production (after the instructor approves the pull request)
 ```
 
-Every job installs only its workspace with `npm ci --workspace=<name> --include-workspace-root` and
-runs its task with `turbo run`; the job names did not change.
+| Tests | Tool | What they check |
+| --- | --- | --- |
+| Unit | JUnit, Vitest | One class or component, without containers |
+| Functional | JUnit with `@Tag("functional")` and Testcontainers | A service with its real database and directory |
+| End-to-end | Playwright | The web client against the running system |
+| Usability | Playwright and axe | Accessibility, small screens and keyboard |
+| Load | JMeter | The running system; the manual `load-test` workflow sends 100 000 requests to AWS |
 
-The deployment builds the images, pushes them to Amazon ECR and starts them on the host through AWS Systems Manager; see `deploy/aws/README.md`.
+A part of the project that is not in a branch yet is skipped, so it can be delivered in several pull
+requests: the tests of a service or of the web client start when its `package.json` and `Dockerfile`
+arrive, so send those two in the last pull request of that part (`.github/scripts/delivered-parts.sh`).
+The deployment runs only when everything is there.
+
+The deployment builds only the images that changed; see `deploy/aws/README.md` and
+`infra/terraform/README.md`.
 
 ## Branching rules
 

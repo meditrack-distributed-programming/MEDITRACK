@@ -1,0 +1,308 @@
+name: deploy
+
+# Deploys one environment. ci.yml calls it after a push to qa (QA) or main (production), only
+# when every test job has passed. It can also be run by hand to redeploy.
+#   infrastructure : buckets, Terraform (first deployment or update, decided by the state in S3),
+#                    images (only the ones whose code changed), directory, n8n, ECS and website
+#   desktop, mobile: Windows installer and Android APK for that environment, stored in S3
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        type: choice
+        options: [qa, prod]
+        default: qa
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+env:
+  ENVIRONMENT: ${{ inputs.environment }}
+  AWS_REGION: ${{ inputs.environment == 'prod' && 'us-west-2' || 'us-east-1' }}
+  TERRAFORM_VERSION: 1.17.2
+  N8N_VERSION: 2.49.8
+  NODE_VERSION: '22'
+  TURBO_TELEMETRY_DISABLED: '1'
+
+jobs:
+  infrastructure:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment == 'prod' && 'production' || 'qa' }}
+    timeout-minutes: 75
+    outputs:
+      api_endpoint: ${{ steps.outputs.outputs.api_endpoint }}
+      artifacts_bucket: ${{ steps.outputs.outputs.artifacts_bucket }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The image tags come from the history of each folder
+          fetch-depth: 0
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      # Credentials of the current Learner Lab session, kept in the GitHub environment
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Buckets (AWS CLI)
+        run: bash infra/scripts/ensure-buckets.sh "$ENVIRONMENT" "$AWS_REGION" "${{ vars.WEB_DOMAIN }}"
+
+      - name: Terraform settings of this environment
+        env:
+          ADMIN_CIDR: ${{ vars.ADMIN_CIDR }}
+        run: |
+          {
+            echo "TF_VAR_web_bucket_name=$WEB_BUCKET"
+            echo "TF_VAR_web_domain=${{ vars.WEB_DOMAIN }}"
+            echo "TF_VAR_ssh_public_key=${{ vars.SSH_PUBLIC_KEY }}"
+            if [[ -n "$ADMIN_CIDR" ]]; then echo "TF_VAR_admin_cidr_blocks=[\"$ADMIN_CIDR\"]"; fi
+            echo "TF_DIR=infra/terraform/envs/$ENVIRONMENT"
+          } >> "$GITHUB_ENV"
+
+      - name: Does the Terraform state already exist in S3?
+        run: |
+          if aws s3api head-object --bucket "$STATE_BUCKET" --key "$ENVIRONMENT/terraform.tfstate" >/dev/null 2>&1; then
+            echo "State found: only the differences are applied" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No state: the environment is provisioned from zero" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          terraform -chdir="$TF_DIR" init -input=false -backend-config="bucket=$STATE_BUCKET"
+
+      - name: Image repositories and secrets
+        run: |
+          terraform -chdir="$TF_DIR" apply -input=false -auto-approve \
+            -target=module.stack.module.ecr -target=module.stack.aws_secretsmanager_secret.this
+          bash infra/scripts/seed-secrets.sh "$ENVIRONMENT"
+
+      # Affected only: the tag is the last commit that touched the folder, so an image that did
+      # not change is already in ECR and is neither built nor pushed. QA and production use
+      # different tags
+      - name: Build and push the images that changed
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          shared=(build.gradle settings.gradle gradle)
+          tag_of() { echo "$ENVIRONMENT-$(git log -1 --format=%h --abbrev=10 -- "$@")"; }
+          exists() { aws ecr describe-images --repository-name "meditrack/$1" --image-ids imageTag="$2" >/dev/null 2>&1; }
+          publish() {
+            local name="$1" tag="$2" context="$3"
+            if exists "$name" "$tag"; then
+              echo "| $name | $tag | unchanged |" >> "$GITHUB_STEP_SUMMARY"; return
+            fi
+            docker build -t "$REGISTRY/meditrack/$name:$tag" "$context"
+            docker push "$REGISTRY/meditrack/$name:$tag"
+            echo "| $name | $tag | built |" >> "$GITHUB_STEP_SUMMARY"
+          }
+          printf '\n| Image | Tag | Result |\n| --- | --- | --- |\n' >> "$GITHUB_STEP_SUMMARY"
+
+          ms01=$(tag_of services/ms01-identity "${shared[@]}")
+          ms06=$(tag_of services/ms06-notifications "${shared[@]}")
+          samba=$(tag_of deploy/samba-ad)
+          for pair in "ms01-identity $ms01" "ms06-notifications $ms06"; do
+            read -r name tag <<<"$pair"
+            exists "$name" "$tag" || ./gradlew ":services:$name:bootJar" --no-daemon
+            publish "$name" "$tag" "services/$name"
+          done
+          publish samba-ad "$samba" deploy/samba-ad
+          if ! exists n8n "$N8N_VERSION"; then
+            docker pull "n8nio/n8n:$N8N_VERSION"
+            docker tag "n8nio/n8n:$N8N_VERSION" "$REGISTRY/meditrack/n8n:$N8N_VERSION"
+            docker push "$REGISTRY/meditrack/n8n:$N8N_VERSION"
+          fi
+          echo "SAMBA_TAG=$samba" >> "$GITHUB_ENV"
+          echo "TF_VAR_image_tags={\"ms01\":\"$ms01\",\"ms06\":\"$ms06\"}" >> "$GITHUB_ENV"
+
+      # MS-01 cannot start before the directory has published its certificate
+      - name: First deployment, everything except the services
+        run: |
+          if aws secretsmanager get-secret-value --secret-id "meditrack-$ENVIRONMENT/directory" >/dev/null 2>&1; then
+            echo "The directory is already published"; exit 0
+          fi
+          terraform -chdir="$TF_DIR" apply -input=false -auto-approve -var deploy_services=false
+          bash infra/scripts/run-on-host.sh "$(terraform -chdir="$TF_DIR" output -raw directory_instance_id)" \
+            "$ARTIFACTS_BUCKET" deploy/aws/directory deploy-directory.sh \
+            "$ENVIRONMENT" "$AWS_REGION" "${{ steps.ecr.outputs.registry }}" "$SAMBA_TAG"
+
+      - name: Terraform apply
+        run: |
+          terraform -chdir="$TF_DIR" plan -input=false -out=tfplan
+          terraform -chdir="$TF_DIR" apply -input=false tfplan
+
+      - name: Keep a copy of the state with the AWS CLI
+        if: always()
+        run: |
+          terraform -chdir="$TF_DIR" state pull > "$RUNNER_TEMP/state.json" || exit 0
+          aws s3 cp "$RUNNER_TEMP/state.json" \
+            "s3://$STATE_BUCKET/$ENVIRONMENT/backups/$GITHUB_RUN_ID.tfstate" --only-show-errors
+          rm -f "$RUNNER_TEMP/state.json"
+
+      - name: Outputs of the infrastructure
+        id: outputs
+        run: |
+          {
+            echo '### Terraform outputs'; echo '```'
+            terraform -chdir="$TF_DIR" output -no-color
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          terraform -chdir="$TF_DIR" output -json > "$RUNNER_TEMP/outputs.json"
+          out() { jq -r ".$1.value" "$RUNNER_TEMP/outputs.json"; }
+          {
+            echo "API_ENDPOINT=$(out api_endpoint)"
+            echo "WEBSITE=http://$(out web_website_endpoint)"
+            echo "SERVICES_HOST=$(out load_balancer_dns_name)"
+            echo "CLUSTER=$(out ecs_cluster_name)"
+            echo "DIRECTORY_HOST=$(out directory_instance_id)"
+            echo "N8N_HOST=$(out n8n_instance_id)"
+          } >> "$GITHUB_ENV"
+          echo "api_endpoint=$(out api_endpoint)" >> "$GITHUB_OUTPUT"
+          echo "artifacts_bucket=$ARTIFACTS_BUCKET" >> "$GITHUB_OUTPUT"
+
+      - name: Directory (Samba AD)
+        run: |
+          bash infra/scripts/run-on-host.sh "$DIRECTORY_HOST" "$ARTIFACTS_BUCKET" deploy/aws/directory \
+            deploy-directory.sh "$ENVIRONMENT" "$AWS_REGION" "${{ steps.ecr.outputs.registry }}" "$SAMBA_TAG"
+
+      - name: n8n and its workflows
+        run: |
+          cp -r deploy/aws/n8n "$RUNNER_TEMP/n8n"
+          mkdir -p "$RUNNER_TEMP/n8n/workflows"
+          cp automation/n8n/workflows/*.json "$RUNNER_TEMP/n8n/workflows/"
+          bash infra/scripts/run-on-host.sh "$N8N_HOST" "$ARTIFACTS_BUCKET" "$RUNNER_TEMP/n8n" \
+            deploy-n8n.sh "$ENVIRONMENT" "$AWS_REGION" "${{ steps.ecr.outputs.registry }}" \
+            "$N8N_VERSION" "$SERVICES_HOST" "${{ vars.ALERT_EMAIL }}"
+
+      - name: The services run the new version
+        run: |
+          services=("meditrack-$ENVIRONMENT-ms01" "meditrack-$ENVIRONMENT-ms06")
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "${services[@]}"
+          # A failed version is rolled back by ECS, which also looks stable: compare the images
+          for name in ms01 ms06; do
+            definition=$(aws ecs describe-services --cluster "$CLUSTER" --services "meditrack-$ENVIRONMENT-$name" \
+              --query 'services[0].taskDefinition' --output text)
+            image=$(aws ecs describe-task-definition --task-definition "$definition" \
+              --query 'taskDefinition.containerDefinitions[0].image' --output text)
+            expected=$(jq -r ".$name" <<<"$TF_VAR_image_tags")
+            echo "$name runs $image"
+            [[ "$image" == *":$expected" ]] || { echo "::error::$name was rolled back; see its logs in /ecs/meditrack-$ENVIRONMENT-$name"; exit 1; }
+          done
+
+      - name: Publish the web client to S3
+        env:
+          VITE_API_BASE_URL: ${{ env.API_ENDPOINT }}
+        run: |
+          npm ci --workspace=meditrack-web --include-workspace-root
+          npx turbo run build --filter=meditrack-web
+          aws s3 sync clients/web/dist "s3://$WEB_BUCKET" --delete --only-show-errors \
+            --exclude index.html --cache-control 'public,max-age=31536000,immutable'
+          aws s3 cp clients/web/dist/index.html "s3://$WEB_BUCKET/index.html" \
+            --cache-control no-cache --content-type text/html --only-show-errors
+          (cd clients/web/dist && zip -qr "$RUNNER_TEMP/web.zip" .)
+          aws s3 cp "$RUNNER_TEMP/web.zip" "s3://$ARTIFACTS_BUCKET/web/${GITHUB_SHA::10}/web.zip" --only-show-errors
+
+      - name: Smoke test of the deployed environment
+        run: |
+          check() {
+            local expected="$1" url="$2" status
+            status=$(curl -s -o /dev/null -w '%{http_code}' --retry 12 --retry-delay 5 --retry-all-errors --max-time 15 "$url" || true)
+            echo "$status $url (expected $expected)" | tee -a "$GITHUB_STEP_SUMMARY"
+            [[ "$status" == "$expected" ]]
+          }
+          check 200 "$WEBSITE/"
+          check 200 "$API_ENDPOINT/.well-known/jwks.json"
+          check 401 "$API_ENDPOINT/api/v1/notifications"
+          # Internal routes are never published
+          check 404 "$API_ENDPOINT/internal/v1/notices"
+
+  desktop:
+    needs: infrastructure
+    runs-on: windows-latest
+    environment: ${{ inputs.environment == 'prod' && 'production' || 'qa' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Windows installer
+        env:
+          VITE_API_BASE_URL: ${{ needs.infrastructure.outputs.api_endpoint }}
+        shell: bash
+        run: |
+          npm ci --workspace=meditrack-desktop --workspace=meditrack-web --include-workspace-root
+          npx turbo run build --filter=meditrack-desktop
+          cd clients/desktop && npx electron-builder --win nsis --x64 --publish never
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Store the installer in S3
+        shell: bash
+        run: |
+          aws s3 cp clients/desktop/release/ "s3://${{ needs.infrastructure.outputs.artifacts_bucket }}/desktop/${GITHUB_SHA::10}/" \
+            --recursive --exclude '*' --include '*.exe' --only-show-errors
+
+  mobile:
+    needs: infrastructure
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment == 'prod' && 'production' || 'qa' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Android APK
+        env:
+          VITE_API_BASE_URL: ${{ needs.infrastructure.outputs.api_endpoint }}
+        run: |
+          npm ci --workspace=meditrack-mobile --workspace=meditrack-web --include-workspace-root
+          npx turbo run sync --filter=meditrack-mobile
+          cd clients/mobile/android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Store the APK in S3
+        run: |
+          aws s3 cp clients/mobile/android/app/build/outputs/apk/debug/app-debug.apk \
+            "s3://${{ needs.infrastructure.outputs.artifacts_bucket }}/mobile/${GITHUB_SHA::10}/meditrack-$ENVIRONMENT.apk" --only-show-errors
