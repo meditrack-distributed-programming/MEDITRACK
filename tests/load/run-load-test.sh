@@ -20,7 +20,9 @@ client_basic="$(printf 'n8n:%s' "$CI_CLIENT_SECRET" | base64 | tr -d '\n')"
 cleanup() {
     status=$?
     if (( status != 0 )); then compose logs --tail 40 ms01 ms06 web || true; fi
-    compose down -v --remove-orphans >/dev/null 2>&1 || true
+    # Volumes are removed only on the disposable machine of the pipeline
+    if [[ "${CI:-}" == true ]]; then compose down -v --remove-orphans >/dev/null 2>&1 || true
+    else compose down --remove-orphans >/dev/null 2>&1 || true; fi
     exit "$status"
 }
 trap cleanup EXIT

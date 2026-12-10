@@ -37,6 +37,9 @@ services:
     environment:
       DYNAMODB_ENDPOINT: http://dynamodb:8000
       NOTICES_CREATE_TABLE: "true"
+      # DynamoDB Local answers its first request slowly on a busy test machine
+      MEDITRACK_NOTICES_ATTEMPTTIMEOUT: 20s
+      MEDITRACK_NOTICES_CALLTIMEOUT: 60s
       MS01_JWKS_URI: http://ms01:8081/.well-known/jwks.json
     depends_on:
       dynamodb:
