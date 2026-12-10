@@ -1,4 +1,4 @@
-/** The signed-in person. It lives in memory only: never in storage, the address or the logs; after a reload the HttpOnly session cookie of MS-01 restores it. */
+/** The signed-in person. It lives in memory only: never in storage, the address or the logs; after a reload the HttpOnly session cookie of MS-01 (or, in the desktop and mobile apps, the token in the secure storage of the device) restores it. */
 export interface Session {
   token: string
   username: string

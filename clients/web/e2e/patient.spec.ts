@@ -91,6 +91,8 @@ test('a patient registers, signs in and reads the welcome notice', async ({ page
   await expect(page.getByText('Ana Torres')).toBeVisible()
   await expect(page.getByText('Patient', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Sign out' }).click()
+  // The sign-out asks first; the session stays open until it is confirmed
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
   expect(calls).toEqual(['register', 'login', 'login', 'list', 'read'])
 })

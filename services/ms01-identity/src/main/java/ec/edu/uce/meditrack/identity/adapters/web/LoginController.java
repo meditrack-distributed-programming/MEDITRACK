@@ -28,6 +28,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -44,6 +45,10 @@ class LoginController {
     // Only the browser sends it, only to /api/v1/auth, and JavaScript can never read it
     private static final String SESSION_COOKIE = "meditrack_session";
     private static final String COOKIE_PATH = "/api/v1/auth";
+
+    // Desktop and mobile cannot use the cookie: they keep the session token in the secure
+    // storage of the device and send it in the body
+    static final String CLIENT_HEADER = "X-MediTrack-Client";
 
     private final SignInUseCase signIn;
     private final SessionUseCase sessions;
@@ -79,7 +84,8 @@ class LoginController {
             produces = {
                 MediaType.APPLICATION_JSON_VALUE, MediaType.APPLICATION_PROBLEM_JSON_VALUE
             })
-    ResponseEntity<LoginResponse> login(@RequestBody LoginRequest request) {
+    ResponseEntity<LoginResponse> login(@RequestBody LoginRequest request,
+            @RequestHeader(name = CLIENT_HEADER, required = false) String client) {
         String result = "ERROR";
         try {
             AccessToken token =
@@ -87,7 +93,7 @@ class LoginController {
             String refreshToken = sessions.start(request.username());
             result = "SUCCESS";
             return tokenResponse(token, request.username().toLowerCase(Locale.ROOT),
-                    sessionCookie(refreshToken, sessionLifetime));
+                    refreshToken, isNative(client));
         } catch (InvalidCredentialsException e) {
             result = "REJECTED";
             throw e;
@@ -102,7 +108,9 @@ class LoginController {
     @Operation(
             summary = "Renew the access token with the session cookie",
             description = "Exchanges the session cookie for a new access token and a new cookie. "
-                    + "Used by the web client after a page reload and before the token expires.")
+                    + "Used by the web client after a page reload and before the token expires. "
+                    + "Native clients send the header X-MediTrack-Client: native and the session "
+                    + "token in the body, and get the new one in the body.")
     @ApiResponse(responseCode = "200", description = "Session renewed")
     @ApiResponse(
             responseCode = "401",
@@ -112,20 +120,27 @@ class LoginController {
         MediaType.APPLICATION_JSON_VALUE, MediaType.APPLICATION_PROBLEM_JSON_VALUE
     })
     ResponseEntity<LoginResponse> refresh(
-            @CookieValue(name = SESSION_COOKIE, required = false) String refreshToken) {
+            @CookieValue(name = SESSION_COOKIE, required = false) String cookie,
+            @RequestHeader(name = CLIENT_HEADER, required = false) String client,
+            @RequestBody(required = false) SessionRequest body) {
+        boolean nativeClient = isNative(client);
+        String refreshToken = sessionToken(nativeClient, cookie, body);
         if (refreshToken == null) {
             throw new InvalidCredentialsException();
         }
         SessionTokens renewed = sessions.refresh(refreshToken);
         return tokenResponse(renewed.accessToken(), renewed.username(),
-                sessionCookie(renewed.refreshToken(), sessionLifetime));
+                renewed.refreshToken(), nativeClient);
     }
 
     @Operation(summary = "Sign out", description = "Closes the session and deletes its cookie.")
     @ApiResponse(responseCode = "204", description = "Signed out")
     @PostMapping("/logout")
     ResponseEntity<Void> logout(
-            @CookieValue(name = SESSION_COOKIE, required = false) String refreshToken) {
+            @CookieValue(name = SESSION_COOKIE, required = false) String cookie,
+            @RequestHeader(name = CLIENT_HEADER, required = false) String client,
+            @RequestBody(required = false) SessionRequest body) {
+        String refreshToken = sessionToken(isNative(client), cookie, body);
         if (refreshToken != null) {
             sessions.end(refreshToken);
         }
@@ -134,15 +149,31 @@ class LoginController {
                 .build();
     }
 
-    private static ResponseEntity<LoginResponse> tokenResponse(
-            AccessToken token, String username, ResponseCookie cookie) {
-        return ResponseEntity.ok()
+    private ResponseEntity<LoginResponse> tokenResponse(
+            AccessToken token, String username, String refreshToken, boolean nativeClient) {
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_JSON)
                 // A token must not stay in any cache
-                .cacheControl(CacheControl.noStore())
-                .header(HttpHeaders.SET_COOKIE, cookie.toString())
-                .body(new LoginResponse(
-                        token.value(), "Bearer", token.lifetime().toSeconds(), username));
+                .cacheControl(CacheControl.noStore());
+        if (!nativeClient) {
+            response.header(HttpHeaders.SET_COOKIE,
+                    sessionCookie(refreshToken, sessionLifetime).toString());
+        }
+        return response.body(new LoginResponse(token.value(), "Bearer",
+                token.lifetime().toSeconds(), username, nativeClient ? refreshToken : null));
+    }
+
+    private static boolean isNative(String client) {
+        return "native".equalsIgnoreCase(client);
+    }
+
+    // A native client may only use the body and the web client only the cookie, so a script on
+    // the web page can never get the cookie value back in a JSON body
+    private static String sessionToken(boolean nativeClient, String cookie, SessionRequest body) {
+        if (!nativeClient) {
+            return cookie;
+        }
+        return body == null ? null : body.refreshToken();
     }
 
     private static ResponseCookie sessionCookie(String value, Duration maxAge) {

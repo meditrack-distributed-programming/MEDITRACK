@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, listNotices, markNoticeAsRead, type Notice } from '../api'
 import { Avatar, Brand, LanguageSwitch } from '../components'
 import { useLanguage } from '../i18n'
@@ -18,6 +18,8 @@ export function Inbox({ session, onSignOut, onExpired }: {
   const [loadingMore, setLoadingMore] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [confirmingSignOut, setConfirmingSignOut] = useState(false)
+  const cancelSignOut = useRef<HTMLButtonElement>(null)
 
   const failed = useCallback((error: unknown) => {
     const status = error instanceof ApiError ? error.status : 0
@@ -43,16 +45,22 @@ export function Inbox({ session, onSignOut, onExpired }: {
     void loadFirstPage()
   }, [loadFirstPage])
 
-  // Escape closes the menu first, then the open notice
+  // Escape closes the sign-out question first, then the menu, then the open notice
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
-      if (menuOpen) setMenuOpen(false)
+      if (confirmingSignOut) setConfirmingSignOut(false)
+      else if (menuOpen) setMenuOpen(false)
       else setSelectedId(null)
     }
     window.addEventListener('keydown', close)
     return () => window.removeEventListener('keydown', close)
-  }, [menuOpen])
+  }, [menuOpen, confirmingSignOut])
+
+  // The safe answer, Cancel, has the focus when the question opens
+  useEffect(() => {
+    if (confirmingSignOut) cancelSignOut.current?.focus()
+  }, [confirmingSignOut])
 
   async function loadMore() {
     setLoadingMore(true)
@@ -115,7 +123,7 @@ export function Inbox({ session, onSignOut, onExpired }: {
           </div>
           {role && <span className="role">{t(role)}</span>}
           <LanguageSwitch />
-          <button type="button" className="btn btn-secondary full" onClick={onSignOut}>{t('Sign out')}</button>
+          <button type="button" className="btn btn-secondary full" onClick={() => setConfirmingSignOut(true)}>{t('Sign out')}</button>
         </div>
       </aside>
 
@@ -226,6 +234,28 @@ export function Inbox({ session, onSignOut, onExpired }: {
           </section>
         </main>
       </div>
+
+      {confirmingSignOut && (
+        <div className="dialog-backdrop" onClick={() => setConfirmingSignOut(false)}>
+          <div
+            className="dialog"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="sign-out-title"
+            aria-describedby="sign-out-text"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="sign-out-title">{t('Sign out?')}</h2>
+            <p id="sign-out-text">{t('You will need to sign in again.')}</p>
+            <div className="dialog-actions">
+              <button type="button" ref={cancelSignOut} className="btn btn-secondary" onClick={() => setConfirmingSignOut(false)}>
+                {t('Cancel')}
+              </button>
+              <button type="button" className="btn btn-primary" onClick={onSignOut}>{t('Sign out')}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

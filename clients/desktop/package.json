@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "devDependencies": {
-    "electron": "^45.5.0",
+    "electron": "45.6.1",
     "electron-builder": "^26.18.0",
     "meditrack-web": "*"
   },
@@ -23,8 +23,13 @@
     },
     "files": [
       "main.cjs",
+      "preload.cjs",
+      "assets/**/*",
       "renderer/**/*",
       "package.json"
-    ]
+    ],
+    "win": {
+      "icon": "assets/icon.png"
+    }
   }
 }
