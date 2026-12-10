@@ -1,62 +1,32 @@
 #!/usr/bin/env bash
-# Deploys n8n on its own host. GitHub Actions runs it through AWS Systems Manager. It reads (or
-# creates, the first time) the shared secrets of the environment in Secrets Manager, loads the
-# credentials and the workflows into n8n, and starts it. Nothing secret is written to a file that
-# stays on the disk.
+# Deploys n8n on its own host. GitHub Actions runs it through AWS Systems Manager. It reads the
+# shared secrets of the environment from Secrets Manager, loads the credentials and the workflows
+# into n8n, and starts it. Nothing secret is written to a file that stays on the disk.
 #
-# Usage: deploy-n8n.sh <qa|prod> <ECR registry> <n8n image tag> <mail address for the alerts>
+# Usage: deploy-n8n.sh <qa|prod> <region> <ECR registry> <n8n image tag> <internal load balancer> [mail address for the alerts]
 set -euo pipefail
 
-readonly ENVIRONMENT="$1" REGISTRY="$2" N8N_TAG="$3" MAIL_FROM="${4:-}"
+readonly ENVIRONMENT="$1" REGION="$2" REGISTRY="$3" N8N_TAG="$4" SERVICES_HOST="$5" MAIL_FROM="${6:-}"
 readonly NAME="meditrack-$ENVIRONMENT"
 readonly SECRET_ID="$NAME/automation"
-readonly DIR=/opt/meditrack-n8n
-export REGISTRY N8N_TAG
+readonly DIR=/opt/meditrack
+export REGISTRY N8N_TAG AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION"
 
 say() { printf '\n== %s\n' "$1"; }
 compose() { docker compose -f "$DIR/docker-compose.yml" "$@"; }
 n8n_exec() { compose exec -T n8n "$@"; }
 healthy() { curl -s -f -m 10 --retry 30 --retry-delay 4 --retry-all-errors -o /dev/null "$1"; }
-private_ip_of() {
-    aws ec2 describe-instances \
-        --filters "Name=tag:Name,Values=$1" "Name=instance-state-name,Values=running" \
-        --query 'Reservations[0].Instances[0].PrivateIpAddress' --output text
-}
-
-install -d -m 700 "$DIR"
-imds_token="$(curl -sf -X PUT http://169.254.169.254/latest/api/token \
-    -H 'X-aws-ec2-metadata-token-ttl-seconds: 300')"
-AWS_REGION="$(curl -sf -H "X-aws-ec2-metadata-token: $imds_token" \
-    http://169.254.169.254/latest/meta-data/placement/region)"
-export AWS_REGION AWS_DEFAULT_REGION="$AWS_REGION"
 
 say "1/5 Reading the shared secrets"
-# Created once: MS-01 and n8n must hold the same two values
-if ! aws secretsmanager describe-secret --secret-id "$SECRET_ID" >/dev/null 2>&1; then
-    (umask 077 && python3 - "$DIR/automation-secret.json" <<'PY'
-import json, secrets, sys
-json.dump({"webhook_token": secrets.token_hex(32), "client_secret": secrets.token_hex(32)},
-          open(sys.argv[1], "w"))
-PY
-    )
-    aws secretsmanager create-secret --name "$SECRET_ID" \
-        --description "Shared secrets of MS-01 and n8n" \
-        --secret-string "file://$DIR/automation-secret.json" >/dev/null
-    shred -u "$DIR/automation-secret.json" 2>/dev/null || rm -f "$DIR/automation-secret.json"
-    echo "Secret $SECRET_ID created"
-fi
+# Written by the pipeline (infra/scripts/seed-secrets.sh): MS-01 and n8n hold the same two values
 secret="$(aws secretsmanager get-secret-value --secret-id "$SECRET_ID" --query SecretString --output text)"
-
-app_ip="$(private_ip_of "$NAME-app")"
-[[ -n "$app_ip" && "$app_ip" != "None" ]] || { echo "The application host $NAME-app is not running"; exit 1; }
-export MEDITRACK_MS01_URL="http://$app_ip:8081" MEDITRACK_MS06_URL="http://$app_ip:8086"
+# Both services are reached through the internal load balancer, which routes by path
+export MEDITRACK_MS01_URL="http://$SERVICES_HOST" MEDITRACK_MS06_URL="http://$SERVICES_HOST"
 export MEDITRACK_MAIL_FROM="$MAIL_FROM"
 
 say "2/5 Pulling n8n $N8N_TAG"
 aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
 compose pull --quiet
-# The page that answered before the first deployment
-docker rm -f placeholder >/dev/null 2>&1 || true
 
 say "3/5 Starting n8n"
 compose up -d --wait n8n
@@ -90,7 +60,7 @@ db.get("select id from credentials_entity where type = ? and name = ?",
 if [[ -z "$gmail_id" ]]; then
     cat <<MSG
 n8n is running, but it has no Google credential named "MediTrack Gmail API" yet, so the
-workflows were not loaded. Open the editor through a Session Manager tunnel, create the
+workflows were not loaded. Open the editor through a SSH tunnel through the bastion, create the
 credential, and run this deployment again (see deploy/aws/README.md).
 MSG
     exit 0
