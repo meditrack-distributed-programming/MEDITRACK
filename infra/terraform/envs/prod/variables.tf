@@ -1,7 +1,7 @@
 variable "region" {
   description = "Region of prod."
   type        = string
-  default     = "us-west-2"
+  default     = "us-east-1"
 
   validation {
     condition     = contains(["us-east-1", "us-west-2"], var.region)
