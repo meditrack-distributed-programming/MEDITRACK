@@ -123,7 +123,7 @@ jobs:
           samba=$(tag_of deploy/samba-ad)
           for pair in "ms01-identity $ms01" "ms06-notifications $ms06"; do
             read -r name tag <<<"$pair"
-            exists "$name" "$tag" || ./gradlew ":services:$name:bootJar" --no-daemon
+            exists "$name" "$tag" || bash .github/scripts/gradle-retry.sh ":services:$name:bootJar" --no-daemon
             publish "$name" "$tag" "services/$name"
           done
           publish samba-ad "$samba" deploy/samba-ad
@@ -291,7 +291,8 @@ jobs:
         run: |
           npm ci --workspace=meditrack-mobile --workspace=meditrack-web --include-workspace-root
           npx turbo run sync --filter=meditrack-mobile
-          cd clients/mobile/android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+          cd clients/mobile/android && chmod +x gradlew
+          bash "$GITHUB_WORKSPACE/.github/scripts/gradle-retry.sh" assembleDebug --no-daemon
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}

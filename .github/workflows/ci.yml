@@ -63,7 +63,7 @@ jobs:
         run: npx turbo run lint typecheck --filter=meditrack-web
       - name: Services (compiler)
         if: needs.scope.outputs.compile != ''
-        run: ./gradlew ${{ needs.scope.outputs.compile }} --no-daemon
+        run: bash .github/scripts/gradle-retry.sh ${{ needs.scope.outputs.compile }} --no-daemon
       - name: Terraform format
         if: needs.scope.outputs.terraform == 'true'
         run: terraform fmt -check -recursive -diff infra/terraform
@@ -87,6 +87,14 @@ jobs:
       - name: Web client and service jars
         if: needs.scope.outputs.web == 'true' || needs.scope.outputs.services != ''
         run: npx turbo run build ${{ needs.scope.outputs.web == 'true' && '--filter=meditrack-web' || '' }} ${{ needs.scope.outputs.services }}
+      # The tests of the running system reuse these jars instead of building them again
+      - uses: actions/upload-artifact@v4
+        if: needs.scope.outputs.services != ''
+        with:
+          name: service-jars
+          path: services/*/build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 1
 
   unit-tests:
     needs: [scope, lint, build]
@@ -145,10 +153,9 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
-      - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: '21', cache: gradle }
       - run: npm ci
-      - run: npx turbo run build --filter=meditrack-ms01-identity --filter=meditrack-ms06-notifications
+      - uses: actions/download-artifact@v4
+        with: { name: service-jars, path: services }
       - run: npx playwright install --with-deps chromium
         working-directory: clients/web
       - name: Business flows against the real system (Playwright)
@@ -192,12 +199,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
-      - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: '21', cache: gradle }
-      - run: npm ci
-      - run: npx turbo run build --filter=meditrack-ms01-identity --filter=meditrack-ms06-notifications
+      - uses: actions/download-artifact@v4
+        with: { name: service-jars, path: services }
       - name: Load test of the running system (JMeter)
         run: bash tests/load/run-load-test.sh
       - uses: actions/upload-artifact@v4
@@ -214,12 +217,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
-      - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: '21', cache: gradle }
-      - run: npm ci
-      - run: npx turbo run build --filter=meditrack-ms01-identity --filter=meditrack-ms06-notifications
+      - uses: actions/download-artifact@v4
+        with: { name: service-jars, path: services }
       - name: Stress test with a spike of users (k6)
         run: bash tests/stress/run-stress-test.sh
       - uses: actions/upload-artifact@v4
