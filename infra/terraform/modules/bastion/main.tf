@@ -2,6 +2,8 @@
  * Bastion of one environment: the only machine with SSH open to the administrator. It is the
  * jump host to the private hosts, the databases and the tasks. An Auto Scaling group replaces
  * it if it fails. Production gives it a fixed (Elastic) address; QA does not pay for one.
+ * The group is never refreshed and the image never changes after creation (the Learner Lab denies
+ * StartInstanceRefresh), so a deploy does not replace the bastion.
  */
 data "aws_ssm_parameter" "amazon_linux" {
   name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
@@ -93,6 +95,12 @@ resource "aws_launch_template" "bastion" {
     resource_type = "instance"
     tags          = { Name = "${var.name}-bastion" }
   }
+
+  # The image is chosen when the template is created. A newer Amazon Linux image must not change
+  # the plan: the bastion keeps the image it started with, like the Docker hosts.
+  lifecycle {
+    ignore_changes = [image_id]
+  }
 }
 
 resource "aws_autoscaling_group" "bastion" {
@@ -108,12 +116,8 @@ resource "aws_autoscaling_group" "bastion" {
     version = aws_launch_template.bastion.latest_version
   }
 
-  instance_refresh {
-    strategy = "Rolling"
-    preferences {
-      min_healthy_percentage = 0
-    }
-  }
+  # No instance_refresh block: the Learner Lab denies autoscaling:StartInstanceRefresh. A new
+  # launch template version is used when the group launches a machine, for example after a failure.
 
   tag {
     key                 = "Name"
