@@ -1,0 +1,51 @@
+# Infrastructure (Terraform)
+
+```text
+Internet ─▶ Cloudflare domain ─▶ S3 website (web client)
+Internet ─▶ API Gateway ─▶ VPC Link ─▶ internal ALB ─▶ ECS Fargate: MS-01, MS-06 (private)
+                                                         ─▶ RDS PostgreSQL, DynamoDB
+Private hosts: directory (Samba AD), n8n        Public: NAT gateways, bastion (SSH only)
+```
+
+| Folder | Content |
+| --- | --- |
+| `modules/stack` | One complete environment, built from the modules below |
+| `modules/network`, `bastion`, `docker-host` | VPC, subnets, NAT; SSH entry; private hosts |
+| `modules/load-balancer`, `api-gateway` | Single public entry and path routing |
+| `modules/ecs-service`, `ecr` | One microservice with auto scaling; image repositories |
+| `modules/database`, `notifications-table`, `static-web` | Data and website |
+| `envs/qa`, `envs/prod` | The values of each environment |
+
+## QA and production are different
+
+| | QA | Production |
+| --- | --- | --- |
+| AWS account | Its own Learner Lab | Another Learner Lab |
+| Region / network | us-east-1, `10.10.0.0/16` | us-east-1, `10.20.0.0/16` |
+| Availability zones / NAT gateways | 2 / 1 | 3 / 3 |
+| Task size, tasks | 0.5 vCPU 1 GB, 1 to 2 | 1 vCPU 2 GB, 2 to 6 |
+| Database | `db.t3.micro`, one zone | `db.t3.medium`, Multi-AZ, 7 days of backups |
+| Directory and n8n hosts | `t3.small` | `t3.medium` |
+| Bastion address | changes | fixed (Elastic IP) |
+| API throttling | 200 requests/s | 1000 requests/s |
+| Data protection, cluster metrics, logs | off, off, 3 days | on, on, 30 days |
+
+## Use
+
+The `deploy` workflow runs Terraform (see `deploy/aws/README.md`). To check the code locally:
+
+```bash
+terraform fmt -check -recursive infra/terraform
+terraform -chdir=infra/terraform/envs/qa init -backend=false
+terraform -chdir=infra/terraform/envs/qa validate
+```
+
+The state is in the bucket `meditrack-tfstate-<env>-<account>`, which
+`infra/scripts/ensure-buckets.sh` creates with the AWS CLI. After each apply the workflow also
+copies it under `backups/`. `terraform output` prints the VPC, subnets, load balancer, target
+groups, security groups, instance addresses and instance count.
+
+## Adding a microservice
+
+Add one entry to `services`, `settings` and `public_routes` in `modules/stack/main.tf`, its
+repository in `modules/ecr`, and its image in the build step of `.github/workflows/deploy.yml`.
