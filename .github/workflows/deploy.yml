@@ -74,6 +74,8 @@ jobs:
         env:
           ADMIN_CIDR: ${{ vars.ADMIN_CIDR }}
         run: |
+          # A variable pasted with a line break would split the list written below
+          ADMIN_CIDR="${ADMIN_CIDR//[[:space:]]/}"
           {
             echo "TF_VAR_web_bucket_name=$WEB_BUCKET"
             echo "TF_VAR_web_domain=${{ vars.WEB_DOMAIN }}"
