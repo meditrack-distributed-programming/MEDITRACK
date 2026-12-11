@@ -15,6 +15,10 @@ configure(subprojects.findAll { it.childProjects.isEmpty() }) {
     }
 
     repositories {
+        // In the pipeline the mirror goes first, as for the plugins in settings.gradle
+        if (System.getenv('CI')) {
+            maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
+        }
         mavenCentral()
     }
 
