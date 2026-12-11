@@ -33,12 +33,13 @@ done
 web=false; [[ $npm == true ]] && has clients/web/package.json clients/web/Dockerfile && web=true
 note "web client" "$web"
 
-# The whole system can be started: end-to-end and load tests
+# The whole system can be started: end-to-end, load and stress tests
 system=false
 (( ${#filters[@]} == 2 )) && [[ $web == true ]] &&
     has deploy/samba-ad/Dockerfile deploy/ci/docker-compose.yml deploy/ci/docker-compose.directory.yml \
-        tests/system/run.sh tests/load/run-load-test.sh && system=true
-note "running system (end-to-end and load tests)" "$system"
+        tests/system/run.sh tests/load/run-load-test.sh \
+        tests/stress/run-stress-test.sh && system=true
+note "running system (end-to-end, load and stress tests)" "$system"
 
 # Everything the deployment publishes
 complete=false

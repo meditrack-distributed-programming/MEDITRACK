@@ -3,7 +3,7 @@
 How a version reaches QA (`qa` branch) and production (`main` branch).
 
 ```text
-pull request ─▶ ci: lint, build ─▶ unit, functional, end-to-end, usability, load
+pull request ─▶ ci: lint, build ─▶ unit, functional, end-to-end, usability, load, stress
 push to qa or main ─▶ ci: the same tests ─▶ deploy.yml
     buckets (AWS CLI) ─▶ Terraform (new or update, decided by the state in S3)
     ─▶ images that changed to Amazon ECR ─▶ ECS Fargate services

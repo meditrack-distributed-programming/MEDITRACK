@@ -3,7 +3,7 @@ name: ci
 # The checks of every pull request, each kind of test as its own job. A part of the project that is
 # not in the branch yet is skipped (see .github/scripts/delivered-parts.sh):
 #   scope -> lint, build -> unit-tests, functional-tests, e2e-tests, usability-tests,
-#   load-tests -> deploy (only after a push to qa or main, and only if every job passed)
+#   load-tests, stress-tests -> deploy (only after a push to qa or main, and only if every job passed)
 # The same tests run again on the way to QA and to production. Turborepo runs the tasks of
 # every workspace (npm clients and Gradle services) from the root.
 on:
@@ -207,8 +207,30 @@ jobs:
           path: tests/load/results/
           if-no-files-found: ignore
 
+  stress-tests:
+    needs: [scope, lint, build]
+    if: needs.scope.outputs.system == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '21', cache: gradle }
+      - run: npm ci
+      - run: npx turbo run build --filter=meditrack-ms01-identity --filter=meditrack-ms06-notifications
+      - name: Stress test with a spike of users (k6)
+        run: bash tests/stress/run-stress-test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stress-test-report
+          path: tests/stress/results/
+          if-no-files-found: ignore
+
   deploy:
-    needs: [scope, unit-tests, functional-tests, e2e-tests, usability-tests, load-tests]
+    needs: [scope, unit-tests, functional-tests, e2e-tests, usability-tests, load-tests, stress-tests]
     if: needs.scope.outputs.complete == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/qa' || github.ref == 'refs/heads/main')
     uses: ./.github/workflows/deploy.yml
     with:

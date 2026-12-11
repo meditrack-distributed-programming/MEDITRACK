@@ -46,3 +46,4 @@ automation/n8n/credentials/
 
 # Load test results
 tests/load/results/
+tests/stress/results/

@@ -10,7 +10,7 @@ MediTrack is a distributed platform for the administrative tracking of medical r
 | **MS-06 Notifications** (`services/ms06-notifications`) | Inbox of the signed-in person (list, pages, mark as read) on DynamoDB, and idempotent creation of notices for services (`Idempotency-Key`) |
 | **n8n** (`automation/n8n`) | Verification and welcome emails of patients through the Gmail API, and the welcome notice in MS-06 |
 | **Clients** (`clients/`) | Web (React), desktop (Electron) and Android (Capacitor): home, sign-in, patient registration and inbox, in English and Spanish |
-| **CI/CD** (`.github/workflows`) | Lint, build, unit, functional, end-to-end, usability and load tests; then deployment to AWS |
+| **CI/CD** (`.github/workflows`) | Lint, build, unit, functional, end-to-end, usability, load and stress tests; then deployment to AWS |
 | **Infrastructure** (`infra/terraform`) | Separate QA and production on AWS: API Gateway, internal load balancer, ECS Fargate with auto scaling, bastion, RDS, DynamoDB, ECR and S3 |
 
 ## Technology
@@ -30,7 +30,7 @@ Java 21, Spring Boot 4 and Gradle; Turborepo and npm workspaces for the monorepo
 │   └── desktop/                  Electron desktop client
 ├── automation/n8n/               n8n workflows (JSON, no credentials) and local run script
 ├── scripts/                      Helper that runs the Gradle wrapper from Turborepo
-├── tests/                        Load (JMeter) and system tests, Postman collection of the API
+├── tests/                        Load (JMeter), stress (k6) and system tests, Postman collection of the API
 ├── deploy/
 │   ├── compose/                  Local environment: directory, databases, n8n
 │   ├── samba-ad/                 Active Directory compatible directory (image and scripts)
@@ -97,13 +97,14 @@ Tests:
 npx turbo run test --filter=meditrack-web                                    # Vitest
 npm run test:e2e                                                             # Playwright
 bash tests/load/run-load-test.sh                                             # JMeter (needs Docker)
+bash tests/stress/run-stress-test.sh                                         # k6 (needs Docker)
 bash tests/system/run.sh                                                     # Playwright, running system
 ```
 
 ## CI/CD
 
 ```text
-pull request    ─▶ lint, build ─▶ unit · functional · end-to-end · usability · load
+pull request    ─▶ lint, build ─▶ unit · functional · end-to-end · usability · load · stress
 merge into qa   ─▶ the same tests ─▶ deploy to QA
 merge into main ─▶ the same tests ─▶ deploy to production (after the instructor approves the pull request)
 ```
@@ -114,6 +115,7 @@ merge into main ─▶ the same tests ─▶ deploy to production (after the ins
 | Functional | JUnit with `@Tag("functional")` and Testcontainers | A service with its real database and directory |
 | End-to-end | Playwright | The web client against the running system |
 | Usability | Playwright and axe | Accessibility, small screens and keyboard |
+| Stress | k6 | A spike of 60 users; also runs by hand against QA |
 | Load | JMeter | The running system; the manual `load-test` workflow sends 100 000 requests to AWS |
 
 A part of the project that is not in a branch yet is skipped, so it can be delivered in several pull
