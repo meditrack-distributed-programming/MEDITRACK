@@ -12,7 +12,7 @@ Only the security groups of MS-01 and the bastion reach this host. The editor is
 
 | File | Role |
 | --- | --- |
-| `docker-compose.yml` | The n8n container, its volume `n8n-data` and the address of the services |
+| `compose.yml` | The n8n container, its volume `n8n-data` and the address of the services |
 | `deploy-n8n.sh` | Run by the pipeline through Systems Manager: reads the secrets, loads credentials and workflows, starts n8n |
 
 ## Secrets

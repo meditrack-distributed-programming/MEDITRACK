@@ -20,17 +20,17 @@ export MS01_DB_PASSWORD='choose-a-local-password'
 export MEDITRACK_MAIL_FROM='you@gmail.com'
 
 # Build and start, and wait until the services are healthy
-docker compose -f deploy/compose/docker-compose.yml up -d --build --wait
+docker compose -f deploy/compose/compose.yml up -d --build --wait
 
 # State and logs
-docker compose -f deploy/compose/docker-compose.yml ps
-docker compose -f deploy/compose/docker-compose.yml logs samba-ad
+docker compose -f deploy/compose/compose.yml ps
+docker compose -f deploy/compose/compose.yml logs samba-ad
 
 # Stop, keeping the data
-docker compose -f deploy/compose/docker-compose.yml down
+docker compose -f deploy/compose/compose.yml down
 
 # Stop and delete the data: the next start creates a new domain and new passwords
-docker compose -f deploy/compose/docker-compose.yml down -v
+docker compose -f deploy/compose/compose.yml down -v
 ```
 
 No `.env` file is needed. To change a default, copy `.env.example` to `.env`. The password of the database is set when its volume is created; to change it, delete the volume.

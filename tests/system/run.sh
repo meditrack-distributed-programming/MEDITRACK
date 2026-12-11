@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 export MSYS_NO_PATHCONV=1
 
-compose() { docker compose -f deploy/ci/docker-compose.yml -f deploy/ci/docker-compose.directory.yml "$@"; }
+compose() { docker compose -f deploy/ci/compose.yml -f deploy/ci/compose.directory.yml "$@"; }
 
 work="$(mktemp -d)"
 # Random secrets for this run only

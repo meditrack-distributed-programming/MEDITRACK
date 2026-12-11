@@ -1,4 +1,4 @@
-# Added to docker-compose.yml for the end-to-end tests: the same system with its
+# Added to compose.yml for the end-to-end tests: the same system with its
 # real directory (Samba AD) and the synthetic accounts. tests/system/run.sh drives it.
 services:
   samba-ad:

@@ -36,7 +36,7 @@ note "web client" "$web"
 # The whole system can be started: end-to-end, load and stress tests
 system=false
 (( ${#filters[@]} == 2 )) && [[ $web == true ]] &&
-    has deploy/samba-ad/Dockerfile deploy/ci/docker-compose.yml deploy/ci/docker-compose.directory.yml \
+    has deploy/samba-ad/Dockerfile deploy/ci/compose.yml deploy/ci/compose.directory.yml \
         tests/system/run.sh tests/load/run-load-test.sh \
         tests/stress/run-stress-test.sh && system=true
 note "running system (end-to-end, load and stress tests)" "$system"

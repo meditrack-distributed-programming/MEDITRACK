@@ -11,7 +11,7 @@ export MSYS_NO_PATHCONV=1
 
 readonly K6_IMAGE="grafana/k6:1.5.0"
 readonly RESULTS=tests/stress/results
-compose() { docker compose -f deploy/ci/docker-compose.yml "$@"; }
+compose() { docker compose -f deploy/ci/compose.yml "$@"; }
 network=()
 
 if [[ -z "${API_URL:-}" ]]; then

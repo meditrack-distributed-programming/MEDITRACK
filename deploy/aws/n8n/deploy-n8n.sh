@@ -13,7 +13,7 @@ readonly DIR=/opt/meditrack
 export REGISTRY N8N_TAG AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION"
 
 say() { printf '\n== %s\n' "$1"; }
-compose() { docker compose -f "$DIR/docker-compose.yml" "$@"; }
+compose() { docker compose -f "$DIR/compose.yml" "$@"; }
 n8n_exec() { compose exec -T n8n "$@"; }
 healthy() { curl -s -f -m 10 --retry 30 --retry-delay 4 --retry-all-errors -o /dev/null "$1"; }
 

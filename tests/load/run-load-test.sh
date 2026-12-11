@@ -9,7 +9,7 @@ export MSYS_NO_PATHCONV=1
 
 readonly JMETER_IMAGE="alpine/jmeter:5.6.3@sha256:9fe8c9e66350dc1760fa77054e81f37aec551949d87d6d003c9a7dea190e7b0b"
 readonly RESULTS=tests/load/results
-compose() { docker compose -f deploy/ci/docker-compose.yml "$@"; }
+compose() { docker compose -f deploy/ci/compose.yml "$@"; }
 
 # Random secrets for this run only; nothing is stored
 CI_DB_PASSWORD="$(openssl rand -hex 16)"

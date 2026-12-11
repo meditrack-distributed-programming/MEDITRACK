@@ -1,7 +1,7 @@
 # Load test
 
 Apache JMeter load test of the running system: the web client behind Nginx, MS-01 with PostgreSQL
-and MS-06 with DynamoDB Local, all in Docker (`deploy/ci/docker-compose.yml`). JMeter runs from
+and MS-06 with DynamoDB Local, all in Docker (`deploy/ci/compose.yml`). JMeter runs from
 its Docker image (`alpine/jmeter:5.6.3`, pinned by digest), so nothing is installed.
 
 ```bash
