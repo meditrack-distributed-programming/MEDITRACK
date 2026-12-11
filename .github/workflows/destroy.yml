@@ -29,7 +29,8 @@ jobs:
     timeout-minutes: 45
     env:
       ENVIRONMENT: ${{ inputs.environment }}
-      AWS_REGION: ${{ inputs.environment == 'prod' && 'us-west-2' || 'us-east-1' }}
+      # QA and production use the same region, each one in its own AWS account
+      AWS_REGION: us-east-1
     steps:
       - uses: actions/checkout@v5
       - uses: hashicorp/setup-terraform@v4
@@ -42,6 +43,9 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
           aws-region: ${{ env.AWS_REGION }}
+      # A session of the wrong lab must never destroy the other environment
+      - name: Check the AWS account
+        run: bash infra/scripts/assert-account.sh "$ENVIRONMENT" "${{ vars.AWS_ACCOUNT_ID }}"
       - name: Destroy
         run: |
           bash infra/scripts/ensure-buckets.sh "$ENVIRONMENT" "$AWS_REGION" "${{ vars.WEB_DOMAIN }}" > "$RUNNER_TEMP/buckets"

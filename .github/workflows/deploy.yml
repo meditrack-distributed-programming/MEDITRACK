@@ -24,7 +24,8 @@ concurrency:
 
 env:
   ENVIRONMENT: ${{ inputs.environment || 'qa' }}
-  AWS_REGION: ${{ inputs.environment == 'prod' && 'us-west-2' || 'us-east-1' }}
+  # QA and production use the same region, each one in its own AWS account
+  AWS_REGION: us-east-1
   TERRAFORM_VERSION: 1.17.2
   N8N_VERSION: 2.49.8
   NODE_VERSION: '22'
@@ -64,6 +65,9 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
           aws-region: ${{ env.AWS_REGION }}
+      # QA and production are different Learner Lab accounts: stop before any change otherwise
+      - name: Check the AWS account
+        run: bash infra/scripts/assert-account.sh "$ENVIRONMENT" "${{ vars.AWS_ACCOUNT_ID }}"
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
@@ -264,6 +268,9 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
           aws-region: ${{ env.AWS_REGION }}
+      - name: Check the AWS account
+        shell: bash
+        run: bash infra/scripts/assert-account.sh "$ENVIRONMENT" "${{ vars.AWS_ACCOUNT_ID }}"
       - name: Store the installer in S3
         shell: bash
         run: |
@@ -301,6 +308,8 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
           aws-region: ${{ env.AWS_REGION }}
+      - name: Check the AWS account
+        run: bash infra/scripts/assert-account.sh "$ENVIRONMENT" "${{ vars.AWS_ACCOUNT_ID }}"
       - name: Store the APK in S3
         run: |
           aws s3 cp clients/mobile/android/app/build/outputs/apk/debug/app-debug.apk \

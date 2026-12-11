@@ -36,13 +36,32 @@ creates the secrets empty.
 
 | Name | Kind | Value |
 | --- | --- | --- |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | secret | AWS Details of the Learner Lab; renew them each session |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | secret | AWS Details of the Learner Lab of this environment; renew them each session |
+| `AWS_ACCOUNT_ID` | variable | The 12-digit account of this environment's Learner Lab; the jobs stop if the credentials belong to another account |
 | `ADMIN_CIDR` | variable | Your public IP with `/32`, for SSH to the bastion |
 | `SSH_PUBLIC_KEY` | variable | Public half of your SSH key |
 | `WEB_DOMAIN` | variable | Domain assigned by the instructor (empty until then) |
 | `ALERT_EMAIL` | variable | Address for the automation errors |
 
-QA is in `us-east-1` and production in `us-west-2`; the workflow chooses the region.
+## One region, two accounts
+
+QA and production are in `us-east-1`, each one in its **own Learner Lab account**: the credentials
+and `AWS_ACCOUNT_ID` of the `qa` environment come from one lab, the ones of `production` from another.
+Nothing is shared between them: every bucket (Terraform state, artifacts, website) is named with the
+account id, so each account has its own state.
+
+To set up an environment:
+
+1. Start its Learner Lab and open **AWS Details**.
+2. Run `aws sts get-caller-identity --query Account --output text` with those credentials. The result
+   is the account id.
+3. In GitHub, **Settings → Environments → qa** (or **production**), save the three credentials as
+   secrets and the account id as the variable `AWS_ACCOUNT_ID`.
+4. When a lab is reset or replaced, repeat the steps: the new account id replaces the old one.
+
+Every job of `deploy` and `destroy` runs `infra/scripts/assert-account.sh` right after loading the
+credentials. If the session belongs to another account, or `AWS_ACCOUNT_ID` is empty, the job stops
+before touching anything.
 
 ## SSH through the bastion
 

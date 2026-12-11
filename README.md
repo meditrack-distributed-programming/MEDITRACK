@@ -38,7 +38,7 @@ Java 21, Spring Boot 4 and Gradle; Turborepo and npm workspaces for the monorepo
 │   └── aws/                      Directory and n8n of the AWS hosts
 ├── infra/
 │   ├── scripts/                  Buckets, secrets and remote commands of the deployment
-│   └── terraform/                Modules, and the qa (us-east-1) and prod (us-west-2) environments
+│   └── terraform/                Modules, and the qa and prod environments (us-east-1, one AWS account each)
 ├── .github/                      CI/CD workflows, pull request template
 ├── package.json                  npm workspaces (clients and services) and the root scripts
 ├── turbo.json                    Turborepo tasks, cache inputs and outputs

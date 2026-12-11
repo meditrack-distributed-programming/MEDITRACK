@@ -31,7 +31,8 @@ ensure() {
     fi
 }
 
-# The state of every environment is kept in us-east-1 (see backend.tf)
+# Each environment runs in its own AWS account, so the buckets of QA and production never meet.
+# The state bucket is always in us-east-1, the region written in backend.tf
 ensure "$state_bucket" us-east-1
 ensure "$artifacts_bucket" "$REGION"
 ensure "$web_bucket" "$REGION"

@@ -20,7 +20,8 @@ Private hosts: directory (Samba AD), n8n        Public: NAT gateways, bastion (S
 
 | | QA | Production |
 | --- | --- | --- |
-| Region / network | us-east-1, `10.10.0.0/16` | us-west-2, `10.20.0.0/16` |
+| AWS account | Its own Learner Lab | Another Learner Lab |
+| Region / network | us-east-1, `10.10.0.0/16` | us-east-1, `10.20.0.0/16` |
 | Availability zones / NAT gateways | 2 / 1 | 3 / 3 |
 | Task size, tasks | 0.5 vCPU 1 GB, 1 to 2 | 1 vCPU 2 GB, 2 to 6 |
 | Database | `db.t3.micro`, one zone | `db.t3.medium`, Multi-AZ, 7 days of backups |
