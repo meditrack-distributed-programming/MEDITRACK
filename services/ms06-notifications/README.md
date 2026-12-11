@@ -11,7 +11,7 @@ its database, a table of Amazon DynamoDB, and identifies callers with the tokens
 The service needs its table. From the repository root, in Git Bash:
 
 ```bash
-docker compose -f deploy/compose/docker-compose.yml up -d --wait dynamodb-local
+docker compose -f deploy/compose/compose.yml up -d --wait dynamodb-local
 
 DYNAMODB_ENDPOINT=http://localhost:8000 \
 NOTICES_CREATE_TABLE=true \

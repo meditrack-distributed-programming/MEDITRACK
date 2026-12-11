@@ -16,7 +16,7 @@ mkdir -p "$OUT"
 ms01_pid=""
 ms06_pid=""
 
-compose() { docker compose -f deploy/compose/docker-compose.yml "$@"; }
+compose() { docker compose -f deploy/compose/compose.yml "$@"; }
 n8n_exec() { compose exec -T n8n "$@"; }
 say() { printf '\n== %s\n' "$1"; }
 fail() { echo "ERROR: $1" >&2; exit 1; }

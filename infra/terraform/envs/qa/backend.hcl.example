@@ -1,2 +1,2 @@
-# Copy to backend.hcl (ignored by Git) and use the output of the bootstrap configuration
-bucket = "meditrack-tfstate-ACCOUNT_ID"
+# Only for a local plan: copy to backend.hcl (ignored by Git); ensure-buckets.sh prints the name
+bucket = "meditrack-tfstate-qa-ACCOUNT_ID"

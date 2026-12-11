@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.testcontainers.containers.GenericContainer;
@@ -29,6 +30,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * skipped when Docker is not running.
  */
 @Testcontainers(disabledWithoutDocker = true)
+@Tag("functional")
 class SambaDirectoryIntegrationTest {
 
     @Container

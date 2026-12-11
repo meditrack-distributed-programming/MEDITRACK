@@ -18,9 +18,9 @@ variable "subnet_ids" {
   }
 }
 
-variable "client_security_group_id" {
-  description = "Only security group that can connect to the database."
-  type        = string
+variable "client_security_group_ids" {
+  description = "Who may connect, as name => security group."
+  type        = map(string)
 }
 
 variable "engine_version" {
@@ -77,6 +77,12 @@ variable "backup_retention_days" {
 
 variable "skip_final_snapshot" {
   description = "Delete the database without a last snapshot. Only for disposable environments."
+  type        = bool
+  default     = false
+}
+
+variable "deletion_protection" {
+  description = "Refuse to delete the database, also through terraform destroy."
   type        = bool
   default     = false
 }

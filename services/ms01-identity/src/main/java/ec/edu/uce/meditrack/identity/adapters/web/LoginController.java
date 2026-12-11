@@ -53,12 +53,16 @@ class LoginController {
     private final SignInUseCase signIn;
     private final SessionUseCase sessions;
     private final Duration sessionLifetime;
+    private final String cookieSameSite;
 
     LoginController(SignInUseCase signIn, SessionUseCase sessions,
-            @Value("${meditrack.session.max-lifetime:8h}") Duration sessionLifetime) {
+            @Value("${meditrack.session.max-lifetime:8h}") Duration sessionLifetime,
+            // None only where the website and the API are different sites (AWS: S3 and API Gateway)
+            @Value("${meditrack.session.cookie-same-site:Strict}") String cookieSameSite) {
         this.signIn = signIn;
         this.sessions = sessions;
         this.sessionLifetime = sessionLifetime;
+        this.cookieSameSite = cookieSameSite;
     }
 
     @Operation(
@@ -176,11 +180,11 @@ class LoginController {
         return body == null ? null : body.refreshToken();
     }
 
-    private static ResponseCookie sessionCookie(String value, Duration maxAge) {
+    private ResponseCookie sessionCookie(String value, Duration maxAge) {
         return ResponseCookie.from(SESSION_COOKIE, value)
                 .httpOnly(true)
                 .secure(true)
-                .sameSite("Strict")
+                .sameSite(cookieSameSite)
                 .path(COOKIE_PATH)
                 .maxAge(maxAge)
                 .build();

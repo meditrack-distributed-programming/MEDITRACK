@@ -3,6 +3,7 @@ package ec.edu.uce.meditrack.notifications.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ec.edu.uce.meditrack.notifications.TestcontainersConfiguration;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.health.contributor.Status;
@@ -16,6 +17,7 @@ import software.amazon.awssdk.services.dynamodb.model.TableDescription;
 /** Checks the table created in DynamoDB Local. */
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
+@Tag("functional")
 class NoticeTableTest {
 
     @Autowired

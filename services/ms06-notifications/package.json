@@ -5,6 +5,8 @@
   "description": "MediTrack MS-06 notifications service (Gradle project; this file only lets Turborepo run it)",
   "scripts": {
     "build": "node ../../scripts/gradle.cjs :services:ms06-notifications:bootJar",
-    "test": "node ../../scripts/gradle.cjs :services:ms06-notifications:test"
+    "test": "node ../../scripts/gradle.cjs :services:ms06-notifications:test",
+    "test:unit": "node ../../scripts/gradle.cjs :services:ms06-notifications:unitTest",
+    "test:functional": "node ../../scripts/gradle.cjs :services:ms06-notifications:functionalTest"
   }
 }

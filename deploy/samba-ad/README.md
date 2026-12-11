@@ -38,7 +38,7 @@ inside the volume. An existing volume receives the account the next time the ima
 started:
 
 ```bash
-docker compose -f deploy/compose/docker-compose.yml up -d --build --wait samba-ad
+docker compose -f deploy/compose/compose.yml up -d --build --wait samba-ad
 ```
 
 Same steps on Windows Server Active Directory (QA), in PowerShell as a domain administrator:
@@ -58,8 +58,8 @@ The password is then stored in AWS Secrets Manager and given to MS-01 as `LDAP_R
 From the repository root:
 
 ```bash
-docker compose -f deploy/compose/docker-compose.yml up -d --build --wait
-docker compose -f deploy/compose/docker-compose.yml exec samba-ad bash /opt/meditrack/verify-directory.sh
+docker compose -f deploy/compose/compose.yml up -d --build --wait
+docker compose -f deploy/compose/compose.yml exec samba-ad bash /opt/meditrack/verify-directory.sh
 ```
 
 The second command checks that a valid user is accepted, that a wrong password, a disabled account and a password sent without TLS are rejected, and that the units and users exist.
@@ -70,16 +70,16 @@ Passwords are generated on the first start, stay inside the `samba-data` volume 
 
 ```bash
 # Passwords of the synthetic users
-MSYS_NO_PATHCONV=1 docker compose -f deploy/compose/docker-compose.yml exec samba-ad \
+MSYS_NO_PATHCONV=1 docker compose -f deploy/compose/compose.yml exec samba-ad \
   cat /var/lib/samba/meditrack-secrets/synthetic-users.csv
 
 # Password of the registration account, straight into a variable for MS-01 (not printed)
 export LDAP_REGISTRAR_PASSWORD=$(MSYS_NO_PATHCONV=1 docker compose \
-  -f deploy/compose/docker-compose.yml exec -T samba-ad \
+  -f deploy/compose/compose.yml exec -T samba-ad \
   cat /var/lib/samba/meditrack-secrets/registrar-password | tr -d '\r\n')
 
 # Certificate of the local authority, needed by LDAPS clients
-MSYS_NO_PATHCONV=1 docker compose -f deploy/compose/docker-compose.yml cp \
+MSYS_NO_PATHCONV=1 docker compose -f deploy/compose/compose.yml cp \
   samba-ad:/var/lib/samba/private/tls/ca.crt ./meditrack-local-ca.crt
 ```
 
