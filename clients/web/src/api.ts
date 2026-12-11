@@ -62,8 +62,10 @@ interface TokenBody {
   refresh_token?: string
 }
 
-// The session cookie is HttpOnly: the browser keeps and sends it, this code never sees it
-const withSessionCookie: RequestInit = { credentials: 'include' }
+// The session cookie is HttpOnly: the browser keeps and sends it, this code never sees it. The
+// body is an empty JSON object because through AWS a request without a content type reaches MS-01
+// as a form, which it refuses (415) before reading the cookie
+const withSessionCookie: RequestInit = { credentials: 'include', headers: json, body: '{}' }
 
 // Desktop and mobile cannot use the cookie: MS-01 answers them with the session token in the body,
 // and they keep it in the secure storage of the device
