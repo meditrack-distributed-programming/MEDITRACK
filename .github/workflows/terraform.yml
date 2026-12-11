@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        directory: [bootstrap, envs/qa, envs/prod]
+        directory: [envs/qa, envs/prod]
     defaults:
       run:
         working-directory: infra/terraform/${{ matrix.directory }}

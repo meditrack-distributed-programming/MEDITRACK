@@ -1,3 +1,15 @@
+// Maven Central answers 429 Too Many Requests to the shared addresses of GitHub Actions, so the
+// pipeline asks Google's mirror of it first and keeps Central as the fallback (see build.gradle)
+pluginManagement {
+    repositories {
+        if (System.getenv('CI')) {
+            maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
+        }
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
 rootProject.name = 'meditrack'
 
 include ':services:ms01-identity'

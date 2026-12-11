@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -21,6 +22,7 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 /** Checks that the synthetic data matches the synthetic users of the directory. */
 @SpringBootTest(properties = "spring.flyway.locations=classpath:db/migration,classpath:db/seed")
 @Import(TestcontainersConfiguration.class)
+@Tag("functional")
 class SyntheticSeedTest {
 
     private static final Path DIRECTORY_USERS = Path.of("../../deploy/samba-ad/scripts/users.csv");

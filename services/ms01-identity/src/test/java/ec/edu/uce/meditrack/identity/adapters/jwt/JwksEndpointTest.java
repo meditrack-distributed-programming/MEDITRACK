@@ -16,6 +16,7 @@ import ec.edu.uce.meditrack.identity.domain.Role;
 import ec.edu.uce.meditrack.identity.ports.out.TokenIssuerPort;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -29,6 +30,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
+@Tag("functional")
 class JwksEndpointTest {
 
     @Autowired

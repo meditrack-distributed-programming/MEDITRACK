@@ -1,109 +1,48 @@
-locals {
+# QA of MediTrack. The architecture is in modules/stack; the values below are what make
+# qa different: zones, sizes, replicas, protections and cost.
+module "stack" {
+  source = "../../modules/stack"
+
   environment = "qa"
-  name        = "meditrack-${local.environment}"
-}
+  region      = var.region
+  vpc_cidr    = "10.10.0.0/16"
 
-module "network" {
-  source = "../../modules/network"
-
-  name     = local.name
-  vpc_cidr = var.vpc_cidr
-
-  # Two zones are the minimum that the load balancers and the database accept
   availability_zone_count = 2
-}
+  nat_gateway_count       = 1
 
-module "ecr" {
-  source = "../../modules/ecr"
+  bastion_elastic_ip       = false
+  bastion_instance_count   = var.bastion_instance_count
+  directory_instance_type  = "t3.small"
+  automation_instance_type = "t3.small"
 
-  # QA is destroyed after each demo session, images included
-  force_delete = true
-}
+  database = {
+    instance_class        = "db.t3.micro"
+    allocated_storage     = 20
+    multi_az              = false
+    backup_retention_days = 1
+  }
 
-module "app_host" {
-  source = "../../modules/app-host"
+  task = {
+    cpu                 = 512
+    memory              = 1024
+    min_count           = 1
+    max_count           = 2
+    requests_per_minute = 600
+  }
 
-  name        = local.name
-  environment = local.environment
-  vpc_id      = module.network.vpc_id
-  subnet_id   = module.network.public_subnet_ids[0]
+  api_throttling = {
+    rate  = 200
+    burst = 100
+  }
 
-  # The host installs packages at its first start, so the routes must exist
-  depends_on = [module.network]
-}
+  protect_data       = false
+  container_insights = false
+  log_retention_days = 3
 
-module "automation_host" {
-  source = "../../modules/automation-host"
-
-  name                  = "${local.name}-n8n"
-  environment           = local.environment
-  vpc_id                = module.network.vpc_id
-  subnet_id             = module.network.public_subnet_ids[0]
-  app_security_group_id = module.app_host.security_group_id
-
-  # The host installs packages at its first start, so the routes must exist
-  depends_on = [module.network]
-}
-
-module "database" {
-  source = "../../modules/database"
-
-  name                     = local.name
-  vpc_id                   = module.network.vpc_id
-  subnet_ids               = module.network.private_subnet_ids
-  client_security_group_id = module.app_host.security_group_id
-
-  # QA is disposable: no snapshot is kept when it is destroyed
-  skip_final_snapshot = true
-}
-
-module "public_load_balancer" {
-  source = "../../modules/load-balancer"
-
-  name       = "${local.name}-public"
-  internal   = false
-  vpc_id     = module.network.vpc_id
-  subnet_ids = module.network.public_subnet_ids
-
-  # Entry point of the domains, to be narrowed to the Cloudflare addresses
-  ingress_cidr_blocks = ["0.0.0.0/0"]
-
-  target_instance_id       = module.app_host.instance_id
-  target_security_group_id = module.app_host.security_group_id
-
-  # An internet-facing load balancer needs the internet gateway
-  depends_on = [module.network]
-}
-
-module "internal_load_balancer" {
-  source = "../../modules/load-balancer"
-
-  name       = "${local.name}-internal"
-  internal   = true
-  vpc_id     = module.network.vpc_id
-  subnet_ids = module.network.private_subnet_ids
-
-  target_instance_id       = module.app_host.instance_id
-  target_security_group_id = module.app_host.security_group_id
-}
-
-module "api_gateway" {
-  source = "../../modules/api-gateway"
-
-  name       = local.name
-  vpc_id     = module.network.vpc_id
-  subnet_ids = module.network.private_subnet_ids
-
-  listener_arn                    = module.internal_load_balancer.listener_arn
-  load_balancer_security_group_id = module.internal_load_balancer.security_group_id
-}
-
-module "notifications_table" {
-  source = "../../modules/notifications-table"
-
-  table_name = "${local.name}-notifications"
-
-  # QA is disposable: the table is removed with the environment
-  point_in_time_recovery = false
-  deletion_protection    = false
+  web_bucket_name   = var.web_bucket_name
+  web_domain        = var.web_domain
+  admin_cidr_blocks = var.admin_cidr_blocks
+  ssh_public_key    = var.ssh_public_key
+  image_tags        = var.image_tags
+  deploy_services   = var.deploy_services
 }

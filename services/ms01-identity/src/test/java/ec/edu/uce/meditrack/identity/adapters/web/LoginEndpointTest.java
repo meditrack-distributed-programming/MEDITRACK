@@ -19,6 +19,7 @@ import ec.edu.uce.meditrack.identity.domain.DirectoryUnavailableException;
 import ec.edu.uce.meditrack.identity.domain.InvalidCredentialsException;
 import ec.edu.uce.meditrack.identity.ports.out.DirectoryPort;
 import java.util.UUID;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,6 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Import(TestcontainersConfiguration.class)
 @Transactional
 @ExtendWith(OutputCaptureExtension.class)
+@Tag("functional")
 class LoginEndpointTest {
 
     private static final String PASSWORD = "Synthetic-Password-1";

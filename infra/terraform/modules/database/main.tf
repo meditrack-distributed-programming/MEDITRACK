@@ -1,5 +1,5 @@
 /*
- * PostgreSQL of MS-01 on Amazon RDS, private to the application host. The
+ * PostgreSQL of MS-01 on Amazon RDS, private to MS-01 and the bastion. The
  * password is generated and kept by Secrets Manager, so it is never written in
  * the code or in the Terraform state.
  */
@@ -10,16 +10,18 @@ resource "aws_db_subnet_group" "this" {
 
 resource "aws_security_group" "database" {
   name        = "${var.name}-database"
-  description = "PostgreSQL, reachable only from the application host."
+  description = "PostgreSQL of MS-01."
   vpc_id      = var.vpc_id
 
   tags = { Name = "${var.name}-database" }
 }
 
 resource "aws_vpc_security_group_ingress_rule" "postgres" {
+  for_each = var.client_security_group_ids
+
   security_group_id            = aws_security_group.database.id
-  description                  = "PostgreSQL from the application host."
-  referenced_security_group_id = var.client_security_group_id
+  description                  = "PostgreSQL from ${each.key}."
+  referenced_security_group_id = each.value
   ip_protocol                  = "tcp"
   from_port                    = 5432
   to_port                      = 5432
@@ -56,5 +58,6 @@ resource "aws_db_instance" "this" {
   skip_final_snapshot       = var.skip_final_snapshot
   final_snapshot_identifier = var.skip_final_snapshot ? null : "${var.name}-ms01-final"
 
-  apply_immediately = true
+  deletion_protection = var.deletion_protection
+  apply_immediately   = true
 }

@@ -121,6 +121,34 @@ class OutboxRelayServiceTest {
         assertThat(failed).isEmpty();
     }
 
+    @Test
+    void stopsTheRoundWithoutSpendingAttemptsWhenTheReceiverIsReportedDown() {
+        OutboxEvent first = event(0);
+        OutboxEvent second = event(0);
+        OutboxEvent third = event(0);
+        pending.addAll(List.of(first, second, third));
+        // Like a circuit breaker that opens on the first failure
+        EventPublisherPort opensOnFailure = new EventPublisherPort() {
+            private boolean open;
+
+            @Override
+            public boolean enabled() {
+                return !open;
+            }
+
+            @Override
+            public void publish(OutboxEvent event) {
+                open = true;
+                throw new EventDeliveryException("HTTP 503");
+            }
+        };
+
+        new OutboxRelayService(outbox, opensOnFailure, Clock.fixed(NOW, ZoneOffset.UTC)).relayDue();
+
+        assertThat(failed).containsOnlyKeys(first.id());
+        assertThat(delivered).isEmpty();
+    }
+
     private static OutboxEvent event(int attempts) {
         return new OutboxEvent(UUID.randomUUID(), OutboxEvent.PATIENT_REGISTERED, UUID.randomUUID(),
                 Map.of("username", "patient.ana"), NOW, attempts);

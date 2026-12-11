@@ -19,7 +19,7 @@ variable "listener_arn" {
 }
 
 variable "load_balancer_security_group_id" {
-  description = "Security group of the internal load balancer, which receives an inbound rule."
+  description = "Security group of the internal load balancer."
   type        = string
 }
 
@@ -44,4 +44,15 @@ variable "integration_timeout_ms" {
     condition     = var.integration_timeout_ms >= 50 && var.integration_timeout_ms <= 30000
     error_message = "integration_timeout_ms must be between 50 and 30000."
   }
+}
+
+variable "routes" {
+  description = "Route keys published to the internet."
+  type        = set(string)
+}
+
+variable "log_retention_days" {
+  description = "Days that the access logs are kept."
+  type        = number
+  default     = 7
 }

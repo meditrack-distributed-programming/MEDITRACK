@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Starts the whole system (web client, MS-01, MS-06, their databases and the directory) with
+# Docker Compose and runs the end-to-end tests against it.
+#
+# Usage: run.sh
+# The jars must be built first: ./gradlew :services:ms01-identity:bootJar :services:ms06-notifications:bootJar
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export MSYS_NO_PATHCONV=1
+
+compose() { docker compose -f deploy/ci/compose.yml -f deploy/ci/compose.directory.yml "$@"; }
+
+work="$(mktemp -d)"
+# Random secrets for this run only
+CI_DB_PASSWORD="$(openssl rand -hex 16)"
+CI_CLIENT_SECRET="$(openssl rand -hex 24)"
+CI_CA_FILE="$(cd "$work" && (pwd -W 2>/dev/null || pwd))/ca.crt"
+export CI_DB_PASSWORD CI_CLIENT_SECRET CI_CA_FILE
+
+cleanup() {
+    status=$?
+    if (( status != 0 )); then compose logs --tail 60 samba-ad ms01 ms06 web || true; fi
+    # Volumes are removed only on the disposable machine of the pipeline
+    if [[ "${CI:-}" == true ]]; then compose down -v --remove-orphans >/dev/null 2>&1 || true
+    else compose down --remove-orphans >/dev/null 2>&1 || true; fi
+    rm -rf "$work"
+    exit "$status"
+}
+trap cleanup EXIT
+
+echo "== Starting the directory"
+compose up -d --build --wait --wait-timeout 600 samba-ad
+compose cp samba-ad:/var/lib/samba/private/tls/ca.crt "$CI_CA_FILE"
+chmod 644 "$CI_CA_FILE"
+secret_of() { compose exec -T samba-ad cat "/var/lib/samba/meditrack-secrets/$1" | tr -d '\r'; }
+CI_REGISTRAR_PASSWORD="$(secret_of registrar-password)"
+export CI_REGISTRAR_PASSWORD
+patient_password="$(secret_of synthetic-users.csv | awk -F, '$1 == "patient01" { print $2 }')"
+
+echo "== Starting the services"
+compose up -d --build --wait --wait-timeout 300
+compose ps --format 'table {{.Service}}\t{{.Status}}'
+
+E2E_PATIENT_PASSWORD="$patient_password" E2E_CLIENT_SECRET="$CI_CLIENT_SECRET" \
+    npm exec --workspace=meditrack-web -- playwright test --config playwright.system.config.ts

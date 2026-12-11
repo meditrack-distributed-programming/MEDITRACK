@@ -1,6 +1,7 @@
 # Build output
 build/
 .gradle/
+bin/
 
 # IDE settings
 .idea/
@@ -8,6 +9,9 @@ build/
 
 # Dependencies
 node_modules/
+
+# Turborepo local cache
+.turbo/
 
 # Environment files (only the example is versioned)
 .env
@@ -42,3 +46,4 @@ automation/n8n/credentials/
 
 # Load test results
 tests/load/results/
+tests/stress/results/

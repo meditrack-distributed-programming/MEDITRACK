@@ -1,0 +1,13 @@
+#!/bin/bash
+# Prepares a private host on its first start: Docker and Docker Compose
+set -euo pipefail
+
+dnf install -y docker
+systemctl enable --now docker
+
+plugins=/usr/local/lib/docker/cli-plugins
+mkdir -p "$plugins"
+curl -fsSL --retry 5 -o "$plugins/docker-compose" \
+  "https://github.com/docker/compose/releases/download/${compose_version}/docker-compose-linux-x86_64"
+echo "${compose_sha256}  $plugins/docker-compose" | sha256sum --check
+chmod +x "$plugins/docker-compose"

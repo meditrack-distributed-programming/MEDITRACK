@@ -1,5 +1,5 @@
 variable "region" {
-  description = "Region of the QA environment."
+  description = "Region of qa."
   type        = string
   default     = "us-east-1"
 
@@ -9,8 +9,43 @@ variable "region" {
   }
 }
 
-variable "vpc_cidr" {
-  description = "IPv4 range of the QA network."
+variable "web_bucket_name" {
+  description = "Bucket of the website (infra/scripts/ensure-buckets.sh creates it)."
   type        = string
-  default     = "10.10.0.0/16"
+}
+
+variable "web_domain" {
+  description = "Domain assigned by the instructor, or empty."
+  type        = string
+  default     = ""
+}
+
+variable "admin_cidr_blocks" {
+  description = "Addresses allowed to open SSH to the bastion, for example [\"203.0.113.7/32\"]."
+  type        = list(string)
+  default     = []
+}
+
+variable "ssh_public_key" {
+  description = "Public SSH key of the administrator."
+  type        = string
+  default     = ""
+}
+
+variable "image_tags" {
+  description = "Image tag of each microservice."
+  type        = map(string)
+  default     = {}
+}
+
+variable "deploy_services" {
+  description = "False only in the first deployment of the environment."
+  type        = bool
+  default     = true
+}
+
+variable "bastion_instance_count" {
+  description = "Bastion instances (1 or 2)."
+  type        = number
+  default     = 1
 }

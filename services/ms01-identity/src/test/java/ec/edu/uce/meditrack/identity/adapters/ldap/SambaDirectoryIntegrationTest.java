@@ -9,6 +9,8 @@ import ec.edu.uce.meditrack.identity.domain.DirectoryAccount;
 import ec.edu.uce.meditrack.identity.domain.DirectoryUnavailableException;
 import ec.edu.uce.meditrack.identity.domain.InvalidCredentialsException;
 import ec.edu.uce.meditrack.identity.ports.out.DirectoryPort;
+import ec.edu.uce.meditrack.identity.resilience.CircuitBreakerProperties;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -16,6 +18,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.testcontainers.containers.GenericContainer;
@@ -27,6 +30,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * skipped when Docker is not running.
  */
 @Testcontainers(disabledWithoutDocker = true)
+@Tag("functional")
 class SambaDirectoryIntegrationTest {
 
     @Container
@@ -133,7 +137,9 @@ class SambaDirectoryIntegrationTest {
         LdapDirectoryConfiguration configuration = new LdapDirectoryConfiguration();
         var contextSource = configuration.directoryContextSource(properties);
         contextSource.afterPropertiesSet();
-        return configuration.directoryPort(contextSource, properties);
+        return configuration.directoryPort(contextSource, properties,
+                CircuitBreakerRegistry.ofDefaults(), new CircuitBreakerProperties(
+                        10, 50, Duration.ofSeconds(30), 3, Duration.ofSeconds(2)));
     }
 
     private static String read(String file) throws IOException, InterruptedException {

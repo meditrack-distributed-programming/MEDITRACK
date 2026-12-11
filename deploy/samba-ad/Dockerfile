@@ -22,7 +22,8 @@ COPY scripts/ /opt/meditrack/
 # Only LDAPS is offered to other containers and to the host
 EXPOSE 636
 
-HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=6 \
+# The long start period covers the first start, when the domain is created
+HEALTHCHECK --interval=10s --timeout=5s --start-period=600s --retries=6 \
     CMD ["bash", "/opt/meditrack/healthcheck.sh"]
 
 # A domain controller has to run as root, unlike the application containers

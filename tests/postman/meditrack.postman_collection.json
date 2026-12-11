@@ -1,0 +1,251 @@
+{
+  "info": {
+    "name": "MediTrack API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:18080"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "patient_password",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Web client is served",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200))",
+              "pm.test('is the application', () => pm.expect(pm.response.text()).to.include('<div id=\"root\">'))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Public keys of MS-01",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/.well-known/jwks.json"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200))",
+              "pm.test('has an RSA key and no private part', () => { const k = pm.response.json().keys[0]; pm.expect(k.kty).to.eql('RSA'); pm.expect(k).to.not.have.property('d') })"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Wrong password gets a generic 401",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"username\":\"patient01\",\"password\":\"not-the-password\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 401', () => pm.response.to.have.status(401))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Disabled account gets the same 401",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"username\":\"patient04\",\"password\":\"not-the-password\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 401', () => pm.response.to.have.status(401))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Patient signs in",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"username\":\"patient01\",\"password\":\"{{patient_password}}\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200))",
+              "const body = pm.response.json()",
+              "pm.test('bearer token, short lived', () => { pm.expect(body.token_type).to.eql('Bearer'); pm.expect(body.expires_in).to.be.at.most(900) })",
+              "pm.test('the browser gets no refresh token in the body', () => pm.expect(body.refresh_token).to.not.be.ok)",
+              "pm.test('session cookie is HttpOnly and Secure', () => { const c = pm.response.headers.get('Set-Cookie'); pm.expect(c).to.include('HttpOnly'); pm.expect(c).to.include('Secure') })",
+              "pm.collectionVariables.set('token', body.access_token)"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Inbox without a token is refused",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/notifications"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 401', () => pm.response.to.have.status(401))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Inbox with the token",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/notifications"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200))",
+              "pm.test('returns a list', () => pm.expect(pm.response.json().items).to.be.an('array'))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Internal route is not published",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/internal/v1/notices",
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 403', () => pm.response.to.have.status(403))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Weak password cannot register",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/auth/register",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"username\":\"postman1\",\"password\":\"123\",\"given_name\":\"A\",\"family_name\":\"B\",\"email\":\"postman1@example.com\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 400', () => pm.response.to.have.status(400))"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

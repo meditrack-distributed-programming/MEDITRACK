@@ -26,7 +26,7 @@ Needed once. Run the commands from the repository root.
 
    ```bash
    export MEDITRACK_MAIL_FROM='you@gmail.com'
-   docker compose -f deploy/compose/docker-compose.yml up -d --wait n8n
+   docker compose -f deploy/compose/compose.yml up -d --wait n8n
    ```
 
 2. Open <http://localhost:5678> and create the owner account.

@@ -1,4 +1,5 @@
 import { identityUrl, notificationsUrl } from './config'
+import { secureSession } from './nativeSession'
 
 /** A failed call. Status 0 means the service could not be reached. */
 export class ApiError extends Error {
@@ -53,12 +54,101 @@ async function call<T>(url: string, init: RequestInit = {}): Promise<T> {
 const json = { 'Content-Type': 'application/json' }
 const bearer = (token: string) => ({ Authorization: `Bearer ${token}` })
 
+interface TokenBody {
+  access_token: string
+  expires_in: number
+  username: string
+  // Only for desktop and mobile apps; the browser gets the session in a cookie
+  refresh_token?: string
+}
+
+// The session cookie is HttpOnly: the browser keeps and sends it, this code never sees it
+const withSessionCookie: RequestInit = { credentials: 'include' }
+
+// Desktop and mobile cannot use the cookie: MS-01 answers them with the session token in the body,
+// and they keep it in the secure storage of the device
+const nativeClient = { 'X-MediTrack-Client': 'native' }
+const sessionBody = (refreshToken: string) => JSON.stringify({ refresh_token: refreshToken })
+
 export async function signIn(username: string, password: string) {
-  const body = await call<{ access_token: string; expires_in: number }>(
-    `${identityUrl}/api/v1/auth/login`,
-    { method: 'POST', headers: json, body: JSON.stringify({ username, password }) },
-  )
+  const store = secureSession()
+  const body = await call<TokenBody>(`${identityUrl}/api/v1/auth/login`, {
+    ...(store ? {} : withSessionCookie),
+    method: 'POST',
+    headers: store ? { ...json, ...nativeClient } : json,
+    body: JSON.stringify({ username, password }),
+  })
+  if (store && body.refresh_token) await store.save(body.refresh_token)
   return { token: body.access_token, expiresIn: body.expires_in }
+}
+
+interface Renewed {
+  token: string
+  expiresIn: number
+  username: string
+}
+
+async function renew(): Promise<Renewed> {
+  const store = secureSession()
+  let body: TokenBody
+  if (!store) {
+    body = await call<TokenBody>(`${identityUrl}/api/v1/auth/refresh`, {
+      ...withSessionCookie,
+      method: 'POST',
+    })
+  } else {
+    const refreshToken = await store.load()
+    // Nothing saved on this device: the person has to sign in
+    if (!refreshToken) throw new ApiError(401)
+    try {
+      body = await call<TokenBody>(`${identityUrl}/api/v1/auth/refresh`, {
+        method: 'POST',
+        headers: { ...json, ...nativeClient },
+        body: sessionBody(refreshToken),
+      })
+    } catch (error) {
+      // A token that MS-01 refuses is of no use any more
+      if (error instanceof ApiError && error.status === 401) await store.clear()
+      throw error
+    }
+    // Each session token works once: the new one replaces the old one
+    if (body.refresh_token) await store.save(body.refresh_token)
+  }
+  return { token: body.access_token, expiresIn: body.expires_in, username: body.username }
+}
+
+// One renewal at a time: a session token sent twice looks like a stolen one and closes the session
+let renewing: Promise<Renewed> | null = null
+
+/** A new access token from the saved session, after a reload or before the token expires. */
+export function refreshSession() {
+  renewing ??= renew().finally(() => {
+    renewing = null
+  })
+  return renewing
+}
+
+/** Closes the session in MS-01; the person is signed out here even if MS-01 cannot be reached. */
+export async function signOut() {
+  const store = secureSession()
+  try {
+    if (!store) {
+      await fetch(`${identityUrl}/api/v1/auth/logout`, { ...withSessionCookie, method: 'POST' })
+      return
+    }
+    const refreshToken = await store.load()
+    // Forgotten on this device first, so a failed call to MS-01 cannot leave the session open here
+    await store.clear()
+    if (refreshToken) {
+      await fetch(`${identityUrl}/api/v1/auth/logout`, {
+        method: 'POST',
+        headers: { ...json, ...nativeClient },
+        body: sessionBody(refreshToken),
+      })
+    }
+  } catch {
+    // The session ends here anyway
+  }
 }
 
 export interface Registration {

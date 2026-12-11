@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ec.edu.uce.meditrack.identity.domain.Credentials;
 import ec.edu.uce.meditrack.identity.domain.DirectoryUnavailableException;
 import ec.edu.uce.meditrack.identity.ports.out.DirectoryPort;
+import ec.edu.uce.meditrack.identity.resilience.CircuitBreakerProperties;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -77,6 +79,8 @@ class LdapDirectoryAdapterTest {
         DirectoryProperties properties = properties(url);
         var contextSource = configuration.directoryContextSource(properties);
         contextSource.afterPropertiesSet();
-        return configuration.directoryPort(contextSource, properties);
+        return configuration.directoryPort(contextSource, properties,
+                CircuitBreakerRegistry.ofDefaults(), new CircuitBreakerProperties(
+                        10, 50, Duration.ofSeconds(30), 3, Duration.ofSeconds(2)));
     }
 }

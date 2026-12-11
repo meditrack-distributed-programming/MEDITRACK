@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { refreshSession, signOut } from './api'
 import { LanguageProvider } from './i18n'
 import { CheckEmail } from './screens/CheckEmail'
 import { Home } from './screens/Home'
 import { Inbox } from './screens/Inbox'
 import { Register } from './screens/Register'
 import { SignIn } from './screens/SignIn'
-import type { Session } from './session'
+import { createSession, type Session } from './session'
 
 type Screen = 'home' | 'signin' | 'register' | 'checkemail' | 'inbox'
 
@@ -17,10 +18,14 @@ export default function App() {
   )
 }
 
+// The access token is renewed this long before it expires
+const RENEW_BEFORE_MS = 60_000
+
 function Screens() {
   const [screen, setScreen] = useState<Screen>('home')
-  // The token stays in memory: closing or reloading the app signs the person out
+  // The access token stays in memory; after a reload the session cookie of MS-01 brings it back
   const [session, setSession] = useState<Session | null>(null)
+  const [restoring, setRestoring] = useState(true)
   const [expired, setExpired] = useState(false)
   const [email, setEmail] = useState('')
 
@@ -30,11 +35,32 @@ function Screens() {
     setScreen('signin')
   }, [])
 
+  // A new token from the session cookie; without a valid session the person signs in again
+  const renew = useCallback(() => {
+    refreshSession()
+      .then(({ token, username, expiresIn }) => setSession(createSession(token, username, expiresIn)))
+      .catch(expire)
+  }, [expire])
+
+  useEffect(() => {
+    refreshSession()
+      .then(({ token, username, expiresIn }) => {
+        setSession(createSession(token, username, expiresIn))
+        setScreen('inbox')
+      })
+      .catch(() => {
+        // No session to restore: the app opens on the home screen
+      })
+      .finally(() => setRestoring(false))
+  }, [])
+
   useEffect(() => {
     if (!session) return
-    const timer = setTimeout(expire, Math.max(0, session.expiresAt - Date.now()))
+    const timer = setTimeout(renew, Math.max(0, session.expiresAt - Date.now() - RENEW_BEFORE_MS))
     return () => clearTimeout(timer)
-  }, [session, expire])
+  }, [session, renew])
+
+  if (restoring) return null
 
   const go = (next: Screen) => {
     setExpired(false)
@@ -46,8 +72,10 @@ function Screens() {
     content = (
       <Inbox
         session={session}
-        onExpired={expire}
+        // A refused token gets one renewal before the person has to sign in again
+        onExpired={renew}
         onSignOut={() => {
+          void signOut()
           setSession(null)
           go('signin')
         }}
