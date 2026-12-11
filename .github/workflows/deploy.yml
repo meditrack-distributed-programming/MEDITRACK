@@ -1,7 +1,8 @@
 name: deploy
 
 # Deploys one environment. ci.yml calls it after a push to qa (QA) or main (production), only
-# when every test job has passed. It can also be run by hand to redeploy.
+# when every test job has passed. Run by hand it only redeploys QA: production is deployed from
+# main, after the tests and the approval of the pull request.
 #   infrastructure : buckets, Terraform (first deployment or update, decided by the state in S3),
 #                    images (only the ones whose code changed), directory, n8n, ECS and website
 #   desktop, mobile: Windows installer and Android APK for that environment, stored in S3
@@ -11,23 +12,18 @@ on:
       environment:
         required: true
         type: string
+  # No inputs: a run started by hand is always QA
   workflow_dispatch:
-    inputs:
-      environment:
-        description: Environment
-        type: choice
-        options: [qa, prod]
-        default: qa
 
 permissions:
   contents: read
 
 concurrency:
-  group: deploy-${{ inputs.environment }}
+  group: deploy-${{ inputs.environment || 'qa' }}
   cancel-in-progress: false
 
 env:
-  ENVIRONMENT: ${{ inputs.environment }}
+  ENVIRONMENT: ${{ inputs.environment || 'qa' }}
   AWS_REGION: ${{ inputs.environment == 'prod' && 'us-west-2' || 'us-east-1' }}
   TERRAFORM_VERSION: 1.17.2
   N8N_VERSION: 2.49.8

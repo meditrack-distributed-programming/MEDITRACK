@@ -18,6 +18,8 @@ push to qa or main ─▶ ci: the same tests ─▶ deploy.yml
 | Directory (Samba AD) | Private EC2 host | `directory/` |
 | n8n | Private EC2 host | `n8n/` |
 
+Run by hand, the `deploy` workflow only redeploys QA. Production is deployed only from `main`.
+
 ## Secrets
 
 Nothing secret is in Git, in the images, in the workflows or in the Terraform state: Terraform
