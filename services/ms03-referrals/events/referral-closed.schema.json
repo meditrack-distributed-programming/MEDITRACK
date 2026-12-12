@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReferralClosed",
+  "description": "The coordinator of the origin facility closed an accepted referral. It is final. Kafka topic meditrack.referrals.v1, key = referral id.",
+  "allOf": [
+    {
+      "$ref": "envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "event_type": {
+      "const": "ReferralClosed"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "payload": {
+      "allOf": [
+        {
+          "$ref": "referral-state.schema.json"
+        }
+      ],
+      "properties": {
+        "status": {
+          "const": "CLOSED"
+        },
+        "actor_role": {
+          "const": "ORIGINATING_COORDINATOR"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "not": {
+        "required": [
+          "reason"
+        ]
+      }
+    }
+  }
+}

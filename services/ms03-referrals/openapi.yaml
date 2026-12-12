@@ -1,0 +1,623 @@
+openapi: 3.0.3
+info:
+  title: MediTrack MS-03 Referral Management API
+  version: 0.1.0
+  description: |
+    A referral (derivación) is the request of a physician to send a patient to another healthcare
+    facility. This service owns the life of a referral: it is sent, received, accepted or returned
+    for correction, resubmitted and closed. Every change is kept in the history and never erased.
+
+    **Contract first.** This file is written before the code. The service must answer exactly what
+    is described here, and a test compares the running API with this file.
+
+    **Commands and queries are apart (CQRS).** The operations that change a referral (tag
+    `Referral commands`) are served by the domain and the write database. The operations that read
+    (tag `Referral queries`) are served by a read model built from the events of the referrals.
+    Because of that, a query can show the previous state for a short moment after a command. Every
+    command answers with the complete new state, so a client never needs to read again to know it.
+
+    **Statuses.** `SUBMITTED` (sent by the physician), `RECEIVED` (the destination coordinator
+    saw it), `ACCEPTED` (the destination agrees to take the patient), `RETURNED` (the destination
+    asks for a correction, with a reason) and `CLOSED` (the origin coordinator finished it).
+
+    | From | Operation | To | Who |
+    | --- | --- | --- | --- |
+    | (new) | `POST /referrals` | SUBMITTED | ORIGINATING_PHYSICIAN of the origin facility |
+    | SUBMITTED | `receive` | RECEIVED | RECEIVING_COORDINATOR of the destination facility |
+    | RECEIVED | `accept` | ACCEPTED | RECEIVING_COORDINATOR of the destination facility |
+    | RECEIVED | `return` | RETURNED | RECEIVING_COORDINATOR of the destination facility |
+    | RETURNED | `resubmit` | SUBMITTED, version + 1 | ORIGINATING_PHYSICIAN of the origin facility |
+    | ACCEPTED | `close` | CLOSED | ORIGINATING_COORDINATOR of the origin facility |
+
+    Any other combination answers 409. `CLOSED` is final.
+
+    **Facilities.** The origin facility is the `facility_id` claim of the physician token; the
+    client never sends it. The destination is validated in MS-02 (it must exist, be active and
+    offer traumatology). If MS-02 does not answer, nothing is sent and the answer is 503.
+
+    **Internal and external.** The service decides the type: INTERNAL when the origin and the
+    destination are in the same network, EXTERNAL when they are not. An EXTERNAL referral needs an
+    `authorizationCode`.
+
+    **Version.** A referral starts at version 1. A resubmission raises it by one and keeps every
+    earlier history entry.
+
+    **Authentication.** Every operation needs a bearer token issued by MS-01 (RS256, verified with
+    its JWKS). Errors use problem details (RFC 9457), the same format as MS-02 and MS-06. ADMIN and
+    SUPERVISOR have no access to referrals.
+
+    **Events.** Every command writes an event in the same transaction. The events are described
+    in `events/` (JSON Schema), not in this file.
+  contact:
+    name: MediTrack team
+servers:
+  - url: /
+    description: Same origin as the API gateway
+tags:
+  - name: Referral commands
+    description: Change a referral (write side)
+  - name: Referral queries
+    description: Read referrals (read side, filtered by the role of the caller)
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/referrals:
+    post:
+      tags: [Referral commands]
+      operationId: submitReferral
+      summary: Send a referral
+      description: |
+        Creates a referral in status SUBMITTED, version 1. The origin facility is taken from the
+        token. Rules: the destination must differ from the origin, must exist in MS-02, be active
+        and offer traumatology; the patient id must have the synthetic format; an EXTERNAL
+        referral needs an authorization code.
+        Allowed: role ORIGINATING_PHYSICIAN.
+      x-allowed: ORIGINATING_PHYSICIAN
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitReferralRequest'
+            example:
+              patientId: PAT-SYN-0001
+              destinationFacilityId: hospital-b
+              summary: Suspected fracture of the left tibia, needs traumatology evaluation
+      responses:
+        '201':
+          description: Referral created
+          headers:
+            Location:
+              description: Address of the new referral
+              schema:
+                type: string
+                example: /api/v1/referrals/3f6b1c1e-5b0e-4a8e-9d6e-0f6b2a7d9c11
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Referral'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    get:
+      tags: [Referral queries]
+      operationId: listReferrals
+      summary: List the referrals the caller may see
+      description: |
+        Returns the referrals visible to the caller, newest change first, from the read model:
+        a physician sees the referrals they sent; an originating coordinator the ones of their
+        facility as origin; a receiving coordinator the ones of their facility as destination; a
+        patient the ones of their own `patient_id`. The server always applies this filter.
+        Allowed: ORIGINATING_PHYSICIAN, ORIGINATING_COORDINATOR, RECEIVING_COORDINATOR, PATIENT.
+      x-allowed: "ORIGINATING_PHYSICIAN, ORIGINATING_COORDINATOR, RECEIVING_COORDINATOR, PATIENT"
+      parameters:
+        - $ref: '#/components/parameters/StatusFilter'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: One page of referrals, possibly empty
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReferralPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/referrals/search:
+    get:
+      tags: [Referral queries]
+      operationId: searchReferrals
+      summary: Search referrals
+      description: |
+        Same visibility as the list, plus text search and filters. The server first applies the
+        filter of the role and then the parameters below, so a caller can never widen what they
+        see. `q` is plain text (it is never interpreted as a query language) and looks in the
+        referral id, the patient id, the facility ids and the summary (the summary is not searched
+        for a patient).
+        Allowed: ORIGINATING_PHYSICIAN, ORIGINATING_COORDINATOR, RECEIVING_COORDINATOR, PATIENT.
+      x-allowed: "ORIGINATING_PHYSICIAN, ORIGINATING_COORDINATOR, RECEIVING_COORDINATOR, PATIENT"
+      parameters:
+        - name: q
+          in: query
+          description: Text to look for, at most 100 characters
+          schema:
+            type: string
+            maxLength: 100
+        - $ref: '#/components/parameters/StatusFilter'
+        - name: facilityId
+          in: query
+          description: Keep only referrals whose origin or destination is this facility
+          schema:
+            $ref: '#/components/schemas/FacilityId'
+        - name: from
+          in: query
+          description: Keep only referrals changed at or after this moment (UTC)
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Keep only referrals changed before this moment (UTC)
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: One page of referrals that match, possibly empty
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReferralPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/referrals/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ReferralId'
+    get:
+      tags: [Referral queries]
+      operationId: getReferral
+      summary: Read one referral with its history
+      description: |
+        Returns the referral and its timeline. A referral outside what the caller may see answers
+        404, not 403, so its existence is not revealed. For a PATIENT the summary and the reasons
+        of the history are left out.
+        Allowed: ORIGINATING_PHYSICIAN, ORIGINATING_COORDINATOR, RECEIVING_COORDINATOR, PATIENT.
+      x-allowed: "ORIGINATING_PHYSICIAN, ORIGINATING_COORDINATOR, RECEIVING_COORDINATOR, PATIENT"
+      responses:
+        '200':
+          description: The referral and its history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReferralDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/referrals/{id}/receive:
+    parameters:
+      - $ref: '#/components/parameters/ReferralId'
+    post:
+      tags: [Referral commands]
+      operationId: receiveReferral
+      summary: Confirm that the destination received the referral
+      description: |
+        SUBMITTED to RECEIVED. Stops the 24-hour receipt alert.
+        Allowed: role RECEIVING_COORDINATOR of the destination facility.
+      x-allowed: RECEIVING_COORDINATOR
+      responses:
+        '200':
+          $ref: '#/components/responses/ReferralChanged'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/referrals/{id}/accept:
+    parameters:
+      - $ref: '#/components/parameters/ReferralId'
+    post:
+      tags: [Referral commands]
+      operationId: acceptReferral
+      summary: Accept the referral
+      description: |
+        RECEIVED to ACCEPTED: the destination agrees to take the patient.
+        Allowed: role RECEIVING_COORDINATOR of the destination facility.
+      x-allowed: RECEIVING_COORDINATOR
+      responses:
+        '200':
+          $ref: '#/components/responses/ReferralChanged'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/referrals/{id}/return:
+    parameters:
+      - $ref: '#/components/parameters/ReferralId'
+    post:
+      tags: [Referral commands]
+      operationId: returnReferral
+      summary: Return the referral for correction
+      description: |
+        RECEIVED to RETURNED. The reason is required and is shown to the staff of both facilities
+        (never to the patient).
+        Allowed: role RECEIVING_COORDINATOR of the destination facility.
+      x-allowed: RECEIVING_COORDINATOR
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnReferralRequest'
+            example:
+              reason: The authorization code is missing the year
+      responses:
+        '200':
+          $ref: '#/components/responses/ReferralChanged'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/referrals/{id}/resubmit:
+    parameters:
+      - $ref: '#/components/parameters/ReferralId'
+    post:
+      tags: [Referral commands]
+      operationId: resubmitReferral
+      summary: Correct and send a returned referral again
+      description: |
+        RETURNED to SUBMITTED, version + 1. The body may change the destination, the summary or
+        the authorization code; a field that is absent keeps its value. The same validation of the
+        first submission runs again with the final values. The earlier history is kept.
+        Allowed: role ORIGINATING_PHYSICIAN of the origin facility.
+      x-allowed: ORIGINATING_PHYSICIAN
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResubmitReferralRequest'
+            example:
+              authorizationCode: AUTH-2026-0042
+      responses:
+        '200':
+          $ref: '#/components/responses/ReferralChanged'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/referrals/{id}/close:
+    parameters:
+      - $ref: '#/components/parameters/ReferralId'
+    post:
+      tags: [Referral commands]
+      operationId: closeReferral
+      summary: Close an accepted referral
+      description: |
+        ACCEPTED to CLOSED. Final: a closed referral cannot change again.
+        Allowed: role ORIGINATING_COORDINATOR of the origin facility.
+      x-allowed: ORIGINATING_COORDINATOR
+      responses:
+        '200':
+          $ref: '#/components/responses/ReferralChanged'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Access token issued by MS-01. The role is in the `roles` claim, the facility of a staff
+        member in `facility_id` and the patient of a patient account in `patient_id`.
+  parameters:
+    ReferralId:
+      name: id
+      in: path
+      required: true
+      description: Referral id
+      schema:
+        type: string
+        format: uuid
+    StatusFilter:
+      name: status
+      in: query
+      description: Keep only referrals in this status
+      schema:
+        $ref: '#/components/schemas/ReferralStatus'
+    Page:
+      name: page
+      in: query
+      description: Page number, starting at 0
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      description: Referrals per page
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+  schemas:
+    FacilityId:
+      type: string
+      description: Facility code, the same value as in MS-02 and in the `facility_id` claim of MS-01
+      pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+      minLength: 3
+      maxLength: 40
+      example: hospital-b
+    PatientId:
+      type: string
+      description: Synthetic patient code. No other patient data is stored in this service.
+      pattern: '^PAT-[A-Z]{3}-[0-9]{4}$'
+      example: PAT-SYN-0001
+    ReferralStatus:
+      type: string
+      enum: [SUBMITTED, RECEIVED, ACCEPTED, RETURNED, CLOSED]
+    ReferralType:
+      type: string
+      description: INTERNAL when both facilities are in the same network, EXTERNAL when not
+      enum: [INTERNAL, EXTERNAL]
+    HistoryAction:
+      type: string
+      enum: [SUBMITTED, RECEIVED, ACCEPTED, RETURNED, RESUBMITTED, CLOSED]
+    AuthorizationCode:
+      type: string
+      description: Authorization of the insurer or the network, required for an EXTERNAL referral
+      pattern: '^[A-Z0-9-]{6,20}$'
+      example: AUTH-2026-0042
+    Summary:
+      type: string
+      description: Short reason for the referral, written by the physician. Not clinical records.
+      minLength: 1
+      maxLength: 500
+    SubmitReferralRequest:
+      type: object
+      required: [patientId, destinationFacilityId, summary]
+      additionalProperties: false
+      properties:
+        patientId:
+          $ref: '#/components/schemas/PatientId'
+        destinationFacilityId:
+          $ref: '#/components/schemas/FacilityId'
+        authorizationCode:
+          $ref: '#/components/schemas/AuthorizationCode'
+        summary:
+          $ref: '#/components/schemas/Summary'
+    ReturnReferralRequest:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          description: What the origin must correct
+          minLength: 1
+          maxLength: 500
+    ResubmitReferralRequest:
+      type: object
+      description: Every field is optional; an absent field keeps its current value
+      additionalProperties: false
+      properties:
+        destinationFacilityId:
+          $ref: '#/components/schemas/FacilityId'
+        authorizationCode:
+          $ref: '#/components/schemas/AuthorizationCode'
+        summary:
+          $ref: '#/components/schemas/Summary'
+    Referral:
+      type: object
+      required: [id, patientId, originFacilityId, destinationFacilityId, referralType, status, version, physicianSubject, submittedAt, updatedAt, receiptDeadline]
+      properties:
+        id:
+          type: string
+          format: uuid
+        patientId:
+          $ref: '#/components/schemas/PatientId'
+        originFacilityId:
+          $ref: '#/components/schemas/FacilityId'
+        destinationFacilityId:
+          $ref: '#/components/schemas/FacilityId'
+        referralType:
+          $ref: '#/components/schemas/ReferralType'
+        authorizationCode:
+          $ref: '#/components/schemas/AuthorizationCode'
+        summary:
+          description: Left out when the caller is a PATIENT
+          allOf:
+            - $ref: '#/components/schemas/Summary'
+        status:
+          $ref: '#/components/schemas/ReferralStatus'
+        version:
+          type: integer
+          minimum: 1
+          description: Starts at 1 and grows by one at each resubmission
+        physicianSubject:
+          type: string
+          description: Subject (`sub`) of the physician who sent the referral
+        submittedAt:
+          type: string
+          format: date-time
+          description: Moment of the last submission (the first one or the last resubmission), UTC
+        updatedAt:
+          type: string
+          format: date-time
+          description: Moment of the last change, UTC
+        receiptDeadline:
+          type: string
+          format: date-time
+          description: 24 hours after `submittedAt`. If nobody received the referral by then, an alert is raised once.
+    HistoryEntry:
+      type: object
+      required: [action, toStatus, version, actorSubject, actorRole, facilityId, occurredAt]
+      properties:
+        action:
+          $ref: '#/components/schemas/HistoryAction'
+        fromStatus:
+          $ref: '#/components/schemas/ReferralStatus'
+        toStatus:
+          $ref: '#/components/schemas/ReferralStatus'
+        version:
+          type: integer
+          minimum: 1
+        actorSubject:
+          type: string
+        actorRole:
+          type: string
+          enum: [ORIGINATING_PHYSICIAN, ORIGINATING_COORDINATOR, RECEIVING_COORDINATOR]
+        facilityId:
+          $ref: '#/components/schemas/FacilityId'
+        reason:
+          type: string
+          description: Present only on RETURNED entries, and never for a PATIENT
+        occurredAt:
+          type: string
+          format: date-time
+    ReferralDetail:
+      allOf:
+        - $ref: '#/components/schemas/Referral'
+        - type: object
+          required: [history]
+          properties:
+            history:
+              type: array
+              description: Oldest first. Resubmissions add entries; none is removed.
+              items:
+                $ref: '#/components/schemas/HistoryEntry'
+    ReferralPage:
+      type: object
+      required: [items, page, size, totalItems]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Referral'
+        page:
+          type: integer
+        size:
+          type: integer
+        totalItems:
+          type: integer
+          format: int64
+    Problem:
+      type: object
+      description: Problem details (RFC 9457). The detail never reveals database or token internals.
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+          example: Conflict
+        status:
+          type: integer
+          example: 409
+        detail:
+          type: string
+          example: The referral is in status SUBMITTED and cannot be accepted
+  responses:
+    ReferralChanged:
+      description: The referral after the change
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ReferralDetail'
+    BadRequest:
+      description: A field is missing, has a wrong value or is not allowed, or the destination cannot receive the referral
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: The token is missing, expired or not valid
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: The token is valid but the role or the facility of the caller is not allowed
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: There is no referral with that id (or, for a query, the caller may not see it)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: The referral is in a status that does not allow this operation, or it changed at the same time
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unavailable:
+      description: A dependency (database, read model or MS-02) does not answer. Nothing was changed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
