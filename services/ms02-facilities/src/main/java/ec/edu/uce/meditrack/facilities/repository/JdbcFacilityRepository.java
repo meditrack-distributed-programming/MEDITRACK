@@ -2,12 +2,16 @@ package ec.edu.uce.meditrack.facilities.repository;
 
 import ec.edu.uce.meditrack.facilities.model.CareLevel;
 import ec.edu.uce.meditrack.facilities.model.Facility;
+import ec.edu.uce.meditrack.facilities.model.FacilityAlreadyExistsException;
+import ec.edu.uce.meditrack.facilities.model.FacilityChanges;
 import ec.edu.uce.meditrack.facilities.model.FacilityFilter;
 import ec.edu.uce.meditrack.facilities.model.FacilityStoreUnavailableException;
+import ec.edu.uce.meditrack.facilities.model.NewFacility;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.core.simple.JdbcClient.StatementSpec;
@@ -77,6 +81,74 @@ class JdbcFacilityRepository implements FacilityRepository {
                     .param("id", id)
                     .query(FACILITY)
                     .optional();
+        } catch (DataAccessException e) {
+            throw new FacilityStoreUnavailableException(e);
+        }
+    }
+
+    @Override
+    public Facility insert(NewFacility facility) {
+        try {
+            return jdbc.sql("INSERT INTO facilities (id, name, network_id, care_level, "
+                            + "traumatology_enabled) VALUES (:id, :name, :networkId, :careLevel, "
+                            + ":traumatologyEnabled) RETURNING " + COLUMNS)
+                    .param("id", facility.id())
+                    .param("name", facility.name())
+                    .param("networkId", facility.networkId())
+                    .param("careLevel", facility.careLevel().name())
+                    .param("traumatologyEnabled", facility.traumatologyEnabled())
+                    .query(FACILITY)
+                    .single();
+        } catch (DuplicateKeyException e) {
+            throw new FacilityAlreadyExistsException();
+        } catch (DataAccessException e) {
+            throw new FacilityStoreUnavailableException(e);
+        }
+    }
+
+    @Override
+    public Optional<Facility> update(String id, FacilityChanges changes) {
+        // Only fixed text is appended; the values are bound below
+        List<String> assignments = new ArrayList<>();
+        if (changes.name() != null) {
+            assignments.add("name = :name");
+        }
+        if (changes.networkId() != null) {
+            assignments.add("network_id = :networkId");
+        }
+        if (changes.careLevel() != null) {
+            assignments.add("care_level = :careLevel");
+        }
+        if (changes.traumatologyEnabled() != null) {
+            assignments.add("traumatology_enabled = :traumatologyEnabled");
+        }
+        if (changes.active() != null) {
+            assignments.add("active = :active");
+        }
+        if (assignments.isEmpty()) {
+            return findById(id);
+        }
+        assignments.add("updated_at = now()");
+        try {
+            StatementSpec statement = jdbc.sql("UPDATE facilities SET "
+                            + String.join(", ", assignments) + " WHERE id = :id RETURNING " + COLUMNS)
+                    .param("id", id);
+            if (changes.name() != null) {
+                statement = statement.param("name", changes.name());
+            }
+            if (changes.networkId() != null) {
+                statement = statement.param("networkId", changes.networkId());
+            }
+            if (changes.careLevel() != null) {
+                statement = statement.param("careLevel", changes.careLevel().name());
+            }
+            if (changes.traumatologyEnabled() != null) {
+                statement = statement.param("traumatologyEnabled", changes.traumatologyEnabled());
+            }
+            if (changes.active() != null) {
+                statement = statement.param("active", changes.active());
+            }
+            return statement.query(FACILITY).optional();
         } catch (DataAccessException e) {
             throw new FacilityStoreUnavailableException(e);
         }

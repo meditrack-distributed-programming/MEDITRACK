@@ -1,5 +1,6 @@
 package ec.edu.uce.meditrack.facilities.controller;
 
+import ec.edu.uce.meditrack.facilities.model.FacilityAlreadyExistsException;
 import ec.edu.uce.meditrack.facilities.model.FacilityNotFoundException;
 import ec.edu.uce.meditrack.facilities.model.FacilityStoreUnavailableException;
 import org.slf4j.Logger;
@@ -19,6 +20,11 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(FacilityNotFoundException.class)
     ProblemDetail facilityNotFound(FacilityNotFoundException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "Facility not found");
+    }
+
+    @ExceptionHandler(FacilityAlreadyExistsException.class)
+    ProblemDetail facilityAlreadyExists(FacilityAlreadyExistsException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "Facility already exists");
     }
 
     @ExceptionHandler(FacilityStoreUnavailableException.class)
