@@ -27,6 +27,7 @@ env:
 
 jobs:
   scope:
+    name: Detect changed areas
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -42,6 +43,7 @@ jobs:
         run: bash .github/scripts/delivered-parts.sh >> "$GITHUB_OUTPUT"
 
   lint:
+    name: Lint and static checks (web, services, Terraform, shell)
     needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -71,6 +73,7 @@ jobs:
         run: for script in $(git ls-files '*.sh'); do bash -n "$script"; done
 
   build:
+    name: Build web client and service jars
     needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -97,6 +100,7 @@ jobs:
           retention-days: 1
 
   unit-tests:
+    name: Unit tests (JUnit and Vitest)
     needs: [scope, lint, build]
     if: needs.scope.outputs.web == 'true' || needs.scope.outputs.services != ''
     runs-on: ubuntu-latest
@@ -123,6 +127,7 @@ jobs:
           if-no-files-found: ignore
 
   functional-tests:
+    name: Functional tests (JUnit and Testcontainers)
     needs: [scope, lint, build]
     if: needs.scope.outputs.services != ''
     runs-on: ubuntu-latest
@@ -145,6 +150,7 @@ jobs:
           if-no-files-found: ignore
 
   e2e-tests:
+    name: End-to-end tests (Playwright)
     needs: [scope, lint, build]
     if: needs.scope.outputs.system == 'true'
     runs-on: ubuntu-latest
@@ -170,6 +176,7 @@ jobs:
           if-no-files-found: ignore
 
   usability-tests:
+    name: Usability tests (Playwright and axe)
     needs: [scope, lint, build]
     if: needs.scope.outputs.web == 'true'
     runs-on: ubuntu-latest
@@ -193,6 +200,7 @@ jobs:
           if-no-files-found: ignore
 
   load-tests:
+    name: Load tests (JMeter)
     needs: [scope, lint, build]
     if: needs.scope.outputs.system == 'true'
     runs-on: ubuntu-latest
@@ -211,6 +219,7 @@ jobs:
           if-no-files-found: ignore
 
   stress-tests:
+    name: Stress tests (k6)
     needs: [scope, lint, build]
     if: needs.scope.outputs.system == 'true'
     runs-on: ubuntu-latest
