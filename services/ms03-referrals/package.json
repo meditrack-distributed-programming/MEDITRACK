@@ -1,0 +1,12 @@
+{
+  "name": "meditrack-ms03-referrals",
+  "version": "0.0.0",
+  "private": true,
+  "description": "MediTrack MS-03 referral management service (Gradle project; this file only lets Turborepo run it)",
+  "scripts": {
+    "build": "node ../../scripts/gradle.cjs :services:ms03-referrals:bootJar",
+    "test": "node ../../scripts/gradle.cjs :services:ms03-referrals:test",
+    "test:unit": "node ../../scripts/gradle.cjs :services:ms03-referrals:unitTest",
+    "test:functional": "node ../../scripts/gradle.cjs :services:ms03-referrals:functionalTest"
+  }
+}
