@@ -40,3 +40,8 @@ dependencies {
     testImplementation 'org.testcontainers:testcontainers-postgresql'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
+
+// The contract test reads openapi.yaml, so a change to the file must run the tests again
+tasks.withType(Test).configureEach {
+    inputs.file('openapi.yaml').withPropertyName('openApiContract')
+}
