@@ -1,0 +1,12 @@
+{
+  "name": "meditrack-ms02-facilities",
+  "version": "0.0.0",
+  "private": true,
+  "description": "MediTrack MS-02 healthcare facilities service (Gradle project; this file only lets Turborepo run it)",
+  "scripts": {
+    "build": "node ../../scripts/gradle.cjs :services:ms02-facilities:bootJar",
+    "test": "node ../../scripts/gradle.cjs :services:ms02-facilities:test",
+    "test:unit": "node ../../scripts/gradle.cjs :services:ms02-facilities:unitTest",
+    "test:functional": "node ../../scripts/gradle.cjs :services:ms02-facilities:functionalTest"
+  }
+}

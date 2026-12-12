@@ -13,4 +13,5 @@ pluginManagement {
 rootProject.name = 'meditrack'
 
 include ':services:ms01-identity'
+include ':services:ms02-facilities'
 include ':services:ms06-notifications'
