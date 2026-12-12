@@ -1,0 +1,38 @@
+spring:
+  application:
+    name: ms02-facilities
+
+server:
+  port: ${SERVER_PORT:8082}
+
+meditrack:
+  tokens:
+    # Public keys of MS-01; the tokens themselves are checked locally
+    jwks-uri: ${MS01_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+    issuer: ${JWT_ISSUER:meditrack-ms01}
+    audience: ${JWT_AUDIENCE:meditrack-api}
+    connect-timeout: 2s
+    read-timeout: 3s
+
+logging:
+  structured:
+    format:
+      # One JSON object per line
+      console: ${LOG_FORMAT:logstash}
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:true}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
