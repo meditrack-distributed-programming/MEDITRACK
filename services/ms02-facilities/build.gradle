@@ -13,6 +13,8 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    // Checks the body of the requests that change the catalog
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
     // Verifies the access tokens of MS-01 with its public keys
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
 
