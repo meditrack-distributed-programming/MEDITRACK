@@ -5,6 +5,7 @@ import ec.edu.uce.meditrack.referrals.domain.FacilityId;
 import ec.edu.uce.meditrack.referrals.ports.out.CatalogFacility;
 import ec.edu.uce.meditrack.referrals.ports.out.FacilityCatalogPort;
 import ec.edu.uce.meditrack.referrals.ports.out.FacilityCatalogUnavailableException;
+import java.net.SocketTimeoutException;
 import java.util.Optional;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -13,6 +14,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
@@ -59,10 +61,31 @@ class RestFacilityCatalog implements FacilityCatalogPort {
             if (e.getStatusCode() == HttpStatus.NOT_FOUND) {
                 return Optional.empty();
             }
-            throw new FacilityCatalogUnavailableException(
-                    "The catalog refused the request: " + e.getStatusCode().value(), e);
+            throw new Refused("The catalog refused the request: " + e.getStatusCode().value(), e);
+        } catch (ResourceAccessException e) {
+            if (e.getCause() instanceof SocketTimeoutException) {
+                throw new TimedOut("The catalog took too long to answer", e);
+            }
+            throw new FacilityCatalogUnavailableException("The catalog is not reachable", e);
         } catch (RestClientException e) {
-            throw new FacilityCatalogUnavailableException("The catalog did not answer", e);
+            throw new FacilityCatalogUnavailableException("The catalog answered with a failure", e);
+        }
+    }
+
+    /**
+     * MS-02 answered 4xx (for example, it refused the token). MS-02 is alive, so this does not count
+     * as a failure of the circuit breaker and it is never tried again.
+     */
+    static final class Refused extends FacilityCatalogUnavailableException {
+        Refused(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    /** MS-02 did not answer in time. It counts as a failure but it is not tried again. */
+    static final class TimedOut extends FacilityCatalogUnavailableException {
+        TimedOut(String message, Throwable cause) {
+            super(message, cause);
         }
     }
 
