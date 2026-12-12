@@ -1,6 +1,19 @@
 spring:
   application:
     name: ms02-facilities
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5434/ms02}
+    username: ${DB_USERNAME:ms02}
+    password: ${DB_PASSWORD:}
+    hikari:
+      # Time budget of the database: 3 seconds to connect and 5 per statement
+      connection-timeout: 3000
+      connection-init-sql: SET statement_timeout = '5s'
+      data-source-properties:
+        connectTimeout: 3
+  flyway:
+    # Add classpath:db/seed to load the synthetic facilities
+    locations: ${FLYWAY_LOCATIONS:classpath:db/migration}
 
 server:
   port: ${SERVER_PORT:8082}

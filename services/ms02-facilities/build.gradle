@@ -16,6 +16,12 @@ dependencies {
     // Verifies the access tokens of MS-01 with its public keys
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
 
+    // PostgreSQL with versioned schema migrations
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    runtimeOnly 'org.flywaydb:flyway-database-postgresql'
+    runtimeOnly 'org.postgresql:postgresql'
+
     // OpenAPI description of the REST API and Swagger UI; this line of releases targets Spring Boot 4.1
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1'
 
@@ -26,5 +32,9 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'com.tngtech.archunit:archunit-junit5:1.5.1'
+    // A temporary PostgreSQL in Docker for the tests that need a database
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
