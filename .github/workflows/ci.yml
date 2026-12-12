@@ -102,25 +102,41 @@ jobs:
   unit-tests:
     name: Unit tests (JUnit and Vitest)
     needs: [scope, lint, build]
-    if: needs.scope.outputs.web == 'true' || needs.scope.outputs.services != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - id: gate
+        name: Check that the code to test is in this branch
+        env:
+          WEB: ${{ needs.scope.outputs.web }}
+          SERVICES: ${{ needs.scope.outputs.services }}
+          SYSTEM: ${{ needs.scope.outputs.system }}
+        run: |
+          if [[ "$WEB" == true || -n "$SERVICES" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Unit tests (JUnit and Vitest)::Nothing to test yet: no service or web client is in this branch yet. This check passes without running tests, and runs them when that code arrives."
+            echo "Unit tests (JUnit and Vitest): nothing to test yet, no service or web client is in this branch yet." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/checkout@v5
+        if: steps.gate.outputs.run == 'true'
       - uses: actions/setup-node@v5
+        if: steps.gate.outputs.run == 'true'
         with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
       - uses: actions/setup-java@v5
-        if: needs.scope.outputs.services != ''
+        if: steps.gate.outputs.run == 'true' && needs.scope.outputs.services != ''
         with: { distribution: temurin, java-version: '21', cache: gradle }
       - run: npm ci
+        if: steps.gate.outputs.run == 'true'
       - name: Backend (JUnit)
-        if: needs.scope.outputs.services != ''
+        if: steps.gate.outputs.run == 'true' && needs.scope.outputs.services != ''
         run: npx turbo run test:unit ${{ needs.scope.outputs.services }} --continue
       - name: Web client (Vitest)
-        if: (success() || failure()) && needs.scope.outputs.web == 'true'
+        if: steps.gate.outputs.run == 'true' && ((success() || failure()) && needs.scope.outputs.web == 'true')
         run: npx turbo run test:unit --filter=meditrack-web
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: steps.gate.outputs.run == 'true' && always()
         with:
           name: unit-test-report
           path: services/*/build/reports/tests/unitTest/
@@ -129,21 +145,39 @@ jobs:
   functional-tests:
     name: Functional tests (JUnit and Testcontainers)
     needs: [scope, lint, build]
-    if: needs.scope.outputs.services != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - id: gate
+        name: Check that the code to test is in this branch
+        env:
+          WEB: ${{ needs.scope.outputs.web }}
+          SERVICES: ${{ needs.scope.outputs.services }}
+          SYSTEM: ${{ needs.scope.outputs.system }}
+        run: |
+          if [[ -n "$SERVICES" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Functional tests (JUnit and Testcontainers)::Nothing to test yet: no service is in this branch yet. This check passes without running tests, and runs them when that code arrives."
+            echo "Functional tests (JUnit and Testcontainers): nothing to test yet, no service is in this branch yet." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/checkout@v5
+        if: steps.gate.outputs.run == 'true'
       - uses: actions/setup-node@v5
+        if: steps.gate.outputs.run == 'true'
         with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
       - uses: actions/setup-java@v5
+        if: steps.gate.outputs.run == 'true'
         with: { distribution: temurin, java-version: '21', cache: gradle }
       - run: npm ci
+        if: steps.gate.outputs.run == 'true'
       # Spring with real PostgreSQL, DynamoDB and directory, started by Testcontainers
       - name: Backend (JUnit + Testcontainers)
+        if: steps.gate.outputs.run == 'true'
         run: npx turbo run test:functional ${{ needs.scope.outputs.services }} --continue --concurrency=1
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: steps.gate.outputs.run == 'true' && always()
         with:
           name: functional-test-report
           path: services/*/build/reports/tests/functionalTest/
@@ -152,22 +186,41 @@ jobs:
   e2e-tests:
     name: End-to-end tests (Playwright)
     needs: [scope, lint, build]
-    if: needs.scope.outputs.system == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - id: gate
+        name: Check that the code to test is in this branch
+        env:
+          WEB: ${{ needs.scope.outputs.web }}
+          SERVICES: ${{ needs.scope.outputs.services }}
+          SYSTEM: ${{ needs.scope.outputs.system }}
+        run: |
+          if [[ "$SYSTEM" == true ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=End-to-end tests (Playwright)::Nothing to test yet: the whole system is not in this branch yet. This check passes without running tests, and runs them when that code arrives."
+            echo "End-to-end tests (Playwright): nothing to test yet, the whole system is not in this branch yet." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/checkout@v5
+        if: steps.gate.outputs.run == 'true'
       - uses: actions/setup-node@v5
+        if: steps.gate.outputs.run == 'true'
         with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
       - run: npm ci
+        if: steps.gate.outputs.run == 'true'
       - uses: actions/download-artifact@v4
+        if: steps.gate.outputs.run == 'true'
         with: { name: service-jars, path: services }
       - run: npx playwright install --with-deps chromium
+        if: steps.gate.outputs.run == 'true'
         working-directory: clients/web
       - name: Business flows against the real system (Playwright)
+        if: steps.gate.outputs.run == 'true'
         run: bash tests/system/run.sh
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: steps.gate.outputs.run == 'true' && always()
         with:
           name: e2e-test-report
           path: |
@@ -178,20 +231,38 @@ jobs:
   usability-tests:
     name: Usability tests (Playwright and axe)
     needs: [scope, lint, build]
-    if: needs.scope.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - id: gate
+        name: Check that the code to test is in this branch
+        env:
+          WEB: ${{ needs.scope.outputs.web }}
+          SERVICES: ${{ needs.scope.outputs.services }}
+          SYSTEM: ${{ needs.scope.outputs.system }}
+        run: |
+          if [[ "$WEB" == true ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Usability tests (Playwright and axe)::Nothing to test yet: the web client is not in this branch yet. This check passes without running tests, and runs them when that code arrives."
+            echo "Usability tests (Playwright and axe): nothing to test yet, the web client is not in this branch yet." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/checkout@v5
+        if: steps.gate.outputs.run == 'true'
       - uses: actions/setup-node@v5
+        if: steps.gate.outputs.run == 'true'
         with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
       - run: npm ci --workspace=meditrack-web --include-workspace-root
+        if: steps.gate.outputs.run == 'true'
       - run: npx playwright install --with-deps chromium
+        if: steps.gate.outputs.run == 'true'
         working-directory: clients/web
       - name: Accessibility, keyboard and phone screens (Playwright + axe)
+        if: steps.gate.outputs.run == 'true'
         run: npx turbo run test:e2e --filter=meditrack-web
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: steps.gate.outputs.run == 'true' && always()
         with:
           name: usability-test-report
           path: |
@@ -202,17 +273,33 @@ jobs:
   load-tests:
     name: Load tests (JMeter)
     needs: [scope, lint, build]
-    if: needs.scope.outputs.system == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - id: gate
+        name: Check that the code to test is in this branch
+        env:
+          WEB: ${{ needs.scope.outputs.web }}
+          SERVICES: ${{ needs.scope.outputs.services }}
+          SYSTEM: ${{ needs.scope.outputs.system }}
+        run: |
+          if [[ "$SYSTEM" == true ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Load tests (JMeter)::Nothing to test yet: the whole system is not in this branch yet. This check passes without running tests, and runs them when that code arrives."
+            echo "Load tests (JMeter): nothing to test yet, the whole system is not in this branch yet." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/checkout@v5
+        if: steps.gate.outputs.run == 'true'
       - uses: actions/download-artifact@v4
+        if: steps.gate.outputs.run == 'true'
         with: { name: service-jars, path: services }
       - name: Load test of the running system (JMeter)
+        if: steps.gate.outputs.run == 'true'
         run: bash tests/load/run-load-test.sh
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: steps.gate.outputs.run == 'true' && always()
         with:
           name: load-test-report
           path: tests/load/results/
@@ -221,17 +308,33 @@ jobs:
   stress-tests:
     name: Stress tests (k6)
     needs: [scope, lint, build]
-    if: needs.scope.outputs.system == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - id: gate
+        name: Check that the code to test is in this branch
+        env:
+          WEB: ${{ needs.scope.outputs.web }}
+          SERVICES: ${{ needs.scope.outputs.services }}
+          SYSTEM: ${{ needs.scope.outputs.system }}
+        run: |
+          if [[ "$SYSTEM" == true ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Stress tests (k6)::Nothing to test yet: the whole system is not in this branch yet. This check passes without running tests, and runs them when that code arrives."
+            echo "Stress tests (k6): nothing to test yet, the whole system is not in this branch yet." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/checkout@v5
+        if: steps.gate.outputs.run == 'true'
       - uses: actions/download-artifact@v4
+        if: steps.gate.outputs.run == 'true'
         with: { name: service-jars, path: services }
       - name: Stress test with a spike of users (k6)
+        if: steps.gate.outputs.run == 'true'
         run: bash tests/stress/run-stress-test.sh
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: steps.gate.outputs.run == 'true' && always()
         with:
           name: stress-test-report
           path: tests/stress/results/
