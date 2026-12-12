@@ -1,0 +1,55 @@
+spring:
+  application:
+    name: ms02-facilities
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5434/ms02}
+    username: ${DB_USERNAME:ms02}
+    password: ${DB_PASSWORD:}
+    hikari:
+      # Time budget of the database: 3 seconds to connect and 5 per statement
+      connection-timeout: 3000
+      connection-init-sql: SET statement_timeout = '5s'
+      data-source-properties:
+        connectTimeout: 3
+  flyway:
+    # Add classpath:db/seed to load the synthetic facilities
+    locations: ${FLYWAY_LOCATIONS:classpath:db/migration}
+  jackson:
+    deserialization:
+      # The contract rejects fields it does not describe, such as a new id in a PATCH
+      fail-on-unknown-properties: true
+
+server:
+  port: ${SERVER_PORT:8082}
+
+meditrack:
+  tokens:
+    # Public keys of MS-01; the tokens themselves are checked locally
+    jwks-uri: ${MS01_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+    issuer: ${JWT_ISSUER:meditrack-ms01}
+    audience: ${JWT_AUDIENCE:meditrack-api}
+    connect-timeout: 2s
+    read-timeout: 3s
+
+logging:
+  structured:
+    format:
+      # One JSON object per line
+      console: ${LOG_FORMAT:logstash}
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:true}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never

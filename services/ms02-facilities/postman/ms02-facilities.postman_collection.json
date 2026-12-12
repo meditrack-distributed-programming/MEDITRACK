@@ -1,0 +1,541 @@
+{
+  "info": {
+    "name": "MediTrack MS-02 Healthcare Facilities",
+    "description": "Run the requests in order. Before the first run set admin_token and patient_token with access tokens issued by MS-01 (login as an ADMIN account and as a patient). The facility created by the run gets a new code every time; clear new_facility_id to start another run.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8082"
+    },
+    {
+      "key": "admin_token",
+      "value": ""
+    },
+    {
+      "key": "patient_token",
+      "value": ""
+    },
+    {
+      "key": "new_facility_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "List the active facilities, ordered by name",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{patient_token}}"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/facilities"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200))",
+              "pm.test('four synthetic facilities by name', () => pm.expect(pm.response.json().items.map(f => f.id)).to.eql([\"clinic-d\", \"center-a\", \"hospital-b\", \"hospital-c\"]))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List only the facilities with traumatology",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{patient_token}}"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/facilities?traumatologyEnabled=true"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200))",
+              "pm.test('hospital-b and hospital-c', () => pm.expect(pm.response.json().items.map(f => f.id)).to.eql([\"hospital-b\", \"hospital-c\"]))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List the facilities of one network",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{patient_token}}"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/facilities?networkId=network-south"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200))",
+              "pm.test('clinic-d and hospital-c', () => pm.expect(pm.response.json().items.map(f => f.id)).to.eql([\"clinic-d\", \"hospital-c\"]))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read one facility",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{patient_token}}"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/facilities/hospital-b"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200))",
+              "const f = pm.response.json()",
+              "pm.test('has every field of the contract', () => pm.expect(Object.keys(f).sort()).to.eql(['active','careLevel','id','name','networkId','traumatologyEnabled']))",
+              "pm.test('is hospital-b', () => pm.expect(f.name).to.eql('Hospital B'))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read a facility that does not exist",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{patient_token}}"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/facilities/hospital-z"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 404', () => pm.response.to.have.status(404))",
+              "pm.test('problem details', () => pm.expect(pm.response.json().detail).to.eql('Facility not found'))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List without a token is refused",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/facilities"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 401', () => pm.response.to.have.status(401))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "A filter that is not true or false is refused",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{patient_token}}"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/facilities?active=maybe"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 400', () => pm.response.to.have.status(400))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "A patient cannot add a facility",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{patient_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/facilities",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"id\":\"clinic-x\",\"name\":\"Clinic X\",\"networkId\":\"network-south\",\"careLevel\":\"PRIMARY\",\"traumatologyEnabled\":false}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 403', () => pm.response.to.have.status(403))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "The admin adds a facility",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/facilities",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"id\":\"{{new_facility_id}}\",\"name\":\"Clinic from Postman\",\"networkId\":\"network-south\",\"careLevel\":\"PRIMARY\",\"traumatologyEnabled\":false}"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// A new code each run, because a facility can never be deleted",
+              "if (!pm.collectionVariables.get('new_facility_id')) { pm.collectionVariables.set('new_facility_id', 'clinic-' + Date.now().toString(36)) }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 201', () => pm.response.to.have.status(201))",
+              "pm.test('is created active', () => pm.expect(pm.response.json().active).to.eql(true))",
+              "pm.test('Location points to it', () => pm.expect(pm.response.headers.get('Location')).to.eql('/api/v1/facilities/' + pm.collectionVariables.get('new_facility_id')))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "The same id again is a conflict",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/facilities",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"id\":\"{{new_facility_id}}\",\"name\":\"Another\",\"networkId\":\"network-south\",\"careLevel\":\"PRIMARY\",\"traumatologyEnabled\":false}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 409', () => pm.response.to.have.status(409))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "A body that breaks the contract is refused",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/facilities",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"id\":\"Bad Id\",\"name\":\"\",\"careLevel\":\"QUATERNARY\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 400', () => pm.response.to.have.status(400))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "The admin changes the name",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/facilities/{{new_facility_id}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"name\":\"Clinic renamed\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200))",
+              "pm.test('only the name changed', () => { const f = pm.response.json(); pm.expect(f.name).to.eql('Clinic renamed'); pm.expect(f.careLevel).to.eql('PRIMARY') })"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "The id cannot be changed",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/facilities/{{new_facility_id}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"id\":\"another-id\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 400', () => pm.response.to.have.status(400))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "A patient cannot change a facility",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{patient_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/facilities/{{new_facility_id}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"active\":false}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 403', () => pm.response.to.have.status(403))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "The admin deactivates the facility",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/facilities/{{new_facility_id}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"active\":false}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200))",
+              "pm.test('is inactive', () => pm.expect(pm.response.json().active).to.eql(false))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "A deactivated facility leaves the default list",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{patient_token}}"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/facilities"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200))",
+              "pm.test('not listed', () => pm.expect(pm.response.json().items.map(f => f.id)).to.not.include(pm.collectionVariables.get('new_facility_id')))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "A deactivated facility can still be read by id",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{patient_token}}"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/facilities/{{new_facility_id}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200))",
+              "pm.test('keeps its name', () => pm.expect(pm.response.json().name).to.eql('Clinic renamed'))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "There is no delete",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_token}}"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/facilities/{{new_facility_id}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('refused', () => pm.expect(pm.response.code).to.be.oneOf([403, 405]))"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

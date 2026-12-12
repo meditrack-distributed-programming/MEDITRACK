@@ -20,22 +20,26 @@ npm=false; has package.json package-lock.json turbo.json && npm=true
 gradle=false; has gradlew settings.gradle build.gradle && gradle=true
 
 filters=() compile=()
-for service in ms01-identity ms06-notifications; do
+declare -A delivered
+for service in ms01-identity ms02-facilities ms06-notifications; do
     found=false
     if [[ $npm == true && $gradle == true ]] && has "services/$service/package.json" "services/$service/Dockerfile"; then
         found=true
         filters+=("--filter=meditrack-$service")
         compile+=(":services:$service:compileJava" ":services:$service:compileTestJava")
     fi
+    delivered[$service]=$found
     note "$service" "$found"
 done
 
 web=false; [[ $npm == true ]] && has clients/web/package.json clients/web/Dockerfile && web=true
 note "web client" "$web"
 
-# The whole system can be started: end-to-end, load and stress tests
+# The whole system can be started: end-to-end, load and stress tests. They start the services that
+# deploy/ci/compose.yml runs (MS-01, MS-06 and the web client). A service that is only tested on its
+# own, such as MS-02 until it joins that file, does not change this.
 system=false
-(( ${#filters[@]} == 2 )) && [[ $web == true ]] &&
+[[ ${delivered[ms01-identity]} == true && ${delivered[ms06-notifications]} == true && $web == true ]] &&
     has deploy/samba-ad/Dockerfile deploy/ci/compose.yml deploy/ci/compose.directory.yml \
         tests/system/run.sh tests/load/run-load-test.sh \
         tests/stress/run-stress-test.sh && system=true

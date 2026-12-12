@@ -1,0 +1,47 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot'
+}
+
+group = 'ec.edu.uce.meditrack'
+version = '0.1.0-SNAPSHOT'
+
+dependencies {
+    // The Spring Boot BOM manages the versions of the libraries below
+    implementation platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
+
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    // Checks the body of the requests that change the catalog
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    // Verifies the access tokens of MS-01 with its public keys
+    implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
+
+    // PostgreSQL with versioned schema migrations
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    runtimeOnly 'org.flywaydb:flyway-database-postgresql'
+    runtimeOnly 'org.postgresql:postgresql'
+
+    // OpenAPI description of the REST API and Swagger UI; this line of releases targets Spring Boot 4.1
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1'
+
+    // Describes the meditrack.* settings to the editor
+    annotationProcessor platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
+    annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    testImplementation 'com.tngtech.archunit:archunit-junit5:1.5.1'
+    // A temporary PostgreSQL in Docker for the tests that need a database
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// The contract test reads openapi.yaml, so a change to the file must run the tests again
+tasks.withType(Test).configureEach {
+    inputs.file('openapi.yaml').withPropertyName('openApiContract')
+}
