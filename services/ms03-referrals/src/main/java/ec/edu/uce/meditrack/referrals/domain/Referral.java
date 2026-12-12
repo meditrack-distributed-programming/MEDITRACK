@@ -97,12 +97,20 @@ public record Referral(
             AuthorizationCode authorizationCode,
             String summary,
             Instant now) {
-        requireRole(physician, ActorRole.ORIGINATING_PHYSICIAN, physician.facilityId(), "send a referral");
+        requireCanSubmit(physician);
         HistoryEntry first = entry(HistoryAction.SUBMITTED, null, ReferralStatus.SUBMITTED, 1,
                 physician, null, now);
         return new Referral(id, patientId, physician.facilityId(), destination, referralType,
                 authorizationCode, summary, ReferralStatus.SUBMITTED, 1, physician.subject(),
                 now, now, List.of(first));
+    }
+
+    /**
+     * Fails with {@link ActionNotAllowedException} unless the actor is a physician. The use case calls
+     * it first, so a person who may not send a referral never causes a call to another service.
+     */
+    public static void requireCanSubmit(Actor physician) {
+        requireRole(physician, ActorRole.ORIGINATING_PHYSICIAN, physician.facilityId(), "send a referral");
     }
 
     /** The coordinator of the destination confirms that the referral arrived. */
