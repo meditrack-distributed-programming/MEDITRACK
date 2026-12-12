@@ -49,8 +49,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * Tokens are checked as MS-01 would issue them, and the roles of the contract are enforced. A small
  * HTTP server plays the key endpoint of MS-01, so the real download of the keys is exercised.
  *
- * <p>The catalog endpoints do not exist yet, so an accepted request answers 404; what these tests
- * check is that security lets it through (not 401 and not 403) or stops it.
+ * <p>What these tests check is only that security lets a request through (not 401 and not 403) or
+ * stops it; the answers of the endpoints are checked in {@code FacilityReadApiTest}. The endpoints
+ * that change the catalog do not exist yet, so an accepted request to them answers 404.
  */
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
