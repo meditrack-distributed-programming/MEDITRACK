@@ -1,0 +1,339 @@
+openapi: 3.0.3
+info:
+  title: MediTrack MS-02 Healthcare Facilities API
+  version: 0.1.0
+  description: |
+    Catalog of the healthcare facilities (hospitals, clinics and health centers) that take part in
+    a referral. MS-03 reads it to know where a patient can be sent, and the web client reads it to
+    fill the destination list.
+
+    **Contract first.** This file is written before the code. The service must answer exactly what
+    is described here, and a test compares the running API with this file.
+
+    **Facility id.** The id is a short readable code such as `center-a`. It is the same value that
+    MS-01 writes in the `facility_id` claim of the token of a staff member, so no translation is
+    needed between services.
+
+    **Network.** Two facilities with the same `networkId` belong to the same network. MS-03 uses it
+    to decide whether a referral is INTERNAL (same network) or EXTERNAL (different networks, which
+    needs an authorization code).
+
+    **Deactivation.** A facility is never deleted. It is deactivated (`active=false`): it stops
+    appearing in the default list, but it can still be read by id so that old referrals keep
+    showing its name.
+
+    **Authentication.** Every operation needs a bearer token issued by MS-01 (RS256, verified with
+    its JWKS). Errors use problem details (RFC 9457), the same format as MS-06.
+  contact:
+    name: MediTrack team
+servers:
+  - url: /
+    description: Same origin as the API gateway
+tags:
+  - name: Facilities
+    description: Read the catalog (any signed-in user or service with `facilities:read`)
+  - name: Facilities administration
+    description: Change the catalog (role ADMIN only)
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/facilities:
+    get:
+      tags: [Facilities]
+      operationId: listFacilities
+      summary: List facilities
+      description: |
+        Returns the facilities ordered by name. By default only active facilities are returned.
+        Allowed: any valid user token, or a service token with the scope `facilities:read`.
+      x-allowed: "any user role, or scope facilities:read"
+      parameters:
+        - name: active
+          in: query
+          description: Which facilities to return. `true` (default) only active ones, `false` only inactive ones.
+          schema:
+            type: boolean
+            default: true
+        - name: traumatologyEnabled
+          in: query
+          description: When present, keep only facilities that do (`true`) or do not (`false`) offer traumatology.
+          schema:
+            type: boolean
+        - name: networkId
+          in: query
+          description: When present, keep only the facilities of that network.
+          schema:
+            type: string
+            maxLength: 40
+      responses:
+        '200':
+          description: The facilities that match, possibly none
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FacilityList'
+              example:
+                items:
+                  - id: hospital-b
+                    name: Hospital B
+                    networkId: network-north
+                    careLevel: SECONDARY
+                    traumatologyEnabled: true
+                    active: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    post:
+      tags: [Facilities administration]
+      operationId: createFacility
+      summary: Add a facility to the catalog
+      description: "Allowed: role ADMIN. The new facility is created active."
+      x-allowed: ADMIN
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFacilityRequest'
+            example:
+              id: clinic-e
+              name: Clinic E
+              networkId: network-south
+              careLevel: PRIMARY
+              traumatologyEnabled: false
+      responses:
+        '201':
+          description: Facility created
+          headers:
+            Location:
+              description: Address of the new facility
+              schema:
+                type: string
+                example: /api/v1/facilities/clinic-e
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Facility'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: A facility with that id already exists
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/facilities/{id}:
+    parameters:
+      - $ref: '#/components/parameters/FacilityId'
+    get:
+      tags: [Facilities]
+      operationId: getFacility
+      summary: Read one facility
+      description: |
+        Active and inactive facilities can be read, so a referral made before a deactivation keeps
+        showing the facility name. Allowed: any valid user token, or a service token with the
+        scope `facilities:read`.
+      x-allowed: "any user role, or scope facilities:read"
+      responses:
+        '200':
+          description: The facility
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Facility'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    patch:
+      tags: [Facilities administration]
+      operationId: updateFacility
+      summary: Change a facility or deactivate it
+      description: |
+        Changes only the fields that are sent. The id never changes. To deactivate, send
+        `active=false`; to bring it back, send `active=true`. There is no delete operation.
+        Allowed: role ADMIN.
+      x-allowed: ADMIN
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateFacilityRequest'
+            example:
+              active: false
+      responses:
+        '200':
+          description: The facility after the change
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Facility'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Access token or service token issued by MS-01. The roles are in the `roles` claim; a
+        service token carries its permissions in the `scope` claim.
+  parameters:
+    FacilityId:
+      name: id
+      in: path
+      required: true
+      description: Facility code, for example `hospital-b`
+      schema:
+        $ref: '#/components/schemas/FacilityId'
+  schemas:
+    FacilityId:
+      type: string
+      description: Lowercase letters, digits and hyphens. Equal to the `facility_id` claim of MS-01.
+      pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+      minLength: 3
+      maxLength: 40
+      example: hospital-b
+    CareLevel:
+      type: string
+      description: Level of care of the facility
+      enum: [PRIMARY, SECONDARY, TERTIARY]
+    Facility:
+      type: object
+      required: [id, name, networkId, careLevel, traumatologyEnabled, active]
+      properties:
+        id:
+          $ref: '#/components/schemas/FacilityId'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          example: Hospital B
+        networkId:
+          type: string
+          description: Facilities with the same value belong to the same network
+          minLength: 1
+          maxLength: 40
+          example: network-north
+        careLevel:
+          $ref: '#/components/schemas/CareLevel'
+        traumatologyEnabled:
+          type: boolean
+          description: True when the facility can receive traumatology referrals
+        active:
+          type: boolean
+          description: False when the facility was deactivated
+    FacilityList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Facility'
+    CreateFacilityRequest:
+      type: object
+      required: [id, name, networkId, careLevel, traumatologyEnabled]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/FacilityId'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        networkId:
+          type: string
+          minLength: 1
+          maxLength: 40
+        careLevel:
+          $ref: '#/components/schemas/CareLevel'
+        traumatologyEnabled:
+          type: boolean
+    UpdateFacilityRequest:
+      type: object
+      description: At least one field must be present. Unknown fields, including `id`, are rejected.
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        networkId:
+          type: string
+          minLength: 1
+          maxLength: 40
+        careLevel:
+          $ref: '#/components/schemas/CareLevel'
+        traumatologyEnabled:
+          type: boolean
+        active:
+          type: boolean
+    Problem:
+      type: object
+      description: Problem details (RFC 9457). The detail never reveals database or token internals.
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+          example: Not Found
+        status:
+          type: integer
+          example: 404
+        detail:
+          type: string
+          example: Facility not found
+  responses:
+    BadRequest:
+      description: A field is missing, has a wrong value or is not allowed
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: The token is missing, expired or not valid
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: The token is valid but the caller is not ADMIN
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: There is no facility with that id
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unavailable:
+      description: The database does not answer. Nothing was changed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
