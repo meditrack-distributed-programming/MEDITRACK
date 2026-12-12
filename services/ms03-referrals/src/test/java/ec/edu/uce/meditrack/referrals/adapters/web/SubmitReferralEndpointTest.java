@@ -39,7 +39,9 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * MS-02. It checks what the physician gets and, above all, what stays in the database.
  */
 @SpringBootTest(properties = {
-    "meditrack.catalog.connect-timeout=500ms", "meditrack.catalog.read-timeout=700ms"})
+    "meditrack.catalog.connect-timeout=500ms", "meditrack.catalog.read-timeout=700ms",
+    // Here the failures of MS-02 are on purpose; a wide window keeps the circuit from opening
+    "meditrack.catalog.circuit-breaker.window-size=100"})
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 @Tag("functional")
