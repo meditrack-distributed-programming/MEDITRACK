@@ -1,7 +1,9 @@
 /*
- * PostgreSQL of MS-01 on Amazon RDS, private to MS-01 and the bastion. The
- * password is generated and kept by Secrets Manager, so it is never written in
- * the code or in the Terraform state.
+ * PostgreSQL on Amazon RDS, private to the task groups of MS-01, MS-02 and MS-03 and to the
+ * bastion. The server was created for MS-01 (its name and its first database keep that name, so
+ * the instance is not replaced); MS-02 and MS-03 get their own database and user on it from
+ * infra/scripts/create-service-databases.sh. The administrator password is generated and kept by
+ * Secrets Manager, so it is never written in the code or in the Terraform state.
  */
 resource "aws_db_subnet_group" "this" {
   name       = "${var.name}-database"
