@@ -124,6 +124,8 @@ locals {
         # The outbox relay publishes the events to Kafka on the private broker host
         KAFKA_BOOTSTRAP_SERVERS = "broker.${local.zone}:9092"
         RECEIPT_WINDOW          = var.receipt_overdue_window
+        # The read model of the queries: OpenSearch on the same private host
+        OPENSEARCH_URL = "http://broker.${local.zone}:9200"
       }
       secrets = {
         DB_USERNAME = "${aws_secretsmanager_secret.this["ms03-database"].arn}:username::"

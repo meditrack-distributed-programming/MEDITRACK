@@ -1,0 +1,46 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "analysis": {
+      "normalizer": {
+        "lowercase": { "type": "custom", "filter": ["lowercase"] }
+      }
+    }
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "referral_id": { "type": "keyword", "normalizer": "lowercase" },
+      "patient_id": { "type": "keyword", "normalizer": "lowercase" },
+      "origin_facility_id": { "type": "keyword", "normalizer": "lowercase" },
+      "destination_facility_id": { "type": "keyword", "normalizer": "lowercase" },
+      "referral_type": { "type": "keyword" },
+      "authorization_code": { "type": "keyword" },
+      "summary": { "type": "text" },
+      "status": { "type": "keyword" },
+      "version": { "type": "integer" },
+      "physician_subject": { "type": "keyword" },
+      "submitted_at": { "type": "date" },
+      "updated_at": { "type": "date" },
+      "receipt_deadline": { "type": "date" },
+      "last_change_micros": { "type": "long" },
+      "history": {
+        "type": "object",
+        "dynamic": "strict",
+        "properties": {
+          "event_id": { "type": "keyword" },
+          "action": { "type": "keyword" },
+          "from_status": { "type": "keyword" },
+          "to_status": { "type": "keyword" },
+          "version": { "type": "integer" },
+          "actor_subject": { "type": "keyword", "index": false },
+          "actor_role": { "type": "keyword" },
+          "facility_id": { "type": "keyword" },
+          "reason": { "type": "keyword", "index": false },
+          "occurred_at": { "type": "date" }
+        }
+      }
+    }
+  }
+}

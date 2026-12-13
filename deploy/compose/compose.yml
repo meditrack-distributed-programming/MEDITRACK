@@ -130,6 +130,9 @@ services:
       # The catalog is another container of this file; in AWS it is the internal load balancer
       MS02_BASE_URL: http://ms02:8082
       MS01_JWKS_URI: ${MS01_JWKS_URI:-http://host.docker.internal:8081/.well-known/jwks.json}
+      # The outbox relay publishes to Kafka; the projector reads the topic and fills OpenSearch
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      OPENSEARCH_URL: http://opensearch:9200
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -143,6 +146,8 @@ services:
       # MS-03 publishes its events to the topic that kafka-init creates
       kafka-init:
         condition: service_completed_successfully
+      opensearch:
+        condition: service_healthy
     restart: unless-stopped
 
   kafka:

@@ -333,6 +333,66 @@
           }
         }
       ]
+    },
+    {
+      "name": "Referral list without a token is refused",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/referrals",
+        "description": "The queries read the read model (OpenSearch), but the token is checked first."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 401\", () => pm.response.to.have.status(401))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Referral search without a token is refused",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/referrals/search?q=PAT-SYN-0001",
+        "description": "Plain text search over the referrals the caller may see."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 401\", () => pm.response.to.have.status(401))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Referral detail without a token is refused",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/referrals/3f6b1c1e-5b0e-4a8e-9d6e-0f6b2a7d9c11",
+        "description": "One referral with its history."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 401\", () => pm.response.to.have.status(401))"
+            ]
+          }
+        }
+      ]
     }
   ]
 }
