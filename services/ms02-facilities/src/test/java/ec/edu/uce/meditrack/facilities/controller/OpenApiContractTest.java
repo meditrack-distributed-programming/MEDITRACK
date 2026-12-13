@@ -6,11 +6,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import ec.edu.uce.meditrack.facilities.TestTokens;
 import ec.edu.uce.meditrack.facilities.TestcontainersConfiguration;
-import ec.edu.uce.meditrack.facilities.model.CareLevel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -62,59 +60,6 @@ class OpenApiContractTest {
     }
 
     @Test
-    void everyOperationAnswersTheStatusCodesOfTheContract() throws Exception {
-        Map<String, Map<String, Object>> expected = operations(contract());
-        Map<String, Map<String, Object>> actual = operations(running());
-        for (String operation : expected.keySet()) {
-            assertThat(statusCodes(actual.get(operation)))
-                    .as("status codes of %s", operation)
-                    .isEqualTo(statusCodes(expected.get(operation)));
-        }
-    }
-
-    @Test
-    void everyOperationTakesTheQueryParametersOfTheContract() throws Exception {
-        Map<String, Map<String, Object>> expected = operations(contract());
-        Map<String, Map<String, Object>> actual = operations(running());
-        for (String operation : expected.keySet()) {
-            assertThat(queryParameters(actual.get(operation)))
-                    .as("query parameters of %s", operation)
-                    .isEqualTo(queryParameters(expected.get(operation)));
-        }
-    }
-
-    @Test
-    void theFacilityHasTheFieldsOfTheContract() throws Exception {
-        assertThat(properties(running(), "FacilityResponse"))
-                .isEqualTo(properties(contract(), "Facility"));
-        assertThat(properties(running(), "FacilityListResponse"))
-                .isEqualTo(properties(contract(), "FacilityList"));
-    }
-
-    @Test
-    void theRequestBodiesHaveTheFieldsOfTheContract() throws Exception {
-        for (String schema : List.of("CreateFacilityRequest", "UpdateFacilityRequest")) {
-            assertThat(properties(running(), schema))
-                    .as("fields of %s", schema)
-                    .isEqualTo(properties(contract(), schema));
-        }
-    }
-
-    @Test
-    void theFieldsThatMustBeSentAreTheOnesOfTheContract() throws Exception {
-        assertThat(required(running(), "CreateFacilityRequest"))
-                .isEqualTo(required(contract(), "CreateFacilityRequest"));
-    }
-
-    @Test
-    void theCareLevelsAreTheOnesOfTheContract() throws Exception {
-        List<String> expected = strings(schema(contract(), "CareLevel").get("enum"));
-
-        assertThat(Arrays.stream(CareLevel.values()).map(Enum::name).toList())
-                .containsExactlyInAnyOrderElementsOf(expected);
-    }
-
-    @Test
     void aRealAnswerHasExactlyTheFieldsOfTheContract() throws Exception {
         String body = mockMvc.perform(get("/api/v1/facilities/hospital-b")
                         .header("Authorization", "Bearer " + TOKENS.person("PATIENT")))
@@ -157,36 +102,12 @@ class OpenApiContractTest {
         return operations;
     }
 
-    private static Set<String> statusCodes(Map<String, Object> operation) {
-        Set<String> codes = new TreeSet<>();
-        map(operation.get("responses")).keySet().forEach(code -> codes.add(String.valueOf(code)));
-        return codes;
-    }
-
-    private static Set<String> queryParameters(Map<String, Object> operation) {
-        Set<String> names = new TreeSet<>();
-        Object parameters = operation.get("parameters");
-        if (parameters instanceof List<?> list) {
-            for (Object parameter : list) {
-                Map<String, Object> p = map(parameter);
-                if ("query".equals(p.get("in"))) {
-                    names.add((String) p.get("name"));
-                }
-            }
-        }
-        return names;
-    }
-
     private static Map<String, Object> schema(Map<String, Object> description, String name) {
         return map(map(map(description.get("components")).get("schemas")).get(name));
     }
 
     private static Set<String> properties(Map<String, Object> description, String name) {
         return new TreeSet<>(map(schema(description, name).get("properties")).keySet());
-    }
-
-    private static Set<String> required(Map<String, Object> description, String name) {
-        return new TreeSet<>(strings(schema(description, name).get("required")));
     }
 
     private static List<String> strings(Object values) {

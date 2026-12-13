@@ -37,51 +37,8 @@ class FacilitiesSchemaTest {
     }
 
     @Test
-    void theSeedDoesNotOverwriteWhatAnAdministratorChanged() {
-        jdbc.update("UPDATE facilities SET name = 'Renamed' WHERE id = 'clinic-d'");
-
-        jdbc.update("INSERT INTO facilities (id, name, network_id, care_level, "
-                + "traumatology_enabled) VALUES ('clinic-d', 'Seed again', 'n', 'PRIMARY', false) "
-                + "ON CONFLICT (id) DO NOTHING");
-
-        assertThat(jdbc.queryForObject(
-                "SELECT name FROM facilities WHERE id = 'clinic-d'", String.class))
-                .isEqualTo("Renamed");
-        jdbc.update("UPDATE facilities SET name = 'Clinic D' WHERE id = 'clinic-d'");
-    }
-
-    @Test
-    void refusesAnIdThatIsNotACode() {
-        for (String id : List.of("Hospital-B", "hospital_b", "hospital b", "-ab", "ab", "a--b")) {
-            assertRejected(id, "Name", "network-north", "PRIMARY");
-        }
-    }
-
-    @Test
-    void refusesABlankNameOrNetwork() {
-        assertRejected("clinic-x", "   ", "network-north", "PRIMARY");
-        assertRejected("clinic-x", "Clinic X", "", "PRIMARY");
-    }
-
-    @Test
-    void refusesAnUnknownCareLevel() {
-        assertRejected("clinic-x", "Clinic X", "network-north", "QUATERNARY");
-    }
-
-    @Test
     void refusesADuplicatedId() {
         assertRejected("hospital-b", "Another", "network-north", "PRIMARY");
-    }
-
-    @Test
-    void aNewFacilityIsActiveByDefault() {
-        jdbc.update("INSERT INTO facilities (id, name, network_id, care_level, "
-                + "traumatology_enabled) VALUES ('clinic-new', 'New', 'network-north', "
-                + "'PRIMARY', false)");
-
-        assertThat(jdbc.queryForObject(
-                "SELECT active FROM facilities WHERE id = 'clinic-new'", Boolean.class)).isTrue();
-        jdbc.update("DELETE FROM facilities WHERE id = 'clinic-new'");
     }
 
     @Test

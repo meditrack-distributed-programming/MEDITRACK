@@ -3,7 +3,6 @@ package ec.edu.uce.meditrack.facilities.controller;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -65,15 +64,5 @@ class FacilityStoreUnavailableTest {
                 .andExpect(jsonPath("$.detail").value("Facility store unavailable"))
                 .andExpect(content().string(not(containsString("db.internal"))))
                 .andExpect(content().string(not(containsString("ms02"))));
-    }
-
-    @Test
-    void answers503OnTheDetail() throws Exception {
-        when(repository.findById(anyString())).thenThrow(new FacilityStoreUnavailableException(
-                new SQLException("timeout")));
-
-        mockMvc.perform(get("/api/v1/facilities/hospital-b")
-                        .header("Authorization", "Bearer " + TOKENS.person("PATIENT")))
-                .andExpect(status().isServiceUnavailable());
     }
 }

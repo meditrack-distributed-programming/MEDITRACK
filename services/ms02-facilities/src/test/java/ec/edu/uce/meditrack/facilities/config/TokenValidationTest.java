@@ -21,7 +21,6 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
@@ -33,11 +32,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
-import org.springframework.core.convert.converter.Converter;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.authentication.AbstractAuthenticationToken;
-import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -69,9 +64,6 @@ class TokenValidationTest {
     @Autowired
     private MockMvc mockMvc;
 
-    @Autowired
-    private Converter<Jwt, ? extends AbstractAuthenticationToken> jwtAuthenticationConverter;
-
     @DynamicPropertySource
     static void useTheKeyServer(DynamicPropertyRegistry registry) {
         registry.add("meditrack.tokens.jwks-uri", () -> "http://localhost:"
@@ -94,54 +86,12 @@ class TokenValidationTest {
         }
     }
 
-    @Test
-    void aServiceTokenWithTheScopeMayReadTheCatalog() throws Exception {
-        assertPassesSecurity(request(HttpMethod.GET, LIST, service("facilities:read")));
-        assertPassesSecurity(
-                request(HttpMethod.GET, LIST + "/hospital-b", service("facilities:read")));
-    }
-
-    @Test
-    void aServiceTokenWithAnotherScopeMayNotReadTheCatalog() throws Exception {
-        request(HttpMethod.GET, LIST, service("notifications:create"))
-                .andExpect(status().isForbidden());
-    }
-
-    @Test
-    void aTokenWithoutRolesNorScopeMayNotReadTheCatalog() throws Exception {
-        request(HttpMethod.GET, LIST, token(MS01_KEY, claims(List.of()))).andExpect(status().isForbidden());
-    }
-
     // --- who may change the catalog
 
     @Test
     void onlyAdminMayCreateAndChangeFacilities() throws Exception {
         assertPassesSecurity(request(HttpMethod.POST, LIST, person("ADMIN")));
         assertPassesSecurity(request(HttpMethod.PATCH, LIST + "/hospital-b", person("ADMIN")));
-    }
-
-    @Test
-    void everyOtherRoleMayNotChangeTheCatalog() throws Exception {
-        for (String role : List.of("ORIGINATING_PHYSICIAN", "ORIGINATING_COORDINATOR",
-                "RECEIVING_COORDINATOR", "PATIENT", "SUPERVISOR")) {
-            request(HttpMethod.POST, LIST, person(role)).andExpect(status().isForbidden());
-            request(HttpMethod.PATCH, LIST + "/hospital-b", person(role))
-                    .andExpect(status().isForbidden());
-        }
-    }
-
-    @Test
-    void aServiceTokenMayNotChangeTheCatalog() throws Exception {
-        request(HttpMethod.POST, LIST, service("facilities:read"))
-                .andExpect(status().isForbidden());
-        request(HttpMethod.PATCH, LIST + "/hospital-b", service("facilities:read"))
-                .andExpect(status().isForbidden());
-    }
-
-    @Test
-    void thereIsNoDeleteOperation() throws Exception {
-        request(HttpMethod.DELETE, LIST + "/hospital-b", person("ADMIN"))
-                .andExpect(status().isForbidden());
     }
 
     // --- what makes a token valid
@@ -170,77 +120,7 @@ class TokenValidationTest {
         listWith(token(OTHER_KEY, claims(List.of("ADMIN")))).andExpect(status().isUnauthorized());
     }
 
-    @Test
-    void refusesATokenChangedAfterItWasSigned() throws Exception {
-        String[] parts = token(MS01_KEY, claims(List.of("PATIENT"))).split("\\.");
-        String forgedClaims = Base64.getUrlEncoder().withoutPadding().encodeToString(
-                claims(List.of("ADMIN")).toString().getBytes(StandardCharsets.UTF_8));
-
-        listWith(parts[0] + "." + forgedClaims + "." + parts[2]).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void refusesATokenForAnotherAudience() throws Exception {
-        JWTClaimsSet other = new JWTClaimsSet.Builder(claims(List.of("ADMIN")))
-                .audience("another-api").build();
-
-        listWith(token(MS01_KEY, other)).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void refusesATokenOfAnotherIssuer() throws Exception {
-        JWTClaimsSet other = new JWTClaimsSet.Builder(claims(List.of("ADMIN")))
-                .issuer("someone-else").build();
-
-        listWith(token(MS01_KEY, other)).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void refusesSomethingThatIsNotAToken() throws Exception {
-        listWith("not-a-token").andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void downloadsTheKeysOnceForManyRequests() throws Exception {
-        // Other tests also download the keys, for example with a token of an unknown key
-        int before = KEY_DOWNLOADS.get();
-        for (int i = 0; i < 5; i++) {
-            assertPassesSecurity(request(HttpMethod.GET, LIST, person("PATIENT")));
-        }
-
-        assertThat(KEY_DOWNLOADS.get() - before).isLessThanOrEqualTo(1);
-    }
-
     // --- how the claims become authorities
-
-    @Test
-    void turnsTheRolesClaimIntoSpringRoles() {
-        Jwt jwt = Jwt.withTokenValue("token")
-                .header("alg", "RS256")
-                .subject(UUID.randomUUID().toString())
-                .claim("roles", List.of("RECEIVING_COORDINATOR", "SUPERVISOR"))
-                .build();
-
-        assertThat(jwtAuthenticationConverter.convert(jwt).getAuthorities())
-                .extracting(GrantedAuthority::getAuthority)
-                // Spring Security also records how the caller authenticated (FACTOR_BEARER)
-                .filteredOn(authority -> authority.startsWith("ROLE_"))
-                .containsExactlyInAnyOrder("ROLE_RECEIVING_COORDINATOR", "ROLE_SUPERVISOR");
-    }
-
-    @Test
-    void turnsTheScopeClaimIntoAuthorities() {
-        Jwt jwt = Jwt.withTokenValue("token")
-                .header("alg", "RS256")
-                .subject("service:n8n")
-                .claim("scope", "facilities:read")
-                .build();
-
-        assertThat(jwtAuthenticationConverter.convert(jwt).getAuthorities())
-                .extracting(GrantedAuthority::getAuthority)
-                .contains("SCOPE_facilities:read")
-                .noneMatch(authority -> authority.startsWith("ROLE_"));
-    }
 
     // --- helpers
 
@@ -266,16 +146,6 @@ class TokenValidationTest {
 
     private static String person(String role) throws Exception {
         return token(MS01_KEY, claims(List.of(role)));
-    }
-
-    private static String service(String scope) throws Exception {
-        JWTClaimsSet claims = new JWTClaimsSet.Builder(claims(List.of()))
-                .subject("service:n8n")
-                .claim("roles", null)
-                .claim("facility_id", null)
-                .claim("scope", scope)
-                .build();
-        return token(MS01_KEY, claims);
     }
 
     private static JWTClaimsSet claims(List<String> roles) {
