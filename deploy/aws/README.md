@@ -28,7 +28,7 @@ creates the secrets empty.
 | Secret | Who writes it |
 | --- | --- |
 | Database administrator | Amazon RDS |
-| `meditrack-<env>/signing-key`, `/automation` | `infra/scripts/seed-secrets.sh`, once |
+| `meditrack-<env>/signing-key`, `/automation`, `/ms02-database`, `/ms03-database` | `infra/scripts/seed-secrets.sh`, once; the database users are created from them by `infra/scripts/create-service-databases.sh`, which the workflow runs on the bastion before the services start |
 | `meditrack-<env>/directory` | `directory/deploy-directory.sh`, from the directory |
 | AWS credentials of GitHub Actions | Secrets of the GitHub environment |
 
