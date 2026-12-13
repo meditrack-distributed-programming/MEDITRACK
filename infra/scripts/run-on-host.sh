@@ -3,6 +3,7 @@
 # are handed over through the private artifacts bucket. Waits for the result and prints it.
 #
 # Usage: run-on-host.sh <instance id> <artifacts bucket> <local folder> <script> [arguments...]
+# WAIT_FOR_DOCKER=false skips the wait for Docker, for a host that does not run containers (the bastion).
 set -euo pipefail
 
 readonly INSTANCE="$1" BUCKET="$2" FOLDER="$3" SCRIPT="$4"
@@ -20,13 +21,15 @@ for _ in $(seq 1 40); do
 done
 [[ "$online" == Online ]] || { echo "::error::$INSTANCE is not registered in Systems Manager"; exit 1; }
 
+wait_for_docker='for i in $(seq 1 60); do docker compose version >/dev/null 2>&1 && break; sleep 10; done'
+[[ "${WAIT_FOR_DOCKER:-true}" == true ]] || wait_for_docker=':'
 arguments=""
 for argument in "$@"; do arguments+=" $(printf '%q' "$argument")"; done
-parameters="$(jq -n --arg bucket "$BUCKET" --arg prefix "$prefix" --arg run "bash /opt/meditrack/$SCRIPT$arguments" '{
+parameters="$(jq -n --arg bucket "$BUCKET" --arg prefix "$prefix" --arg wait "$wait_for_docker" --arg run "bash /opt/meditrack/$SCRIPT$arguments" '{
     executionTimeout: ["1800"],
     commands: [
         "set -eu",
-        "for i in $(seq 1 60); do docker compose version >/dev/null 2>&1 && break; sleep 10; done",
+        $wait,
         "install -d -m 700 /opt/meditrack",
         "aws s3 sync s3://\($bucket)/\($prefix) /opt/meditrack --only-show-errors",
         $run
