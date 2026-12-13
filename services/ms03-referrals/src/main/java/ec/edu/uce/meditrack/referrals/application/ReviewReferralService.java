@@ -5,6 +5,7 @@ import ec.edu.uce.meditrack.referrals.domain.HistoryEntry;
 import ec.edu.uce.meditrack.referrals.domain.Referral;
 import ec.edu.uce.meditrack.referrals.domain.ReferralNotFoundException;
 import ec.edu.uce.meditrack.referrals.ports.in.AcceptReferral;
+import ec.edu.uce.meditrack.referrals.ports.in.CloseReferral;
 import ec.edu.uce.meditrack.referrals.ports.in.ReceiveReferral;
 import ec.edu.uce.meditrack.referrals.ports.in.ReturnReferral;
 import ec.edu.uce.meditrack.referrals.ports.out.EventOutbox;
@@ -21,15 +22,15 @@ import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
 /**
- * What the destination does with a referral it was sent: confirm that it arrived, accept it or
- * return it. The three work the same way, so they share {@link #change}: read the referral, ask it
- * to do the action (it checks who asks and the status), and write the new state and its event
- * together, or not at all.
+ * What happens to a referral after it is sent: the destination confirms that it arrived, accepts it
+ * or returns it, and the origin closes it once accepted. The four work the same way, so they share
+ * {@link #change}: read the referral, ask it to do the action (it checks who asks and the status),
+ * and write the new state and its event together, or not at all.
  *
  * <p>If somebody else changes the referral between the read and the write, the store refuses the
  * write and nothing is stored.
  */
-public final class ReviewReferralService implements ReceiveReferral, AcceptReferral, ReturnReferral {
+public final class ReviewReferralService implements ReceiveReferral, AcceptReferral, ReturnReferral, CloseReferral {
 
     private final ReferralRepository referrals;
     private final EventOutbox outbox;
@@ -67,6 +68,12 @@ public final class ReviewReferralService implements ReceiveReferral, AcceptRefer
             Actor coordinator, UUID referralId, String reason, String correlationId) {
         return change(referralId, coordinator, correlationId, ReferralEventType.RETURNED,
                 (referral, now) -> referral.returnForCorrection(coordinator, reason, now));
+    }
+
+    @Override
+    public Referral close(Actor coordinator, UUID referralId, String correlationId) {
+        return change(referralId, coordinator, correlationId, ReferralEventType.CLOSED,
+                (referral, now) -> referral.close(coordinator, now));
     }
 
     private Referral change(

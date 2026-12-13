@@ -151,8 +151,7 @@ public record Referral(
             AuthorizationCode authorizationCode,
             String summary,
             Instant now) {
-        requireRole(physician, ActorRole.ORIGINATING_PHYSICIAN, originFacilityId, "resubmit a referral");
-        requireStatus(HistoryAction.RESUBMITTED, ReferralStatus.RETURNED);
+        requireCanResubmit(physician);
         int next = version + 1;
         List<HistoryEntry> longer = new ArrayList<>(history);
         longer.add(entry(HistoryAction.RESUBMITTED, status, ReferralStatus.SUBMITTED, next,
@@ -163,6 +162,16 @@ public record Referral(
                 authorizationCode != null ? authorizationCode : this.authorizationCode,
                 summary != null ? summary : this.summary,
                 ReferralStatus.SUBMITTED, next, physicianSubject, now, now, longer);
+    }
+
+    /**
+     * Fails unless the actor is a physician of the origin and the referral is RETURNED. The use case
+     * calls it before it asks the catalog anything, so a person who may not resubmit never causes a
+     * call to another service.
+     */
+    public void requireCanResubmit(Actor physician) {
+        requireRole(physician, ActorRole.ORIGINATING_PHYSICIAN, originFacilityId, "resubmit a referral");
+        requireStatus(HistoryAction.RESUBMITTED, ReferralStatus.RETURNED);
     }
 
     /** The coordinator of the origin closes an accepted referral. Nothing can change afterwards. */
