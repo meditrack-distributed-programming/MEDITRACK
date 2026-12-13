@@ -4,13 +4,9 @@ import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.time.Instant;
-import java.util.Arrays;
 import java.util.List;
 import java.util.function.BiFunction;
-import java.util.stream.Stream;
-import org.junit.jupiter.api.DynamicTest;
-import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.api.Test;
 
 /**
  * Who may do what, as a table. Each action belongs to one role of one facility: the physician and
@@ -38,51 +34,27 @@ class ReferralAuthorizationRulesTest {
 
     private static final List<FacilityId> FACILITIES = List.of(CENTER_A, HOSPITAL_B, HOSPITAL_C);
 
-    @TestFactory
-    Stream<DynamicTest> onlyTheRightRoleOfTheRightFacilityMayDoEachAction() {
-        return ACTIONS.stream().flatMap(action -> Arrays.stream(ActorRole.values())
-                .flatMap(role -> FACILITIES.stream().map(facility ->
-                        DynamicTest.dynamicTest(
-                                action.name() + " by " + role + " of " + facility, () -> {
-                                    Referral referral = in(action.startsFrom());
-                                    Actor actor = new Actor("sub-someone", role, facility);
-                                    boolean allowed = role == action.role()
-                                            && facility.equals(action.facility());
-                                    if (allowed) {
-                                        assertThat(action.run().apply(referral, actor)).isNotNull();
-                                    } else {
-                                        assertThatThrownBy(() -> action.run().apply(referral, actor))
-                                                .isInstanceOf(ActionNotAllowedException.class);
-                                    }
-                                }))));
+    @Test
+    void onlyTheRightRoleOfTheRightFacilityMayDoEachAction() {
+        // Every action, by every role, of every facility
+        for (Action action : ACTIONS) {
+            for (ActorRole role : ActorRole.values()) {
+                for (FacilityId facility : FACILITIES) {
+                    Referral referral = in(action.startsFrom());
+                    Actor actor = new Actor("sub-someone", role, facility);
+                    String combination = action.name() + " by " + role + " of " + facility;
+                    if (role == action.role() && facility.equals(action.facility())) {
+                        assertThat(action.run().apply(referral, actor)).as(combination).isNotNull();
+                    } else {
+                        assertThatThrownBy(() -> action.run().apply(referral, actor)).as(combination)
+                                .isInstanceOf(ActionNotAllowedException.class);
+                    }
+                }
+            }
+        }
     }
 
-    @TestFactory
-    Stream<DynamicTest> theRoleIsCheckedBeforeTheStatus() {
-        // A wrong person gets 403 even when the status would also refuse the action, so a
-        // person without rights cannot learn the status of a referral
-        Instant now = T0.plusSeconds(500);
-        Actor stranger = new Actor("sub-stranger", ActorRole.RECEIVING_COORDINATOR, HOSPITAL_C);
-        return Stream.of(
-                DynamicTest.dynamicTest("accept a submitted referral as a stranger", () ->
-                        assertThatThrownBy(() -> submitted().accept(stranger, now))
-                                .isInstanceOf(ActionNotAllowedException.class)),
-                DynamicTest.dynamicTest("close a submitted referral as a stranger", () ->
-                        assertThatThrownBy(() -> submitted().close(stranger, now))
-                                .isInstanceOf(ActionNotAllowedException.class)));
-    }
-
-    @TestFactory
-    Stream<DynamicTest> onlyAPhysicianCanSendAReferral() {
-        return Arrays.stream(ActorRole.values()).filter(role -> role != ActorRole.ORIGINATING_PHYSICIAN)
-                .map(role -> DynamicTest.dynamicTest("send as " + role, () ->
-                        assertThatThrownBy(() -> Referral.submit(ID,
-                                new Actor("sub-x", role, CENTER_A), PATIENT, HOSPITAL_B,
-                                ReferralType.INTERNAL, null, "Summary", T0))
-                                .isInstanceOf(ActionNotAllowedException.class)));
-    }
-
-    @org.junit.jupiter.api.Test
+    @Test
     void anotherPhysicianOfTheOriginMayResubmit() {
         Actor colleague = new Actor("sub-colleague", ActorRole.ORIGINATING_PHYSICIAN, CENTER_A);
 

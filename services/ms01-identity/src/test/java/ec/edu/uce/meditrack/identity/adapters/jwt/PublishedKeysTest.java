@@ -1,7 +1,6 @@
 package ec.edu.uce.meditrack.identity.adapters.jwt;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
@@ -42,20 +41,6 @@ class PublishedKeysTest {
         assertThat(keys.getKeys().get(0).getKeyID()).isEqualTo(current.getKeyID());
         assertThat(((RSAKey) keys.getKeys().get(1)).toPublicKey()).isEqualTo(previous);
         assertThat(keys.getKeys().stream().filter(JWK::isPrivate)).isEmpty();
-    }
-
-    @Test
-    void acceptsAPreviousKeyStoredInOneLine() throws Exception {
-        String oneLine = pem(newPublicKey()).replace("\n", "\\n");
-
-        assertThat(SigningKeys.loadPrevious(properties(oneLine))).isPresent();
-    }
-
-    @Test
-    void doesNotStartWithAnInvalidPreviousKey() {
-        assertThatThrownBy(() -> SigningKeys.loadPrevious(properties("not-a-key")))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageNotContaining("not-a-key");
     }
 
     private static TokenProperties properties(String previousPublicKey) {

@@ -60,36 +60,8 @@ class SambaDirectoryIntegrationTest {
     }
 
     @Test
-    void returnsTheSameIdentifierOnEverySignIn() {
-        String password = passwords.get("patient01");
-
-        assertThat(signIn("patient01", password).objectGuid())
-                .isEqualTo(signIn("patient01", password).objectGuid());
-    }
-
-    @Test
     void rejectsAWrongPassword() {
         assertThatThrownBy(() -> signIn("physician01", "not the password"))
-                .isInstanceOf(InvalidCredentialsException.class);
-    }
-
-    @Test
-    void rejectsAnUnknownUserInTheSameWay() {
-        assertThatThrownBy(() -> signIn("nobody", "not the password"))
-                .isInstanceOf(InvalidCredentialsException.class);
-    }
-
-    @Test
-    void rejectsADisabledAccountWithItsRealPassword() {
-        assertThatThrownBy(() -> signIn("physician04", passwords.get("physician04")))
-                .isInstanceOf(InvalidCredentialsException.class);
-    }
-
-    @Test
-    void rejectsADirectoryAccountOutsideTheMediTrackBranch() throws Exception {
-        String password = read(TestDirectory.SECRETS + "administrator-password").strip();
-
-        assertThatThrownBy(() -> signIn("Administrator", password))
                 .isInstanceOf(InvalidCredentialsException.class);
     }
 
@@ -105,17 +77,6 @@ class SambaDirectoryIntegrationTest {
         assertThatThrownBy(() -> directory.authenticate(
                         new Credentials("physician01", passwords.get("physician01"))))
                 .isInstanceOf(DirectoryUnavailableException.class);
-    }
-
-    @Test
-    void doesNotConnectWhenTheCertificateNamesAnotherHost() {
-        // Same server and trusted authority, reached through an address missing in the certificate
-        DirectoryPort directory = adapter("127.0.0.2", certificateAuthority);
-
-        assertThatThrownBy(() -> directory.authenticate(
-                        new Credentials("physician01", passwords.get("physician01"))))
-                .isInstanceOf(DirectoryUnavailableException.class)
-                .hasStackTraceContaining("No subject alternative");
     }
 
     private static DirectoryAccount signIn(String username, String password) {

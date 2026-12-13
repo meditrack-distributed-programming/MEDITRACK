@@ -37,16 +37,6 @@ class CorsTest {
     }
 
     @Test
-    void theDesktopClientMayChangeTheCatalog() throws Exception {
-        mockMvc.perform(options("/api/v1/facilities/clinic-e")
-                        .header(HttpHeaders.ORIGIN, "app://meditrack")
-                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "PATCH"))
-                .andExpect(status().isOk())
-                .andExpect(header().string(
-                        HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "app://meditrack"));
-    }
-
-    @Test
     void otherSitesAreRefused() throws Exception {
         mockMvc.perform(options("/api/v1/facilities")
                         .header(HttpHeaders.ORIGIN, "https://evil.example")

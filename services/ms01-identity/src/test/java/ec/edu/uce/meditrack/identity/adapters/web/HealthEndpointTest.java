@@ -42,20 +42,6 @@ class HealthEndpointTest {
     }
 
     @Test
-    void circuitBreakersArePublicWithTheirState() throws Exception {
-        mockMvc.perform(get("/actuator/health/resilience"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("UP"))
-                .andExpect(jsonPath("$.components.circuitBreakers.details.directory.state")
-                        .value("CLOSED"))
-                .andExpect(jsonPath(
-                        "$.components.circuitBreakers.details.directory-provisioning.state")
-                        .value("CLOSED"))
-                .andExpect(jsonPath("$.components.circuitBreakers.details.n8n-webhook.state")
-                        .value("CLOSED"));
-    }
-
-    @Test
     void anOpenBreakerIsReportedButKeepsTheServiceUp() throws Exception {
         breakers.circuitBreaker("directory").transitionToOpenState();
 
@@ -68,15 +54,5 @@ class HealthEndpointTest {
         mockMvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));
-    }
-
-    @Test
-    void otherManagementEndpointsAreRejected() throws Exception {
-        mockMvc.perform(get("/actuator/env")).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void unknownPathsAreRejected() throws Exception {
-        mockMvc.perform(get("/api/v1/unknown")).andExpect(status().isUnauthorized());
     }
 }

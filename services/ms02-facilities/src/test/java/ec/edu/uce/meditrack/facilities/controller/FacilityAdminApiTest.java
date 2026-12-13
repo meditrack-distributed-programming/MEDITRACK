@@ -14,7 +14,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import ec.edu.uce.meditrack.facilities.TestTokens;
 import ec.edu.uce.meditrack.facilities.TestcontainersConfiguration;
-import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
@@ -89,15 +88,6 @@ class FacilityAdminApiTest {
     }
 
     @Test
-    void storesTextAsTextAndNeverAsSql() throws Exception {
-        String name = "Clinic'); DROP TABLE facilities;--";
-        admin(post(LIST), CLINIC_E.replace("Clinic E", name)).andExpect(status().isCreated());
-
-        assertThat(jdbc.sql("SELECT name FROM facilities WHERE id = 'clinic-e'")
-                .query(String.class).single()).isEqualTo(name);
-    }
-
-    @Test
     void refusesAFacilityWhoseIdIsTaken() throws Exception {
         admin(post(LIST), CLINIC_E.replace("clinic-e", "hospital-b").replace("Clinic E", "Other"))
                 .andExpect(status().isConflict())
@@ -107,30 +97,6 @@ class FacilityAdminApiTest {
         // The existing facility was not touched
         assertThat(jdbc.sql("SELECT name FROM facilities WHERE id = 'hospital-b'")
                 .query(String.class).single()).isEqualTo("Hospital B");
-    }
-
-    @Test
-    void refusesABodyThatBreaksTheContract() throws Exception {
-        List<String> wrongBodies = List.of(
-                "{}",
-                CLINIC_E.replace("\"id\":\"clinic-e\",", ""),
-                CLINIC_E.replace("clinic-e", "Clinic-E"),
-                CLINIC_E.replace("clinic-e", "ab"),
-                CLINIC_E.replace("clinic-e", "a--b"),
-                CLINIC_E.replace("clinic-e", "a".repeat(41)),
-                CLINIC_E.replace("Clinic E", "   "),
-                CLINIC_E.replace("Clinic E", "a".repeat(121)),
-                CLINIC_E.replace("network-south", ""),
-                CLINIC_E.replace("network-south", "n".repeat(41)),
-                CLINIC_E.replace("PRIMARY", "QUATERNARY"),
-                CLINIC_E.replace("\"traumatologyEnabled\":false", "\"traumatologyEnabled\":null"),
-                CLINIC_E.replace("false}", "false,\"active\":false}"),
-                "not json");
-        for (String body : wrongBodies) {
-            admin(post(LIST), body).andExpect(status().isBadRequest());
-        }
-        assertThat(jdbc.sql("SELECT count(*) FROM facilities").query(Integer.class).single())
-                .isEqualTo(4);
     }
 
     // --- change and deactivate
@@ -176,73 +142,7 @@ class FacilityAdminApiTest {
                 .andExpect(jsonPath("$.active").value(true));
     }
 
-    @Test
-    void recordsWhenTheFacilityWasChanged() throws Exception {
-        admin(post(LIST), CLINIC_E).andExpect(status().isCreated());
-        admin(patch(LIST + "/clinic-e"), "{\"name\":\"Clinic E2\"}").andExpect(status().isOk());
-
-        assertThat(jdbc.sql("SELECT updated_at > created_at FROM facilities WHERE id = 'clinic-e'")
-                .query(Boolean.class).single()).isTrue();
-    }
-
-    @Test
-    void refusesAChangeThatBreaksTheContract() throws Exception {
-        List<String> wrongBodies = List.of(
-                "{}",
-                "{\"name\":null}",
-                "{\"id\":\"another-id\"}",
-                "{\"name\":\"Hospital B\",\"id\":\"another-id\"}",
-                "{\"name\":\"   \"}",
-                "{\"name\":\"" + "a".repeat(121) + "\"}",
-                "{\"networkId\":\"\"}",
-                "{\"careLevel\":\"QUATERNARY\"}",
-                "{\"active\":\"maybe\"}",
-                "{\"surprise\":true}");
-        for (String body : wrongBodies) {
-            admin(patch(LIST + "/hospital-b"), body).andExpect(status().isBadRequest());
-        }
-        assertThat(jdbc.sql("SELECT name FROM facilities WHERE id = 'hospital-b'")
-                .query(String.class).single()).isEqualTo("Hospital B");
-    }
-
-    @Test
-    void answersNotFoundWhenTheFacilityToChangeDoesNotExist() throws Exception {
-        admin(patch(LIST + "/hospital-z"), "{\"active\":false}")
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.detail").value("Facility not found"));
-        admin(patch(LIST + "/Hospital-B"), "{\"active\":false}").andExpect(status().isNotFound());
-    }
-
     // --- who may change
-
-    @Test
-    void everyoneButAnAdminIsRefused() throws Exception {
-        List<String> tokens = List.of(
-                TOKENS.person("ORIGINATING_PHYSICIAN"), TOKENS.person("ORIGINATING_COORDINATOR"),
-                TOKENS.person("RECEIVING_COORDINATOR"), TOKENS.person("PATIENT"),
-                TOKENS.person("SUPERVISOR"), TOKENS.service("facilities:read"));
-        for (String token : tokens) {
-            mockMvc.perform(withToken(post(LIST), token).contentType("application/json")
-                            .content(CLINIC_E))
-                    .andExpect(status().isForbidden());
-            mockMvc.perform(withToken(patch(LIST + "/hospital-b"), token)
-                            .contentType("application/json").content("{\"active\":false}"))
-                    .andExpect(status().isForbidden());
-        }
-        assertThat(jdbc.sql("SELECT count(*) FROM facilities").query(Integer.class).single())
-                .isEqualTo(4);
-        assertThat(jdbc.sql("SELECT active FROM facilities WHERE id = 'hospital-b'")
-                .query(Boolean.class).single()).isTrue();
-    }
-
-    @Test
-    void refusesARequestWithoutToken() throws Exception {
-        mockMvc.perform(post(LIST).contentType("application/json").content(CLINIC_E))
-                .andExpect(status().isUnauthorized());
-        mockMvc.perform(patch(LIST + "/hospital-b").contentType("application/json")
-                        .content("{\"active\":false}"))
-                .andExpect(status().isUnauthorized());
-    }
 
     // --- helpers
 

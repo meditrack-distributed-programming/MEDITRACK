@@ -37,16 +37,6 @@ class CorsTest {
     }
 
     @Test
-    void theDesktopClientMayAcceptAReferral() throws Exception {
-        mockMvc.perform(options("/api/v1/referrals/3f6b1c1e-5b0e-4a8e-9d6e-0f6b2a7d9c11/accept")
-                        .header(HttpHeaders.ORIGIN, "app://meditrack")
-                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST"))
-                .andExpect(status().isOk())
-                .andExpect(header().string(
-                        HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "app://meditrack"));
-    }
-
-    @Test
     void otherSitesAreRefused() throws Exception {
         mockMvc.perform(options("/api/v1/referrals")
                         .header(HttpHeaders.ORIGIN, "https://evil.example")

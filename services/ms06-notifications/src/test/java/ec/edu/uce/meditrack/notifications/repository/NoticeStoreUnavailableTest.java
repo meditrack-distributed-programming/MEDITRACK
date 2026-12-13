@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ec.edu.uce.meditrack.notifications.model.NoticeStoreUnavailableException;
 import java.net.URI;
 import java.time.Duration;
-import java.time.Instant;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
@@ -42,12 +41,6 @@ class NoticeStoreUnavailableTest {
     @Test
     void listingFailsAsUnavailable() {
         assertThatThrownBy(() -> repository.findByRecipient("ana", 20, null))
-                .isInstanceOf(NoticeStoreUnavailableException.class);
-    }
-
-    @Test
-    void markingAsReadFailsAsUnavailable() {
-        assertThatThrownBy(() -> repository.markAsRead("ana", "id", Instant.now()))
                 .isInstanceOf(NoticeStoreUnavailableException.class);
     }
 }

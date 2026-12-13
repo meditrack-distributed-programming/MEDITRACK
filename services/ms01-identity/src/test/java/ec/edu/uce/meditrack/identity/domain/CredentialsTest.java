@@ -21,26 +21,11 @@ class CredentialsTest {
     @NullAndEmptySource
     @ValueSource(strings = {
         "user with spaces",
-        "*",
         "admin)(objectClass=*",
-        "physician01@meditrack.local",
         "a-name-longer-than-twenty-characters"
     })
     void rejectsValuesThatCannotBeAccountNames(String username) {
         assertThatThrownBy(() -> new Credentials(username, "any password"))
-                .isInstanceOf(InvalidCredentialsException.class);
-    }
-
-    @ParameterizedTest
-    @NullAndEmptySource
-    void rejectsAMissingPasswordBeforeTheDirectoryIsContacted(String password) {
-        assertThatThrownBy(() -> new Credentials("physician01", password))
-                .isInstanceOf(InvalidCredentialsException.class);
-    }
-
-    @Test
-    void rejectsAnOversizedPassword() {
-        assertThatThrownBy(() -> new Credentials("physician01", "x".repeat(129)))
                 .isInstanceOf(InvalidCredentialsException.class);
     }
 

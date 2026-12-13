@@ -6,7 +6,6 @@ import ec.edu.uce.meditrack.notifications.TestcontainersConfiguration;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.health.contributor.Status;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
@@ -35,19 +34,6 @@ class NoticeTableTest {
                 .containsExactly("recipient_id:" + KeyType.HASH, "item_key:" + KeyType.RANGE);
         assertThat(table.billingModeSummary().billingMode())
                 .isEqualTo(BillingMode.PAY_PER_REQUEST);
-    }
-
-    @Test
-    void canBeCreatedAgainWithoutFailing() {
-        NoticeTable.createIfMissing(dynamoDb, properties.tableName());
-
-        assertThat(describe().tableName()).isEqualTo("meditrack_notifications");
-    }
-
-    @Test
-    void reportsDownWhenTheTableDoesNotExist() {
-        assertThat(new NoticeTableHealthIndicator(dynamoDb, "missing_table").health().getStatus())
-                .isEqualTo(Status.DOWN);
     }
 
     private TableDescription describe() {

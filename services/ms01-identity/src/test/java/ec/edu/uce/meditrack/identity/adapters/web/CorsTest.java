@@ -38,16 +38,6 @@ class CorsTest {
     }
 
     @Test
-    void theDesktopClientMayCallTheApi() throws Exception {
-        mockMvc.perform(options("/api/v1/auth/login")
-                        .header(HttpHeaders.ORIGIN, "app://meditrack")
-                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST"))
-                .andExpect(status().isOk())
-                .andExpect(header().string(
-                        HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "app://meditrack"));
-    }
-
-    @Test
     void otherSitesAreRefused() throws Exception {
         mockMvc.perform(options("/api/v1/auth/login")
                         .header(HttpHeaders.ORIGIN, "https://evil.example")

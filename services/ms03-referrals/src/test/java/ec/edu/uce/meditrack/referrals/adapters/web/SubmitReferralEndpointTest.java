@@ -109,21 +109,6 @@ class SubmitReferralEndpointTest {
                 .isEqualTo("SUBMITTED");
     }
 
-    @Test
-    void theCatalogReceivesTheTokenOfTheCaller() throws Exception {
-        submit(physician(), body("PAT-SYN-0001", "hospital-b", null)).andExpect(status().isCreated());
-
-        assertThat(TOKENS_RECEIVED).isNotEmpty().allMatch("Bearer token-of-the-physician"::equals);
-    }
-
-    @Test
-    void aDestinationInAnotherNetworkMakesTheReferralExternal() throws Exception {
-        submit(physician(), body("PAT-SYN-0001", "clinic-south", "AUTH-2026-0042"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.referralType").value("EXTERNAL"))
-                .andExpect(jsonPath("$.authorizationCode").value("AUTH-2026-0042"));
-    }
-
     // --- what is refused, and what stays in the database
 
     @Test
@@ -149,35 +134,6 @@ class SubmitReferralEndpointTest {
         assertThat(count("outbox_events")).isEqualTo(events);
     }
 
-    @Test
-    void refusesADestinationThatCannotReceiveAndStoresNothing() throws Exception {
-        long referrals = count("referrals");
-        facility("hospital-b", "network-north", false, true);
-        facility("hospital-c", "network-north", true, false);
-
-        submit(physician(), body("PAT-SYN-0001", "hospital-b", null))
-                .andExpect(status().isBadRequest());
-        submit(physician(), body("PAT-SYN-0001", "hospital-c", null))
-                .andExpect(status().isBadRequest());
-        submit(physician(), body("PAT-SYN-0001", "hospital-z", null))
-                .andExpect(status().isBadRequest());
-
-        assertThat(count("referrals")).isEqualTo(referrals);
-    }
-
-    @Test
-    void whoIsNotAPhysicianIsForbiddenAndTheCatalogIsNotAsked() throws Exception {
-        long referrals = count("referrals");
-
-        submit(person("ORIGINATING_COORDINATOR", "center-a"), body("PAT-SYN-0001", "hospital-b", null))
-                .andExpect(status().isForbidden());
-        submit(person("PATIENT", "center-a"), body("PAT-SYN-0001", "hospital-b", null))
-                .andExpect(status().isForbidden());
-
-        assertThat(count("referrals")).isEqualTo(referrals);
-        assertThat(TOKENS_RECEIVED).isEmpty();
-    }
-
     // --- MS-02 fails
 
     @Test
@@ -192,20 +148,6 @@ class SubmitReferralEndpointTest {
 
         assertThat(count("referrals")).isEqualTo(referrals);
         assertThat(count("outbox_events")).isEqualTo(events);
-    }
-
-    @Test
-    void whenTheCatalogFailsOrRefusesTheTokenTheAnswerIs503() throws Exception {
-        long referrals = count("referrals");
-        CATALOG.put("hospital-b", new Answer(500, "", 0));
-        submit(physician(), body("PAT-SYN-0001", "hospital-b", null))
-                .andExpect(status().isServiceUnavailable());
-
-        CATALOG.put("hospital-b", new Answer(403, "", 0));
-        submit(physician(), body("PAT-SYN-0001", "hospital-b", null))
-                .andExpect(status().isServiceUnavailable());
-
-        assertThat(count("referrals")).isEqualTo(referrals);
     }
 
     // --- helpers

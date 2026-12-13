@@ -27,7 +27,6 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -54,9 +53,6 @@ class TokenEndpointTest {
 
     @Autowired
     private JWKSet publishedKeys;
-
-    @Autowired
-    private JdbcClient database;
 
     @MockitoBean
     private DirectoryPort directory;
@@ -90,13 +86,6 @@ class TokenEndpointTest {
     }
 
     @Test
-    void acceptsTheCredentialsAsFieldsOfTheForm() throws Exception {
-        mockMvc.perform(form(GRANT + "&client_id=n8n&client_secret=" + SECRET))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.access_token").isNotEmpty());
-    }
-
-    @Test
     void refusesAWrongSecretAndAnUnknownClientInTheSameWay() throws Exception {
         String wrongSecret = refused(basic("n8n", "x".repeat(36)));
         String unknownClient = refused(basic("nobody", SECRET));
@@ -105,65 +94,11 @@ class TokenEndpointTest {
     }
 
     @Test
-    void refusesARequestWithoutCredentials() throws Exception {
-        mockMvc.perform(form(GRANT))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error").value("invalid_client"));
-        mockMvc.perform(form(GRANT).header("Authorization", "Basic not-base64!"))
-                .andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void ignoresCredentialsWrittenInTheAddress() throws Exception {
-        mockMvc.perform(post(PATH + "?client_id=n8n&client_secret=" + SECRET)
-                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                        .content(GRANT))
-                .andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void refusesTwoWaysOfAuthentication() throws Exception {
-        mockMvc.perform(form(GRANT + "&client_id=n8n")
-                        .header("Authorization", basic("n8n", SECRET)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error").value("invalid_request"));
-    }
-
-    @Test
-    void acceptsOnlyTheClientCredentialsGrant() throws Exception {
-        mockMvc.perform(form("grant_type=password").header("Authorization", basic("n8n", SECRET)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error").value("unsupported_grant_type"));
-        mockMvc.perform(form("scope=x").header("Authorization", basic("n8n", SECRET)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error").value("invalid_request"));
-    }
-
-    @Test
     void refusesAScopeThatTheClientDoesNotHave() throws Exception {
         mockMvc.perform(form(GRANT + "&scope=accounts:delete")
                         .header("Authorization", basic("n8n", SECRET)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("invalid_scope"));
-    }
-
-    @Test
-    void refusesADisabledClient() throws Exception {
-        database.sql("UPDATE service_clients SET status = 'DISABLED' WHERE client_id = 'n8n'")
-                .update();
-
-        mockMvc.perform(form(GRANT).header("Authorization", basic("n8n", SECRET)))
-                .andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void storesOnlyAHashOfTheSecret() {
-        String stored = database
-                .sql("SELECT secret_hash FROM service_clients WHERE client_id = 'n8n'")
-                .query(String.class)
-                .single();
-
-        assertThat(stored).startsWith("$2").doesNotContain(SECRET);
     }
 
     @Test

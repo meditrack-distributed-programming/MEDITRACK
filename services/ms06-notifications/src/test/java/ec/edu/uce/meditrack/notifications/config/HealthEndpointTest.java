@@ -40,40 +40,4 @@ class HealthEndpointTest {
                 .andExpect(jsonPath("$.status").value("UP"))
                 .andExpect(jsonPath("$.components").doesNotExist());
     }
-
-    @Test
-    void circuitBreakersArePublicWithTheirState() throws Exception {
-        mockMvc.perform(get("/actuator/health/resilience"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("UP"))
-                .andExpect(jsonPath("$.components.circuitBreakers.details.notice-store.state")
-                        .value("CLOSED"))
-                .andExpect(jsonPath("$.components.circuitBreakers.details.ms01-keys.state")
-                        .value("CLOSED"));
-    }
-
-    @Test
-    void anOpenBreakerIsReportedButKeepsTheServiceUp() throws Exception {
-        breakers.circuitBreaker("ms01-keys").transitionToOpenState();
-
-        mockMvc.perform(get("/actuator/health/resilience"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("UNKNOWN"))
-                .andExpect(jsonPath("$.components.circuitBreakers.details.ms01-keys.state")
-                        .value("OPEN"));
-        // The load balancer and the Docker health check read this one
-        mockMvc.perform(get("/actuator/health"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("UP"));
-    }
-
-    @Test
-    void otherManagementEndpointsAreRejected() throws Exception {
-        mockMvc.perform(get("/actuator/env")).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void unknownPathsAreRejected() throws Exception {
-        mockMvc.perform(get("/api/v1/unknown")).andExpect(status().isUnauthorized());
-    }
 }

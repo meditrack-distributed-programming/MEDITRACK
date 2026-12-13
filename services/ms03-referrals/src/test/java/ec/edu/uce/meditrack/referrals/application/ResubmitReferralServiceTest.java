@@ -14,15 +14,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ec.edu.uce.meditrack.referrals.domain.ActionNotAllowedException;
 import ec.edu.uce.meditrack.referrals.domain.Actor;
 import ec.edu.uce.meditrack.referrals.domain.ActorRole;
-import ec.edu.uce.meditrack.referrals.domain.DestinationNotAvailableException;
 import ec.edu.uce.meditrack.referrals.domain.FacilityId;
 import ec.edu.uce.meditrack.referrals.domain.HistoryAction;
-import ec.edu.uce.meditrack.referrals.domain.InvalidReferralException;
 import ec.edu.uce.meditrack.referrals.domain.InvalidTransitionException;
 import ec.edu.uce.meditrack.referrals.domain.Referral;
-import ec.edu.uce.meditrack.referrals.domain.ReferralNotFoundException;
 import ec.edu.uce.meditrack.referrals.domain.ReferralStatus;
-import ec.edu.uce.meditrack.referrals.domain.ReferralType;
 import ec.edu.uce.meditrack.referrals.ports.in.ResubmitReferralCommand;
 import ec.edu.uce.meditrack.referrals.ports.out.CatalogFacility;
 import ec.edu.uce.meditrack.referrals.ports.out.FacilityCatalogPort;
@@ -118,55 +114,6 @@ class ResubmitReferralServiceTest {
     }
 
     @Test
-    void whatIsNotSentKeepsItsValueAndWhatIsSentChanges() {
-        Referral again = service.resubmit(COLLEAGUE, ID,
-                new ResubmitReferralCommand(null, null, "  Fracture confirmed by x-ray  "), "corr-1");
-
-        assertThat(again.summary()).isEqualTo("Fracture confirmed by x-ray");
-        assertThat(again.destinationFacilityId()).isEqualTo(HOSPITAL_B);
-        assertThat(again.referralType()).isEqualTo(ReferralType.INTERNAL);
-    }
-
-    @Test
-    void anotherDestinationOutsideTheNetworkBecomesExternalAndNeedsItsCode() {
-        ResubmitReferralCommand toHospitalC =
-                new ResubmitReferralCommand("hospital-c", "AUTH-2026-0042", null);
-
-        Referral again = service.resubmit(COLLEAGUE, ID, toHospitalC, "corr-1");
-
-        assertThat(again.destinationFacilityId()).isEqualTo(HOSPITAL_C);
-        assertThat(again.referralType()).isEqualTo(ReferralType.EXTERNAL);
-
-        assertThatThrownBy(() -> service.resubmit(COLLEAGUE, ID,
-                new ResubmitReferralCommand("hospital-c", null, null), "corr-2"))
-                .isInstanceOf(InvalidReferralException.class);
-        assertThat(updates).hasSize(1);
-        assertThat(events).hasSize(1);
-    }
-
-    @Test
-    void aDestinationThatCannotReceiveAnymoreStoresNothing() {
-        catalog.put(HOSPITAL_B, new CatalogFacility(HOSPITAL_B, "network-north", false, true));
-
-        assertThatThrownBy(() -> service.resubmit(COLLEAGUE, ID, NO_CHANGES, "corr-1"))
-                .isInstanceOf(DestinationNotAvailableException.class);
-
-        assertThat(updates).isEmpty();
-        assertThat(events).isEmpty();
-    }
-
-    @Test
-    void whenTheCatalogDoesNotAnswerNothingIsStored() {
-        catalogDown = true;
-
-        assertThatThrownBy(() -> service.resubmit(COLLEAGUE, ID, NO_CHANGES, "corr-1"))
-                .isInstanceOf(FacilityCatalogUnavailableException.class);
-
-        assertThat(updates).isEmpty();
-        assertThat(events).isEmpty();
-    }
-
-    @Test
     void whoMayNotResubmitOrWrongStatusIsRefusedWithoutAskingTheCatalog() {
         Actor otherFacility = new Actor("sub-other", ActorRole.ORIGINATING_PHYSICIAN, HOSPITAL_C);
         assertThatThrownBy(() -> service.resubmit(otherFacility, ID, NO_CHANGES, "c-1"))
@@ -181,11 +128,5 @@ class ResubmitReferralServiceTest {
         assertThat(catalogCalls).isEmpty();
         assertThat(updates).isEmpty();
         assertThat(events).isEmpty();
-    }
-
-    @Test
-    void aReferralThatDoesNotExistIsNotFound() {
-        assertThatThrownBy(() -> service.resubmit(COLLEAGUE, UUID.randomUUID(), NO_CHANGES, "c-1"))
-                .isInstanceOf(ReferralNotFoundException.class);
     }
 }

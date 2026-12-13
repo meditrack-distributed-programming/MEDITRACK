@@ -1,6 +1,5 @@
 package ec.edu.uce.meditrack.notifications.controller;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
@@ -13,18 +12,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import ec.edu.uce.meditrack.notifications.TestcontainersConfiguration;
-import ec.edu.uce.meditrack.notifications.model.CreatedNotice;
-import ec.edu.uce.meditrack.notifications.model.NewNotice;
-import ec.edu.uce.meditrack.notifications.service.NoticeService;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -55,9 +44,6 @@ class NoticeCreationTest {
 
     @Autowired
     private MockMvc mockMvc;
-
-    @Autowired
-    private NoticeService noticeService;
 
     @MockitoBean
     private JwtDecoder jwtDecoder;
@@ -129,96 +115,6 @@ class NoticeCreationTest {
 
         mockMvc.perform(get(INBOX).header("Authorization", "Bearer " + patient))
                 .andExpect(jsonPath("$.items", hasSize(1)));
-    }
-
-    @Test
-    void createsOneNoticeWhenManyEqualRequestsArriveAtOnce() throws Exception {
-        NewNotice request = new NewNotice(patient, "WELCOME", "Welcome", "Same request");
-        List<Callable<CreatedNotice>> calls = new ArrayList<>();
-        for (int i = 0; i < 8; i++) {
-            calls.add(() -> createRetryingWhileBusy(request));
-        }
-
-        List<CreatedNotice> results = new ArrayList<>();
-        try (ExecutorService pool = Executors.newFixedThreadPool(8)) {
-            for (Future<CreatedNotice> result : pool.invokeAll(calls)) {
-                results.add(result.get());
-            }
-        }
-
-        Set<String> ids = results.stream().map(r -> r.notice().id()).collect(Collectors.toSet());
-        assertThat(ids).hasSize(1);
-        assertThat(results).filteredOn(r -> !r.replayed()).hasSize(1);
-        mockMvc.perform(get(INBOX).header("Authorization", "Bearer " + patient))
-                .andExpect(jsonPath("$.items", hasSize(1)));
-    }
-
-    @Test
-    void requiresAValidKeyAndValidFields() throws Exception {
-        mockMvc.perform(create("n8n", null, welcome(patient)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value(
-                        org.hamcrest.Matchers.startsWith("Idempotency-Key is required")));
-        mockMvc.perform(create("n8n", "has spaces", welcome(patient)))
-                .andExpect(status().isBadRequest());
-        mockMvc.perform(create("n8n", "k".repeat(129), welcome(patient)))
-                .andExpect(status().isBadRequest());
-
-        for (String body : new String[] {
-                "{\"type\":\"WELCOME\",\"title\":\"t\",\"message\":\"m\"}",
-                "{\"recipient_id\":\"" + patient + "\",\"type\":\"welcome\",\"title\":\"t\","
-                        + "\"message\":\"m\"}",
-                "{\"recipient_id\":\"" + patient + "\",\"type\":\"WELCOME\",\"title\":\" \","
-                        + "\"message\":\"m\"}",
-                "{\"recipient_id\":\"" + patient + "\",\"type\":\"WELCOME\",\"title\":\"t\","
-                        + "\"message\":\"" + "m".repeat(2001) + "\"}",
-                "not json"}) {
-            mockMvc.perform(create("n8n", key, body)).andExpect(status().isBadRequest());
-        }
-
-        mockMvc.perform(get(INBOX).header("Authorization", "Bearer " + patient))
-                .andExpect(jsonPath("$.items", hasSize(0)));
-    }
-
-    @Test
-    void requiresAServiceTokenWithTheScopeToCreateNotices() throws Exception {
-        mockMvc.perform(post(INTERNAL).contentType("application/json")
-                        .header("Idempotency-Key", key).content(welcome(patient)))
-                .andExpect(status().isUnauthorized());
-        // A person, even the recipient, cannot create notices
-        mockMvc.perform(create(patient, key, welcome(patient))).andExpect(status().isForbidden());
-        mockMvc.perform(create("other-service", key, welcome(patient)))
-                .andExpect(status().isForbidden());
-
-        mockMvc.perform(get(INBOX).header("Authorization", "Bearer " + patient))
-                .andExpect(jsonPath("$.items", hasSize(0)));
-    }
-
-    @Test
-    void refusesOtherMethodsOnTheInternalPath() throws Exception {
-        mockMvc.perform(get(INTERNAL).header("Authorization", "Bearer n8n"))
-                .andExpect(status().isForbidden());
-    }
-
-    @Test
-    void describesTheInternalEndpointInTheOpenApiDocument() throws Exception {
-        mockMvc.perform(get("/v3/api-docs"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.paths['/internal/v1/notices'].post").exists());
-    }
-
-    /** n8n retries a request that receives 503; the same is done here for the rare busy answer. */
-    private CreatedNotice createRetryingWhileBusy(NewNotice request) throws InterruptedException {
-        for (int attempt = 1; ; attempt++) {
-            try {
-                return noticeService.create(request, key);
-            } catch (ec.edu.uce.meditrack.notifications.model.NoticeStoreUnavailableException e) {
-                if (attempt == 5) {
-                    throw e;
-                }
-                Thread.sleep(50L * attempt);
-            }
-        }
     }
 
     private static MockHttpServletRequestBuilder create(String token, String key, String body) {

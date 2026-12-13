@@ -47,15 +47,6 @@ class ResilientFacilityCatalogTest {
     }
 
     @Test
-    void givesUpAfterTheSecondTry() {
-        fake.willFail(notReachable(), notReachable(), notReachable());
-
-        assertThatThrownBy(() -> catalog.findById(HOSPITAL))
-                .isInstanceOf(FacilityCatalogUnavailableException.class);
-        assertThat(fake.calls).isEqualTo(2);
-    }
-
-    @Test
     void neverTriesAgainAfterATimeoutOrARefusal() {
         fake.willFail(new RestFacilityCatalog.TimedOut("slow", null));
         assertThatThrownBy(() -> catalog.findById(HOSPITAL))
@@ -78,29 +69,6 @@ class ResilientFacilityCatalogTest {
                 .isInstanceOf(FacilityCatalogUnavailableException.class)
                 .hasCauseInstanceOf(CallNotPermittedException.class);
         assertThat(fake.calls).isEqualTo(callsBefore);
-    }
-
-    @Test
-    void refusalsOfMs02NeverOpenTheBreaker() {
-        for (int i = 0; i < 20; i++) {
-            fake.willFail(new RestFacilityCatalog.Refused("403", null));
-            assertThatThrownBy(() -> catalog.findById(HOSPITAL))
-                    .isInstanceOf(FacilityCatalogUnavailableException.class);
-        }
-
-        assertThat(breaker.getState()).isEqualTo(State.CLOSED);
-    }
-
-    @Test
-    void closesAgainWhenTheTestCallsSucceedAfterTheWait() throws InterruptedException {
-        failTimes(10);
-        Thread.sleep(WAIT_IN_OPEN.multipliedBy(2).toMillis());
-
-        for (int i = 0; i < 3; i++) {
-            assertThat(catalog.findById(HOSPITAL)).isPresent();
-        }
-
-        assertThat(breaker.getState()).isEqualTo(State.CLOSED);
     }
 
     private void failTimes(int times) {

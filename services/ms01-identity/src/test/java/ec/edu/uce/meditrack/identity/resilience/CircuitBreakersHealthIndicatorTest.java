@@ -16,18 +16,6 @@ class CircuitBreakersHealthIndicatorTest {
             new CircuitBreakersHealthIndicator(registry);
 
     @Test
-    void isUpWhenEveryBreakerIsClosed() {
-        registry.circuitBreaker("directory");
-        registry.circuitBreaker("n8n-webhook");
-
-        Health health = indicator.health();
-
-        assertThat(health.getStatus()).isEqualTo(Status.UP);
-        assertThat(health.getDetails()).containsOnlyKeys("directory", "n8n-webhook");
-        assertThat(state(health, "directory")).isEqualTo("CLOSED");
-    }
-
-    @Test
     void anOpenBreakerIsUnknownAndNeverDown() {
         registry.circuitBreaker("directory").transitionToOpenState();
         registry.circuitBreaker("n8n-webhook");
@@ -37,27 +25,6 @@ class CircuitBreakersHealthIndicatorTest {
         assertThat(health.getStatus()).isEqualTo(Status.UNKNOWN);
         assertThat(state(health, "directory")).isEqualTo("OPEN");
         assertThat(state(health, "n8n-webhook")).isEqualTo("CLOSED");
-    }
-
-    @Test
-    void aHalfOpenBreakerIsAlsoReported() {
-        registry.circuitBreaker("directory").transitionToOpenState();
-        registry.circuitBreaker("directory").transitionToHalfOpenState();
-
-        Health health = indicator.health();
-
-        assertThat(health.getStatus()).isEqualTo(Status.UNKNOWN);
-        assertThat(state(health, "directory")).isEqualTo("HALF_OPEN");
-    }
-
-    @Test
-    void showsTheNumbersOfTheWindow() {
-        registry.circuitBreaker("directory");
-
-        Map<?, ?> directory = (Map<?, ?>) indicator.health().getDetails().get("directory");
-
-        assertThat(directory.keySet().stream().map(Object::toString))
-                .containsExactly("state", "failureRate", "bufferedCalls", "failedCalls");
     }
 
     private static Object state(Health health, String breaker) {

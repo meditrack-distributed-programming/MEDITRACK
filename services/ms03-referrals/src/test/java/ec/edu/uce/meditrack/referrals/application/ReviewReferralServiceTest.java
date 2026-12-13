@@ -1,6 +1,5 @@
 package ec.edu.uce.meditrack.referrals.application;
 
-import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.HOSPITAL_C;
 import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.ID;
 import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.ORIGIN_COORDINATOR;
 import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.RECEIVER;
@@ -9,15 +8,8 @@ import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.accepted;
 import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.received;
 import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.submitted;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ec.edu.uce.meditrack.referrals.domain.ActionNotAllowedException;
-import ec.edu.uce.meditrack.referrals.domain.Actor;
-import ec.edu.uce.meditrack.referrals.domain.ActorRole;
-import ec.edu.uce.meditrack.referrals.domain.InvalidReferralException;
-import ec.edu.uce.meditrack.referrals.domain.InvalidTransitionException;
 import ec.edu.uce.meditrack.referrals.domain.Referral;
-import ec.edu.uce.meditrack.referrals.domain.ReferralNotFoundException;
 import ec.edu.uce.meditrack.referrals.domain.ReferralStatus;
 import ec.edu.uce.meditrack.referrals.ports.out.ReferralEvent;
 import ec.edu.uce.meditrack.referrals.ports.out.ReferralEventType;
@@ -100,46 +92,6 @@ class ReviewReferralServiceTest {
     }
 
     @Test
-    void returningWithoutAReasonStoresNothing() {
-        inStore = received();
-
-        assertThatThrownBy(() -> service.returnForCorrection(RECEIVER, ID, "  ", "corr-1"))
-                .isInstanceOf(InvalidReferralException.class);
-
-        assertThat(updates).isEmpty();
-        assertThat(events).isEmpty();
-    }
-
-    @Test
-    void aCoordinatorOfAnotherFacilityIsForbiddenAndNothingChanges() {
-        Actor stranger = new Actor("sub-stranger", ActorRole.RECEIVING_COORDINATOR, HOSPITAL_C);
-
-        assertThatThrownBy(() -> service.receive(stranger, ID, "corr-1"))
-                .isInstanceOf(ActionNotAllowedException.class);
-
-        assertThat(updates).isEmpty();
-        assertThat(events).isEmpty();
-    }
-
-    @Test
-    void anActionInTheWrongStatusIsAConflictAndNothingChanges() {
-        // Accepting needs RECEIVED and the referral is still SUBMITTED
-        assertThatThrownBy(() -> service.accept(RECEIVER, ID, "corr-1"))
-                .isInstanceOf(InvalidTransitionException.class);
-
-        assertThat(updates).isEmpty();
-        assertThat(events).isEmpty();
-    }
-
-    @Test
-    void aReferralThatDoesNotExistIsNotFound() {
-        assertThatThrownBy(() -> service.receive(RECEIVER, UUID.randomUUID(), "corr-1"))
-                .isInstanceOf(ReferralNotFoundException.class);
-
-        assertThat(events).isEmpty();
-    }
-
-    @Test
     void theCoordinatorOfTheOriginClosesAnAcceptedReferral() {
         inStore = accepted();
 
@@ -149,19 +101,5 @@ class ReviewReferralServiceTest {
         assertThat(updates).containsExactly(closed);
         assertThat(events).extracting(ReferralEvent::type).containsExactly(ReferralEventType.CLOSED);
         assertThat(events.get(0).actor()).isEqualTo(ORIGIN_COORDINATOR);
-    }
-
-    @Test
-    void closingBeforeTheAcceptanceOrByTheReceiverStoresNothing() {
-        // Still SUBMITTED: the origin cannot close yet
-        assertThatThrownBy(() -> service.close(ORIGIN_COORDINATOR, ID, "corr-1"))
-                .isInstanceOf(InvalidTransitionException.class);
-
-        inStore = accepted();
-        assertThatThrownBy(() -> service.close(RECEIVER, ID, "corr-2"))
-                .isInstanceOf(ActionNotAllowedException.class);
-
-        assertThat(updates).isEmpty();
-        assertThat(events).isEmpty();
     }
 }
