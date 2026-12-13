@@ -1,4 +1,5 @@
-# Local environment of MediTrack. More services are added by later tasks.
+# Local environment of MediTrack. MS-01 and MS-06 run on this computer (see automation/n8n/run-local.sh);
+# MS-02 and MS-03 run here as containers, the same images that later run on ECS.
 name: meditrack
 
 services:
@@ -54,6 +55,92 @@ services:
       retries: 10
     restart: unless-stopped
 
+  postgres-ms02:
+    # Database of MS-02 (catalog of facilities), own user, never shared with another service
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ms02
+      POSTGRES_USER: ms02
+      # No default: export MS02_DB_PASSWORD before the first start
+      POSTGRES_PASSWORD: ${MS02_DB_PASSWORD:-}
+    ports:
+      # Reachable from this computer and not from the network
+      - "127.0.0.1:${MS02_DB_PORT:-5434}:5432"
+    volumes:
+      - postgres-ms02-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ms02 -d ms02"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  postgres-ms03:
+    # Database of MS-03 (referrals), own user, never shared with another service
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ms03
+      POSTGRES_USER: ms03
+      # No default: export MS03_DB_PASSWORD before the first start
+      POSTGRES_PASSWORD: ${MS03_DB_PASSWORD:-}
+    ports:
+      # Reachable from this computer and not from the network
+      - "127.0.0.1:${MS03_DB_PORT:-5435}:5432"
+    volumes:
+      - postgres-ms03-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ms03 -d ms03"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  ms02:
+    # Catalog of facilities. Build the jar first: ./gradlew :services:ms02-facilities:bootJar
+    # The health check is defined in the image, so MS-03 can wait for service_healthy
+    build: ../../services/ms02-facilities
+    image: meditrack/ms02-facilities:local
+    environment:
+      DB_URL: jdbc:postgresql://postgres-ms02:5432/ms02
+      DB_USERNAME: ms02
+      DB_PASSWORD: ${MS02_DB_PASSWORD:-}
+      # Loads the synthetic facilities
+      FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/seed
+      # MS-01 runs on this computer, outside Compose: only its public keys are downloaded
+      MS01_JWKS_URI: ${MS01_JWKS_URI:-http://host.docker.internal:8081/.well-known/jwks.json}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      # Reachable from this computer and not from the network
+      - "127.0.0.1:${MS02_PORT:-8082}:8082"
+    depends_on:
+      postgres-ms02:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ms03:
+    # Referrals. Build the jar first: ./gradlew :services:ms03-referrals:bootJar
+    build: ../../services/ms03-referrals
+    image: meditrack/ms03-referrals:local
+    environment:
+      DB_URL: jdbc:postgresql://postgres-ms03:5432/ms03
+      DB_USERNAME: ms03
+      DB_PASSWORD: ${MS03_DB_PASSWORD:-}
+      # The catalog is another container of this file; in AWS it is the internal load balancer
+      MS02_BASE_URL: http://ms02:8082
+      MS01_JWKS_URI: ${MS01_JWKS_URI:-http://host.docker.internal:8081/.well-known/jwks.json}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      # Reachable from this computer and not from the network
+      - "127.0.0.1:${MS03_PORT:-8083}:8083"
+    depends_on:
+      postgres-ms03:
+        condition: service_healthy
+      ms02:
+        condition: service_healthy
+    restart: unless-stopped
+
   n8n:
     # Automation of the patient emails (US-13), at http://localhost:5678. The workflows are in
     # automation/n8n and the credentials are typed in n8n, never written in a file
@@ -92,4 +179,6 @@ volumes:
   samba-config:
   samba-data:
   postgres-ms01-data:
+  postgres-ms02-data:
+  postgres-ms03-data:
   n8n-data:
