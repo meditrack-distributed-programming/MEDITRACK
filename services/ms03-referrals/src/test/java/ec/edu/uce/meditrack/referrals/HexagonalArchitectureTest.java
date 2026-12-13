@@ -21,23 +21,24 @@ class HexagonalArchitectureTest {
     private static final String DOMAIN = "..referrals.domain..";
     private static final String APPLICATION = "..referrals.application..";
     private static final String PORTS = "..referrals.ports..";
+    private static final String QUERY = "..referrals.query..";
     private static final String ADAPTERS = "..referrals.adapters..";
 
     @ArchTest
     static final ArchRule domainDependsOnNoOtherLayer = noClasses()
             .that().resideInAPackage(DOMAIN)
-            .should().dependOnClassesThat().resideInAnyPackage(APPLICATION, PORTS, ADAPTERS)
+            .should().dependOnClassesThat().resideInAnyPackage(APPLICATION, PORTS, QUERY, ADAPTERS)
             .allowEmptyShould(true);
 
     @ArchTest
     static final ArchRule coreDoesNotDependOnAdapters = noClasses()
-            .that().resideInAnyPackage(DOMAIN, APPLICATION, PORTS)
+            .that().resideInAnyPackage(DOMAIN, APPLICATION, PORTS, QUERY)
             .should().dependOnClassesThat().resideInAPackage(ADAPTERS)
             .allowEmptyShould(true);
 
     @ArchTest
     static final ArchRule coreIsFrameworkFree = noClasses()
-            .that().resideInAnyPackage(DOMAIN, APPLICATION, PORTS)
+            .that().resideInAnyPackage(DOMAIN, APPLICATION, PORTS, QUERY)
             .should().dependOnClassesThat()
             .resideInAnyPackage("org.springframework..", "jakarta..")
             .allowEmptyShould(true);
@@ -48,7 +49,7 @@ class HexagonalArchitectureTest {
      */
     @ArchTest
     static final ArchRule coreDoesNotKnowTheResilienceLibrary = noClasses()
-            .that().resideInAnyPackage(DOMAIN, APPLICATION, PORTS)
+            .that().resideInAnyPackage(DOMAIN, APPLICATION, PORTS, QUERY)
             .should().dependOnClassesThat()
             .resideInAnyPackage("io.github.resilience4j..", "..referrals.resilience..")
             .allowEmptyShould(true);
