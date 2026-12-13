@@ -61,6 +61,25 @@ meditrack:
     receipt-window: ${RECEIPT_WINDOW:24h}
     check-interval: 1m
 
+  readmodel:
+    # OpenSearch holds the read model; the projector fills it from the topic of Kafka.
+    # Empty = the queries answer 503 and the projector does not run
+    opensearch-url: ${OPENSEARCH_URL:}
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:}
+    topic: meditrack.referrals.v1
+    group-id: ms03-referrals-read-model
+    # true = build a new index from the whole topic at start, then switch the alias to it
+    rebuild-on-start: ${READ_MODEL_REBUILD:false}
+    # 2 seconds to connect, 3 per request; 10 reads, half failed or slow: 30 s without asking
+    connect-timeout: 2s
+    request-timeout: 3s
+    circuit-breaker:
+      window-size: 10
+      failure-rate: 50
+      wait-in-open-state: 30s
+      calls-in-half-open-state: 3
+      slow-call: 2s
+
 logging:
   structured:
     format:
