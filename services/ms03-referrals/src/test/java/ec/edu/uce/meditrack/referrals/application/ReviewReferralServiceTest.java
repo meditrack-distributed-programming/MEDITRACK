@@ -2,8 +2,10 @@ package ec.edu.uce.meditrack.referrals.application;
 
 import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.HOSPITAL_C;
 import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.ID;
+import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.ORIGIN_COORDINATOR;
 import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.RECEIVER;
 import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.T0;
+import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.accepted;
 import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.received;
 import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.submitted;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -134,6 +136,32 @@ class ReviewReferralServiceTest {
         assertThatThrownBy(() -> service.receive(RECEIVER, UUID.randomUUID(), "corr-1"))
                 .isInstanceOf(ReferralNotFoundException.class);
 
+        assertThat(events).isEmpty();
+    }
+
+    @Test
+    void theCoordinatorOfTheOriginClosesAnAcceptedReferral() {
+        inStore = accepted();
+
+        Referral closed = service.close(ORIGIN_COORDINATOR, ID, "corr-1");
+
+        assertThat(closed.status()).isEqualTo(ReferralStatus.CLOSED);
+        assertThat(updates).containsExactly(closed);
+        assertThat(events).extracting(ReferralEvent::type).containsExactly(ReferralEventType.CLOSED);
+        assertThat(events.get(0).actor()).isEqualTo(ORIGIN_COORDINATOR);
+    }
+
+    @Test
+    void closingBeforeTheAcceptanceOrByTheReceiverStoresNothing() {
+        // Still SUBMITTED: the origin cannot close yet
+        assertThatThrownBy(() -> service.close(ORIGIN_COORDINATOR, ID, "corr-1"))
+                .isInstanceOf(InvalidTransitionException.class);
+
+        inStore = accepted();
+        assertThatThrownBy(() -> service.close(RECEIVER, ID, "corr-2"))
+                .isInstanceOf(ActionNotAllowedException.class);
+
+        assertThat(updates).isEmpty();
         assertThat(events).isEmpty();
     }
 }
