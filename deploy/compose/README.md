@@ -13,7 +13,7 @@ Compose files for the local environment.
 | `ms03` | MS-03 Referral Management, container | `http://localhost:8083` |
 | `kafka` | Kafka 3.9 in KRaft mode, one node. Events of MS-03 | `localhost:9092` |
 | `kafka-init` | One-shot job: creates the topic `meditrack.referrals.v1` (3 partitions) and exits | none |
-| `rabbitmq` | RabbitMQ 4 with the management and MQTT plugins, vhost `meditrack` | AMQP `localhost:5672`, console `http://localhost:15672`, MQTT `localhost:1883` |
+| `rabbitmq` | RabbitMQ 4 with the management plugin, vhost `meditrack` | AMQP `localhost:5672`, console `http://localhost:15672` |
 | `rabbitmq-init` | One-shot job: imports the queues of [`rabbitmq-definitions.json`](rabbitmq-definitions.json) and exits | none |
 | `opensearch` | OpenSearch 2.17, one node, security plugin off (local only): read model of the referrals | `http://localhost:9200` |
 | `n8n` | Patient emails, see [automation/n8n](../../automation/n8n/README.md) | `http://localhost:5678` |
@@ -56,7 +56,7 @@ No `.env` file is needed. To change a default, copy `.env.example` to `.env`. Th
 
 ## Message brokers and OpenSearch
 
-Kafka carries the events of MS-03 (outbox relay, topic `meditrack.referrals.v1`, key = referral id). RabbitMQ is the work queue between the two n8n workflows: the queue `meditrack.referrals.delivery.work`, retry queues of 10, 30 and 90 seconds that send the job back to the work queue when their time ends, and a dead-letter queue `.dlq`. The MQTT plugin of RabbitMQ carries the overdue alert on `meditrack/deadlines/escalations/{facility_id}` with QoS 1. OpenSearch holds the read model of the referrals.
+Kafka carries the events of MS-03 (outbox relay, topic `meditrack.referrals.v1`, key = referral id). RabbitMQ is the work queue between the two n8n workflows: the queue `meditrack.referrals.delivery.work`, retry queues of 10, 30 and 90 seconds that send the job back to the work queue when their time ends, and a dead-letter queue `.dlq`. The alert of an overdue referral is one more event on the same Kafka topic. OpenSearch holds the read model of the referrals.
 
 The topic and the queues are created by the one-shot jobs `kafka-init` and `rabbitmq-init`, which `ms03` and `n8n` wait for. Both jobs are safe to run again.
 
@@ -68,7 +68,7 @@ To start only the brokers:
 docker compose -f deploy/compose/compose.yml up -d --wait kafka rabbitmq opensearch
 ```
 
-Check that they work (publishes and reads back an event, a job through the retry and dead-letter queues, an MQTT alert, and the cluster health of OpenSearch):
+Check that they work (publishes and reads back an event, a job through the retry and dead-letter queues, and the cluster health of OpenSearch):
 
 ```bash
 RABBITMQ_PASSWORD="$RABBITMQ_PASSWORD" bash deploy/compose/check-brokers.sh
