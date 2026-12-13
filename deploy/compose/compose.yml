@@ -1,5 +1,6 @@
 # Local environment of MediTrack. MS-01 and MS-06 run on this computer (see automation/n8n/run-local.sh);
-# MS-02 and MS-03 run here as containers, the same images that later run on ECS.
+# MS-02 and MS-03 run here as containers, the same images that later run on ECS, next to the
+# message brokers (Kafka, RabbitMQ with MQTT) and OpenSearch that MS-03 and n8n use.
 name: meditrack
 
 services:
@@ -139,6 +140,134 @@ services:
         condition: service_healthy
       ms02:
         condition: service_healthy
+      # MS-03 publishes its events to the topic that kafka-init creates
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  kafka:
+    # One broker in KRaft mode (no ZooKeeper). It carries the facts of MS-03: topic
+    # meditrack.referrals.v1, with the referral id as the key
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # INTERNAL is for the containers of this file, HOST for this computer
+      KAFKA_LISTENERS: INTERNAL://:19092,HOST://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,HOST:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      # One broker: every internal topic has one replica
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # A topic that does not exist is an error, not a new empty topic: kafka-init creates the real one
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+    ports:
+      # Reachable from this computer and not from the network. The port is the one advertised
+      # above, so it cannot be changed here
+      - "127.0.0.1:9092:9092"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:19092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+    restart: unless-stopped
+
+  kafka-init:
+    # Creates the topic and stops. Running it again changes nothing
+    image: apache/kafka:3.9.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    # Three partitions: the events of one referral stay in one partition, so they keep their order.
+    # Seven days of retention: the read model can be rebuilt by reading the topic again
+    command:
+      - >-
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists
+        --topic meditrack.referrals.v1 --partitions 3 --replication-factor 1
+        --config retention.ms=604800000
+    restart: "no"
+
+  rabbitmq:
+    # Work queue between the two workflows of n8n (AMQP) and broker of the overdue alerts (MQTT
+    # plugin). The exchange and the queues are imported by rabbitmq-init: a broker that loads a
+    # definitions file when it starts does not create its default user
+    image: rabbitmq:4.0-management-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-meditrack}
+      # No default: export RABBITMQ_PASSWORD before the first start
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-}
+      RABBITMQ_DEFAULT_VHOST: meditrack
+    ports:
+      # Reachable from this computer and not from the network
+      - "127.0.0.1:${RABBITMQ_AMQP_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+      - "127.0.0.1:${MQTT_PORT:-1883}:1883"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+      - ./rabbitmq.conf:/etc/rabbitmq/conf.d/10-meditrack.conf:ro
+      - ./rabbitmq-enabled-plugins:/etc/rabbitmq/enabled_plugins:ro
+    healthcheck:
+      test: ["CMD-SHELL", "rabbitmq-diagnostics -q check_running && rabbitmq-diagnostics -q check_local_alarms"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+    restart: unless-stopped
+
+  rabbitmq-init:
+    # Imports the exchange, the work queue, the three retry queues (10, 30 and 90 seconds) and the
+    # dead-letter queue, and stops. Running it again changes nothing
+    image: rabbitmq:4.0-management-alpine
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      RABBITMQ_USER: ${RABBITMQ_USER:-meditrack}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-}
+    volumes:
+      - ./rabbitmq-definitions.json:/definitions.json:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        [ -n "$$RABBITMQ_PASSWORD" ] || { echo "export RABBITMQ_PASSWORD before starting the broker"; exit 1; }
+        auth=$$(printf '%s:%s' "$$RABBITMQ_USER" "$$RABBITMQ_PASSWORD" | base64)
+        for i in $$(seq 1 30); do
+          wget -q -O /dev/null --header "Authorization: Basic $$auth" --header 'Content-Type: application/json' \
+            --post-file /definitions.json http://rabbitmq:15672/api/definitions && echo "topology imported" && exit 0
+          sleep 2
+        done
+        echo "the topology was not imported"; exit 1
+    restart: "no"
+
+  opensearch:
+    # Read model of MS-03 (queries by role and search). One node; the security plugin is off
+    # only here, in the local environment
+    image: opensearchproject/opensearch:2.17.1
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: -Xms384m -Xmx384m
+    ports:
+      # Reachable from this computer and not from the network
+      - "127.0.0.1:${OPENSEARCH_PORT:-9200}:9200"
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
     restart: unless-stopped
 
   n8n:
@@ -162,6 +291,12 @@ services:
       MEDITRACK_MS06_URL: ${MEDITRACK_MS06_URL:-http://host.docker.internal:8086}
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    depends_on:
+      # The workflows read Kafka, the work queue of RabbitMQ and the MQTT alerts
+      kafka-init:
+        condition: service_completed_successfully
+      rabbitmq-init:
+        condition: service_completed_successfully
     ports:
       # Reachable from this computer and not from the network
       - "127.0.0.1:${N8N_PORT:-5678}:5678"
@@ -181,4 +316,7 @@ volumes:
   postgres-ms01-data:
   postgres-ms02-data:
   postgres-ms03-data:
+  kafka-data:
+  rabbitmq-data:
+  opensearch-data:
   n8n-data:
