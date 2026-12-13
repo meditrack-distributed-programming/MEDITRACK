@@ -1,0 +1,73 @@
+name: release
+
+# The release of production. ci.yml calls it after the deployment to production succeeded (a push
+# to main with every test green). It gives the code that is live now:
+#   - a SemVer version, from the Conventional Commits since the last release
+#     (.github/scripts/release-version.sh: breaking -> major, feat -> minor, anything else -> patch)
+#   - the git tag vX.Y.Z on main, a checkpoint to go back to a stable version
+#   - a GitHub Release with the changes, bug fixes, improvements and Jira tasks
+# The notes come from the section of CHANGELOG.md for that version when the pull request to main
+# brought it (bash .github/scripts/release-notes.sh --write); otherwise they are generated here.
+# The images of production are tagged apart from QA's (prod-<commit> and qa-<commit>, see deploy.yml).
+# Running it again for the same commit releases the same version.
+on:
+  workflow_call:
+    outputs:
+      version:
+        description: Version released, for example 1.0.0
+        value: ${{ jobs.release.outputs.version }}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release of production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # the version is computed from the history and the tags
+
+      - id: version
+        name: Next version
+        run: |
+          version=$(bash .github/scripts/release-version.sh)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version $version"
+
+      - name: Release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # The section the pull request already brought, or one built from the commits
+          awk -v v="## [$VERSION]" '/^## \[/ { on = (index($0, v) == 1) } on' CHANGELOG.md > section.md 2>/dev/null || true
+          [ -s section.md ] || bash .github/scripts/release-notes.sh "$VERSION" > section.md
+          # The title of the release already says the version
+          sed 1d section.md > notes.md
+          cat section.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          if ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$tag" -m "MediTrack $tag"
+            git push origin "refs/tags/$tag"
+          fi
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "The release $tag already exists" >> "$GITHUB_STEP_SUMMARY"
+          else
+            gh release create "$tag" --verify-tag --title "MediTrack $tag" --notes-file notes.md
+          fi

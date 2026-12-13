@@ -347,3 +347,11 @@ jobs:
     with:
       environment: ${{ github.ref == 'refs/heads/main' && 'prod' || 'qa' }}
     secrets: inherit
+
+  # Only production: SemVer version, git tag on main and release notes (see release.yml)
+  release:
+    needs: [deploy]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.deploy.result == 'success'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
