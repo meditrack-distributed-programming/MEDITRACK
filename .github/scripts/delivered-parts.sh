@@ -36,8 +36,8 @@ web=false; [[ $npm == true ]] && has clients/web/package.json clients/web/Docker
 note "web client" "$web"
 
 # The whole system can be started: end-to-end, load and stress tests. They start the services that
-# deploy/ci/compose.yml runs (MS-01, MS-06 and the web client). A service that is only tested on its
-# own, such as MS-02 and MS-03 until they join that file, does not change this.
+# deploy/ci/compose.yml runs (MS-01, MS-06 and the web client). MS-02 and MS-03 join that system
+# through deploy/ci/compose.referrals.yml when both are in the branch; without them it still runs.
 system=false
 [[ ${delivered[ms01-identity]} == true && ${delivered[ms06-notifications]} == true && $web == true ]] &&
     has deploy/samba-ad/Dockerfile deploy/ci/compose.yml deploy/ci/compose.directory.yml \
