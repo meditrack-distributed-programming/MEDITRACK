@@ -121,6 +121,9 @@ locals {
         # MS-03 asks MS-02 for the facility of every referral through the internal load balancer
         MS02_BASE_URL                  = "http://${module.load_balancer.dns_name}"
         MEDITRACK_CORS_ALLOWED_ORIGINS = local.cors_origins
+        # The outbox relay publishes the events to Kafka on the private broker host
+        KAFKA_BOOTSTRAP_SERVERS = "broker.${local.zone}:9092"
+        RECEIPT_WINDOW          = var.receipt_overdue_window
       }
       secrets = {
         DB_USERNAME = "${aws_secretsmanager_secret.this["ms03-database"].arn}:username::"

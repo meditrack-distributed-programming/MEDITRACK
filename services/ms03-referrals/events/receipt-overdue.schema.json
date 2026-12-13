@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ReceiptOverdue",
-  "description": "A referral was not received by the destination within 24 hours of its submission. It is raised once for each referral and version. It travels on Kafka (topic meditrack.referrals.v1, key = referral id) and as an MQTT alert on meditrack/deadlines/escalations/{destination_facility_id}, QoS 1, with the same JSON. It carries no patient data and no summary.",
+  "description": "A referral was not received by the destination within 24 hours of its submission. It is raised once for each referral and version. It travels on Kafka (topic meditrack.referrals.v1, key = referral id). It carries no patient data and no summary.",
   "allOf": [{ "$ref": "envelope.schema.json" }],
   "properties": {
     "event_type": { "const": "ReceiptOverdue" },

@@ -30,6 +30,9 @@ dependencies {
     implementation 'io.github.resilience4j:resilience4j-circuitbreaker:2.4.0'
     implementation 'io.github.resilience4j:resilience4j-retry:2.4.0'
 
+    // Sends the events of the outbox to Kafka (version managed by the Spring Boot BOM)
+    implementation 'org.apache.kafka:kafka-clients'
+
     // Describes the meditrack.* settings to the editor
     annotationProcessor platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
     annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
@@ -43,6 +46,8 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-testcontainers'
     testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
     testImplementation 'org.testcontainers:testcontainers-postgresql'
+    // A temporary Kafka broker to check that an event really arrives
+    testImplementation 'org.testcontainers:testcontainers-kafka'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
