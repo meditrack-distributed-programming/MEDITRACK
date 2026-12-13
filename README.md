@@ -126,6 +126,29 @@ The deployment runs only when everything is there.
 The deployment builds only the images that changed; see `deploy/aws/README.md` and
 `infra/terraform/README.md`.
 
+### Releases (SemVer, git tag and changelog)
+
+When the deployment to production succeeds (a push to `main` with every test green), the `release` job
+of `ci.yml` runs `.github/workflows/release.yml`:
+
+1. It computes the version of the whole system from the Conventional Commits since the last tag
+   (`.github/scripts/release-version.sh`). The first release is `1.0.0`. A breaking change (`type!:` or a
+   `BREAKING CHANGE:` footer) raises the major, `feat` raises the minor and anything else raises the patch.
+2. It creates the tag `vX.Y.Z` on `main`, a checkpoint to go back to a stable version.
+3. It publishes a GitHub Release with the changes, bug fixes, improvements and the Jira task of each change.
+
+Running it again for the same commit releases the same version.
+
+`CHANGELOG.md` has one section per release. To bring it in the pull request that goes to production, run
+this on a branch from `dev` before promoting, and merge it like any other change:
+
+```bash
+bash .github/scripts/release-notes.sh --write
+```
+
+If the section of that version is in `CHANGELOG.md`, the release uses it; if not, the job writes the
+notes from the commits. The images of QA and production are tagged apart: `qa-<commit>` and `prod-<commit>`.
+
 ## Branching rules
 
 | Branch | Purpose |
