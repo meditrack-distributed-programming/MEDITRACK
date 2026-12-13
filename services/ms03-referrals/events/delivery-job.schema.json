@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DeliveryJob",
+  "description": "A pending piece of work: show one notice to one person. The workflow referral-events of n8n puts it in the RabbitMQ queue and the workflow referral-delivery takes it and calls MS-06. It is not a domain event, so it has no envelope. The Idempotency-Key sent to MS-06 is event_id:recipient_id:notice_type, so a job delivered twice creates one notice.",
+  "type": "object",
+  "required": ["event_id", "recipient_id", "notice_type", "title", "message"],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "event_id of the referral event that caused the notice"
+    },
+    "recipient_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$",
+      "description": "Subject (sub) of the MS-01 token of the person who gets the notice, as MS-06 expects"
+    },
+    "notice_type": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,31}$",
+      "enum": ["REFERRAL_RECEIVED", "REFERRAL_ACCEPTED", "REFERRAL_RETURNED", "REFERRAL_CLOSED", "RECEIPT_OVERDUE"]
+    },
+    "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "message": { "type": "string", "minLength": 1, "maxLength": 2000, "description": "Plain text. It never repeats the reason of a return or the summary: the person opens the referral in the application to read them." }
+  }
+}

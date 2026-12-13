@@ -1,0 +1,71 @@
+spring:
+  application:
+    name: ms03-referrals
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5435/ms03}
+    username: ${DB_USERNAME:ms03}
+    password: ${DB_PASSWORD:}
+    hikari:
+      # Time budget of the database: 3 seconds to connect and 5 per statement
+      connection-timeout: 3000
+      connection-init-sql: SET statement_timeout = '5s'
+      data-source-properties:
+        connectTimeout: 3
+  jackson:
+    deserialization:
+      # The contract rejects fields it does not describe
+      fail-on-unknown-properties: true
+
+server:
+  port: ${SERVER_PORT:8083}
+
+meditrack:
+  tokens:
+    # Public keys of MS-01; the tokens themselves are checked locally
+    jwks-uri: ${MS01_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+    issuer: ${JWT_ISSUER:meditrack-ms01}
+    audience: ${JWT_AUDIENCE:meditrack-api}
+    connect-timeout: 2s
+    read-timeout: 3s
+  catalog:
+    # Catalog of facilities (MS-02): the internal load balancer in AWS. 2 seconds to connect, 3 to read
+    base-url: ${MS02_BASE_URL:http://localhost:8082}
+    connect-timeout: 2s
+    read-timeout: 3s
+    # After 10 questions, if half failed or took more than 2 s, MS-02 is not called for 30 s;
+    # then 3 test calls decide whether the circuit closes again
+    circuit-breaker:
+      window-size: 10
+      failure-rate: 50
+      wait-in-open-state: 30s
+      calls-in-half-open-state: 3
+      slow-call: 2s
+
+logging:
+  structured:
+    format:
+      # One JSON object per line
+      console: ${LOG_FORMAT:logstash}
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:true}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+      group:
+        # State of the circuit breakers
+        resilience:
+          include: circuitBreakers
+          show-components: always
+          show-details: always

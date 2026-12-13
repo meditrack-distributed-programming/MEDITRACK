@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReceiptOverdue",
+  "description": "A referral was not received by the destination within 24 hours of its submission. It is raised once for each referral and version. It travels on Kafka (topic meditrack.referrals.v1, key = referral id) and as an MQTT alert on meditrack/deadlines/escalations/{destination_facility_id}, QoS 1, with the same JSON. It carries no patient data and no summary.",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "properties": {
+    "event_type": { "const": "ReceiptOverdue" },
+    "payload": {
+      "type": "object",
+      "required": ["referral_id", "version", "origin_facility_id", "destination_facility_id", "physician_subject", "receipt_deadline", "hours_overdue"],
+      "additionalProperties": false,
+      "properties": {
+        "referral_id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "origin_facility_id": { "$ref": "referral-state.schema.json#/$defs/facilityId" },
+        "destination_facility_id": { "$ref": "referral-state.schema.json#/$defs/facilityId" },
+        "physician_subject": { "type": "string", "minLength": 1, "description": "Recipient of the notice" },
+        "receipt_deadline": { "type": "string", "format": "date-time" },
+        "hours_overdue": { "type": "integer", "minimum": 0, "description": "Whole hours past the deadline when the alert was raised" }
+      }
+    }
+  }
+}

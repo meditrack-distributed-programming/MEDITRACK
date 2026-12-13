@@ -1,0 +1,58 @@
+# Added to compose.yml when MS-02 and MS-03 are in the branch: the same system with the two services
+# of the referral flow, each with its own PostgreSQL (one database and one user each; the password is
+# the random one of the run). MS-02 loads the synthetic facilities and MS-03 asks it for them. Both
+# check the tokens of MS-01.
+services:
+  postgres-ms02:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ms02
+      POSTGRES_USER: ms02
+      POSTGRES_PASSWORD: ${CI_DB_PASSWORD:?set CI_DB_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ms02 -d ms02"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  postgres-ms03:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ms03
+      POSTGRES_USER: ms03
+      POSTGRES_PASSWORD: ${CI_DB_PASSWORD:?set CI_DB_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ms03 -d ms03"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  ms02:
+    build: ../../services/ms02-facilities
+    environment:
+      DB_URL: jdbc:postgresql://postgres-ms02:5432/ms02
+      DB_USERNAME: ms02
+      DB_PASSWORD: ${CI_DB_PASSWORD}
+      FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/seed
+      MS01_JWKS_URI: http://ms01:8081/.well-known/jwks.json
+    depends_on:
+      postgres-ms02:
+        condition: service_healthy
+      ms01:
+        condition: service_healthy
+
+  ms03:
+    build: ../../services/ms03-referrals
+    environment:
+      DB_URL: jdbc:postgresql://postgres-ms03:5432/ms03
+      DB_USERNAME: ms03
+      DB_PASSWORD: ${CI_DB_PASSWORD}
+      MS01_JWKS_URI: http://ms01:8081/.well-known/jwks.json
+      MS02_BASE_URL: http://ms02:8082
+    depends_on:
+      postgres-ms03:
+        condition: service_healthy
+      ms01:
+        condition: service_healthy
+      ms02:
+        condition: service_healthy

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Event envelope",
+  "description": "Common wrapper of every message of MS-03: the Kafka events, the MQTT alert and the body of the webhook. The payload changes with the event type.",
+  "type": "object",
+  "required": ["event_id", "event_type", "aggregate_id", "version", "timestamp_utc", "correlation_id", "schema_version", "payload"],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique id of the event. A consumer that sees the same id twice must not repeat the work."
+    },
+    "event_type": {
+      "type": "string",
+      "enum": ["ReferralSubmitted", "ReferralReceived", "ReferralAccepted", "ReferralReturned", "ReferralResubmitted", "ReferralClosed", "ReceiptOverdue"]
+    },
+    "aggregate_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Id of the referral. It is also the key of the Kafka message, so the events of one referral keep their order."
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Version of the referral when the event happened (a resubmission raises it by one)."
+    },
+    "timestamp_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "correlation_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "description": "Same value as the X-Correlation-Id of the request that caused the event, to follow it in the logs."
+    },
+    "schema_version": {
+      "type": "string",
+      "const": "1",
+      "description": "Version of these schemas. A change that breaks a consumer raises it."
+    },
+    "payload": {
+      "type": "object"
+    }
+  }
+}

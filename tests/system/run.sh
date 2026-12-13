@@ -3,12 +3,14 @@
 # Docker Compose and runs the end-to-end tests against it.
 #
 # Usage: run.sh
-# The jars must be built first: ./gradlew :services:ms01-identity:bootJar :services:ms06-notifications:bootJar
+# The jars must be built first: ./gradlew :services:ms01-identity:bootJar :services:ms02-facilities:bootJar :services:ms03-referrals:bootJar :services:ms06-notifications:bootJar
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export MSYS_NO_PATHCONV=1
 
-compose() { docker compose -f deploy/ci/compose.yml -f deploy/ci/compose.directory.yml "$@"; }
+# MS-02 and MS-03 join the system when both are in the branch
+referrals=(); [[ -e services/ms02-facilities/Dockerfile && -e services/ms03-referrals/Dockerfile ]] && referrals=(-f deploy/ci/compose.referrals.yml)
+compose() { docker compose -f deploy/ci/compose.yml "${referrals[@]}" -f deploy/ci/compose.directory.yml "$@"; }
 
 work="$(mktemp -d)"
 # Random secrets for this run only
@@ -19,7 +21,7 @@ export CI_DB_PASSWORD CI_CLIENT_SECRET CI_CA_FILE
 
 cleanup() {
     status=$?
-    if (( status != 0 )); then compose logs --tail 60 samba-ad ms01 ms06 web || true; fi
+    if (( status != 0 )); then compose logs --tail 60 samba-ad ms01 ms02 ms03 ms06 web || true; fi
     # Volumes are removed only on the disposable machine of the pipeline
     if [[ "${CI:-}" == true ]]; then compose down -v --remove-orphans >/dev/null 2>&1 || true
     else compose down --remove-orphans >/dev/null 2>&1 || true; fi

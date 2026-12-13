@@ -4,7 +4,8 @@ name: deploy
 # when every test job has passed. Run by hand it only redeploys QA: production is deployed from
 # main, after the tests and the approval of the pull request.
 #   infrastructure : buckets, Terraform (first deployment or update, decided by the state in S3),
-#                    images (only the ones whose code changed), directory, n8n, ECS and website
+#                    images (only the ones whose code changed), the database of each service,
+#                    directory, n8n, ECS and website
 #   desktop, mobile: Windows installer and Android APK for that environment, stored in S3
 on:
   workflow_call:
@@ -125,9 +126,11 @@ jobs:
           printf '\n| Image | Tag | Result |\n| --- | --- | --- |\n' >> "$GITHUB_STEP_SUMMARY"
 
           ms01=$(tag_of services/ms01-identity "${shared[@]}")
+          ms02=$(tag_of services/ms02-facilities "${shared[@]}")
+          ms03=$(tag_of services/ms03-referrals "${shared[@]}")
           ms06=$(tag_of services/ms06-notifications "${shared[@]}")
           samba=$(tag_of deploy/samba-ad)
-          for pair in "ms01-identity $ms01" "ms06-notifications $ms06"; do
+          for pair in "ms01-identity $ms01" "ms02-facilities $ms02" "ms03-referrals $ms03" "ms06-notifications $ms06"; do
             read -r name tag <<<"$pair"
             exists "$name" "$tag" || bash .github/scripts/gradle-retry.sh ":services:$name:bootJar" --no-daemon
             publish "$name" "$tag" "services/$name"
@@ -139,7 +142,7 @@ jobs:
             docker push "$REGISTRY/meditrack/n8n:$N8N_VERSION"
           fi
           echo "SAMBA_TAG=$samba" >> "$GITHUB_ENV"
-          echo "TF_VAR_image_tags={\"ms01\":\"$ms01\",\"ms06\":\"$ms06\"}" >> "$GITHUB_ENV"
+          echo "TF_VAR_image_tags={\"ms01\":\"$ms01\",\"ms02\":\"$ms02\",\"ms03\":\"$ms03\",\"ms06\":\"$ms06\"}" >> "$GITHUB_ENV"
 
       # MS-01 cannot start before the directory has published its certificate
       - name: First deployment, everything except the services
@@ -151,6 +154,20 @@ jobs:
           bash infra/scripts/run-on-host.sh "$(terraform -chdir="$TF_DIR" output -raw directory_instance_id)" \
             "$ARTIFACTS_BUCKET" deploy/aws/directory deploy-directory.sh \
             "$ENVIRONMENT" "$AWS_REGION" "${{ steps.ecr.outputs.registry }}" "$SAMBA_TAG"
+
+      # MS-02 and MS-03 share the RDS server of MS-01 but each has its own database and user, which
+      # must exist before their ECS services start. The bastion is the host that reaches the
+      # database; the script can be repeated and never prints a password
+      - name: One database and one user for each service
+        run: |
+          bastion=$(aws ec2 describe-instances \
+            --filters "Name=tag:Name,Values=meditrack-$ENVIRONMENT-bastion" "Name=instance-state-name,Values=running" \
+            --query 'Reservations[0].Instances[0].InstanceId' --output text)
+          [[ "$bastion" == i-* ]] || { echo "::error::There is no running bastion in $ENVIRONMENT"; exit 1; }
+          WAIT_FOR_DOCKER=false bash infra/scripts/run-on-host.sh "$bastion" "$ARTIFACTS_BUCKET" infra/scripts \
+            create-service-databases.sh "$ENVIRONMENT" "$AWS_REGION" \
+            "$(terraform -chdir="$TF_DIR" output -raw database_secret_arn)" \
+            "$(terraform -chdir="$TF_DIR" output -raw database_address)"
 
       - name: Terraform apply
         run: |
@@ -202,10 +219,10 @@ jobs:
 
       - name: The services run the new version
         run: |
-          services=("meditrack-$ENVIRONMENT-ms01" "meditrack-$ENVIRONMENT-ms06")
+          services=("meditrack-$ENVIRONMENT-ms01" "meditrack-$ENVIRONMENT-ms02" "meditrack-$ENVIRONMENT-ms03" "meditrack-$ENVIRONMENT-ms06")
           aws ecs wait services-stable --cluster "$CLUSTER" --services "${services[@]}"
           # A failed version is rolled back by ECS, which also looks stable: compare the images
-          for name in ms01 ms06; do
+          for name in ms01 ms02 ms03 ms06; do
             definition=$(aws ecs describe-services --cluster "$CLUSTER" --services "meditrack-$ENVIRONMENT-$name" \
               --query 'services[0].taskDefinition' --output text)
             image=$(aws ecs describe-task-definition --task-definition "$definition" \
@@ -239,6 +256,8 @@ jobs:
           check 200 "$WEBSITE/"
           check 200 "$API_ENDPOINT/.well-known/jwks.json"
           check 401 "$API_ENDPOINT/api/v1/notifications"
+          check 401 "$API_ENDPOINT/api/v1/facilities/hospital-b"
+          check 401 "$API_ENDPOINT/api/v1/referrals"
           # Internal routes are never published
           check 404 "$API_ENDPOINT/internal/v1/notices"
 

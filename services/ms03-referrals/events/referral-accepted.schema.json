@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReferralAccepted",
+  "description": "The destination facility agreed to take the patient. Kafka topic meditrack.referrals.v1, key = referral id.",
+  "allOf": [
+    {
+      "$ref": "envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "event_type": {
+      "const": "ReferralAccepted"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "payload": {
+      "allOf": [
+        {
+          "$ref": "referral-state.schema.json"
+        }
+      ],
+      "properties": {
+        "status": {
+          "const": "ACCEPTED"
+        },
+        "actor_role": {
+          "const": "RECEIVING_COORDINATOR"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "not": {
+        "required": [
+          "reason"
+        ]
+      }
+    }
+  }
+}

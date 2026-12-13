@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReferralResubmitted",
+  "description": "The physician corrected a returned referral and sent it again. The version is 2 or more and the earlier history is kept. Kafka topic meditrack.referrals.v1, key = referral id.",
+  "allOf": [
+    {
+      "$ref": "envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "event_type": {
+      "const": "ReferralResubmitted"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 2
+    },
+    "payload": {
+      "allOf": [
+        {
+          "$ref": "referral-state.schema.json"
+        }
+      ],
+      "properties": {
+        "status": {
+          "const": "SUBMITTED"
+        },
+        "actor_role": {
+          "const": "ORIGINATING_PHYSICIAN"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 2
+        }
+      },
+      "not": {
+        "required": [
+          "reason"
+        ]
+      }
+    }
+  }
+}

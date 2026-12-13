@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Writes the first value of the secrets that Terraform created empty: the key that signs the
-# tokens of MS-01 and the two values that MS-01 and n8n share. An existing value is never
-# replaced, so tokens and credentials survive every deployment. Nothing is printed.
+# tokens of MS-01, the two values that MS-01 and n8n share, and the user name and password that
+# MS-02 and MS-03 use on the database. An existing value is never replaced, so tokens and
+# credentials survive every deployment. Nothing is printed.
 # (The secret of the directory is written by the directory host.)
 #
 # Usage: seed-secrets.sh <qa|prod>
@@ -31,3 +32,14 @@ else
     put "$NAME/automation" "$work/automation.json"
     echo "Automation secrets: created"
 fi
+
+# The user is created in the database by create-service-databases.sh with this password
+for service in ms02 ms03; do
+    if has_value "$NAME/$service-database"; then
+        echo "Database user of $service: kept"
+    else
+        printf '{"username":"%s","password":"%s"}' "$service" "$(openssl rand -hex 24)" > "$work/$service.json"
+        put "$NAME/$service-database" "$work/$service.json"
+        echo "Database user of $service: created"
+    fi
+done

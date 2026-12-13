@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Referral state",
+  "description": "Payload of the six events that change a referral. It carries the whole state of the referral after the change, so the projector can build the read model from the events alone without asking the write database. Only the synthetic patient id appears; there is no name or clinical record.",
+  "type": "object",
+  "required": ["referral_id", "patient_id", "origin_facility_id", "destination_facility_id", "referral_type", "status", "version", "physician_subject", "summary", "submitted_at", "receipt_deadline", "actor_subject", "actor_role"],
+  "additionalProperties": false,
+  "properties": {
+    "referral_id": { "type": "string", "format": "uuid" },
+    "patient_id": { "type": "string", "pattern": "^PAT-[A-Z]{3}-[0-9]{4}$" },
+    "origin_facility_id": { "$ref": "#/$defs/facilityId" },
+    "destination_facility_id": { "$ref": "#/$defs/facilityId" },
+    "referral_type": { "type": "string", "enum": ["INTERNAL", "EXTERNAL"] },
+    "authorization_code": { "type": "string", "pattern": "^[A-Z0-9-]{6,20}$" },
+    "status": { "type": "string", "enum": ["SUBMITTED", "RECEIVED", "ACCEPTED", "RETURNED", "CLOSED"] },
+    "version": { "type": "integer", "minimum": 1 },
+    "physician_subject": { "type": "string", "minLength": 1, "description": "Subject (sub) of the physician who sent the referral. It is the recipient of the notices." },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+    "submitted_at": { "type": "string", "format": "date-time" },
+    "receipt_deadline": { "type": "string", "format": "date-time" },
+    "actor_subject": { "type": "string", "minLength": 1, "description": "Who caused the change" },
+    "actor_role": { "type": "string", "enum": ["ORIGINATING_PHYSICIAN", "ORIGINATING_COORDINATOR", "RECEIVING_COORDINATOR"] },
+    "reason": { "type": "string", "minLength": 1, "maxLength": 500, "description": "Only in ReferralReturned" }
+  },
+  "$defs": {
+    "facilityId": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "minLength": 3,
+      "maxLength": 40
+    }
+  }
+}

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the patient email flow on this computer: loads the workflows into n8n with new secrets,
-# starts the directory, the databases, MS-06 and MS-01, and stays running until Ctrl+C.
+# starts the directory, the databases, MS-06, MS-01, MS-02 and MS-03, and stays running until Ctrl+C.
 #
 # Before the first run: n8n is up (see automation/n8n/README.md) and has the Google credential
 # "MediTrack Gmail API". The secrets of this run are kept in memory and in n8n, never in a file.
@@ -12,9 +12,13 @@ export MSYS_NO_PATHCONV=1
 
 readonly OUT=build/local-demo
 readonly PG=meditrack-demo-pg
+readonly PG_MS02=meditrack-demo-pg-ms02
+readonly PG_MS03=meditrack-demo-pg-ms03
 mkdir -p "$OUT"
 ms01_pid=""
 ms06_pid=""
+ms02_pid=""
+ms03_pid=""
 
 compose() { docker compose -f deploy/compose/compose.yml "$@"; }
 n8n_exec() { compose exec -T n8n "$@"; }
@@ -26,8 +30,10 @@ cleanup() {
     say "Stopping MediTrack (n8n keeps running)"
     [[ -n "$ms01_pid" ]] && kill "$ms01_pid" 2>/dev/null || true
     [[ -n "$ms06_pid" ]] && kill "$ms06_pid" 2>/dev/null || true
+    [[ -n "$ms02_pid" ]] && kill "$ms02_pid" 2>/dev/null || true
+    [[ -n "$ms03_pid" ]] && kill "$ms03_pid" 2>/dev/null || true
     # Started with --rm, so stopping it also deletes its data
-    docker stop "$PG" >/dev/null 2>&1 || true
+    docker stop "$PG" "$PG_MS02" "$PG_MS03" >/dev/null 2>&1 || true
     compose stop samba-ad dynamodb-local >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -35,7 +41,7 @@ trap cleanup EXIT
 # Waits for n8n, which can still be starting after "docker start"
 healthy http://localhost:5678/healthz || fail "n8n is not running: docker start meditrack-n8n-1"
 
-say "1/4 Loading the workflows into n8n"
+say "1/5 Loading the workflows into n8n"
 gmail_id="$(n8n_exec node -e '
 const fs = require("fs");
 const base = "/usr/local/lib/node_modules/n8n/node_modules/.pnpm/";
@@ -78,7 +84,7 @@ done
 healthy http://localhost:5678/healthz || fail "n8n did not come back"
 echo "Workflows published"
 
-say "2/4 Starting the directory and the databases"
+say "2/5 Starting the directory and the databases"
 compose up -d --wait samba-ad dynamodb-local >"$OUT/compose.log" 2>&1 || fail "see $OUT/compose.log"
 compose cp samba-ad:/var/lib/samba/private/tls/ca.crt "$OUT/ca.crt" >>"$OUT/compose.log" 2>&1
 registrar_password="$(compose exec -T samba-ad cat /var/lib/samba/meditrack-secrets/registrar-password | tr -d '\r\n')"
@@ -100,14 +106,14 @@ if [[ -z "$(jar_of ms01-identity)" || -z "$(jar_of ms06-notifications)" ]]; then
     ./gradlew :services:ms01-identity:bootJar :services:ms06-notifications:bootJar --console=plain -q
 fi
 
-say "3/4 Starting MS-06 (notifications)"
+say "3/5 Starting MS-06 (notifications)"
 DYNAMODB_ENDPOINT=http://localhost:8000 NOTICES_CREATE_TABLE=true \
     java -Xmx256m -jar "$(jar_of ms06-notifications)" >"$OUT/ms06.log" 2>&1 &
 ms06_pid=$!
 healthy http://localhost:8086/actuator/health || fail "MS-06 did not start, see $OUT/ms06.log"
 echo "MS-06 healthy"
 
-say "4/4 Starting MS-01 (identity)"
+say "4/5 Starting MS-01 (identity)"
 # n8n answers after its last step. MS-01 must wait longer than the slowest run: if it gives up
 # earlier it sends the event again while the first run goes on, and the email is sent twice
 DB_URL=jdbc:postgresql://localhost:5499/ms01 DB_PASSWORD="$db_password" \
@@ -119,6 +125,40 @@ DB_URL=jdbc:postgresql://localhost:5499/ms01 DB_PASSWORD="$db_password" \
 ms01_pid=$!
 healthy http://localhost:8081/actuator/health || fail "MS-01 did not start, see $OUT/ms01.log"
 echo "MS-01 healthy"
+
+say "5/5 Starting MS-02 (facilities) and MS-03 (referrals)"
+# Same way as MS-01: a jar on this computer and a PostgreSQL that is deleted when it stops, one
+# database and one user per service. The passwords of this run are kept in memory only
+start_db() {    # container, database and user (same name), port, password
+    docker stop "$1" >/dev/null 2>&1 || true
+    POSTGRES_PASSWORD="$4" docker run -d --rm --name "$1" -e POSTGRES_DB="$2" -e POSTGRES_USER="$2" \
+        -e POSTGRES_PASSWORD -p "127.0.0.1:$3:5432" postgres:17-alpine >/dev/null
+    timeout 120 bash -c "until docker exec $1 pg_isready -h 127.0.0.1 -U $2 -q; do sleep 2; done" ||
+        fail "PostgreSQL of $2 did not start"
+}
+if [[ -z "$(jar_of ms02-facilities)" || -z "$(jar_of ms03-referrals)" ]]; then
+    ./gradlew :services:ms02-facilities:bootJar :services:ms03-referrals:bootJar --console=plain -q
+fi
+ms02_password="$(openssl rand -hex 16)"
+ms03_password="$(openssl rand -hex 16)"
+start_db "$PG_MS02" ms02 5498 "$ms02_password"
+start_db "$PG_MS03" ms03 5497 "$ms03_password"
+
+# The facilities of the demo are loaded by the seed migration
+DB_URL=jdbc:postgresql://localhost:5498/ms02 DB_USERNAME=ms02 DB_PASSWORD="$ms02_password" \
+    FLYWAY_LOCATIONS=classpath:db/migration,classpath:db/seed \
+    java -Xmx256m -jar "$(jar_of ms02-facilities)" >"$OUT/ms02.log" 2>&1 &
+ms02_pid=$!
+healthy http://localhost:8082/actuator/health || fail "MS-02 did not start, see $OUT/ms02.log"
+echo "MS-02 healthy"
+
+# Both services download the public keys of MS-01 (localhost:8081), already running
+DB_URL=jdbc:postgresql://localhost:5497/ms03 DB_USERNAME=ms03 DB_PASSWORD="$ms03_password" \
+    MS02_BASE_URL=http://localhost:8082 \
+    java -Xmx256m -jar "$(jar_of ms03-referrals)" >"$OUT/ms03.log" 2>&1 &
+ms03_pid=$!
+healthy http://localhost:8083/actuator/health || fail "MS-03 did not start, see $OUT/ms03.log"
+echo "MS-03 healthy"
 
 say "MediTrack is ready"
 cat <<'EOF'
