@@ -4,7 +4,8 @@
 Internet ─▶ Cloudflare domain ─▶ S3 website (web client)
 Internet ─▶ API Gateway ─▶ VPC Link ─▶ internal ALB ─▶ ECS Fargate: MS-01, MS-02, MS-03, MS-06 (private)
                                                          ─▶ RDS PostgreSQL (3 databases), DynamoDB
-Private hosts: directory (Samba AD), n8n        Public: NAT gateways, bastion (SSH only)
+Private hosts: directory (Samba AD), n8n, broker (Kafka, RabbitMQ, OpenSearch)
+Public: NAT gateways, bastion (SSH only)
 ```
 
 | Folder | Content |
@@ -26,9 +27,28 @@ Private hosts: directory (Samba AD), n8n        Public: NAT gateways, bastion (S
 | Task size, tasks | 0.5 vCPU 1 GB, 1 to 2 | 1 vCPU 2 GB, 2 to 6 |
 | Database | `db.t3.micro`, one zone | `db.t3.medium`, Multi-AZ, 7 days of backups |
 | Directory and n8n hosts | `t3.small` | `t3.medium` |
+| Broker host (Kafka, RabbitMQ, OpenSearch) | `t3.medium` | `t3.large` |
 | Bastion address | changes | fixed (Elastic IP) |
 | API throttling | 200 requests/s | 1000 requests/s |
 | Data protection, cluster metrics, logs | off, off, 3 days | on, on, 30 days |
+
+## Message brokers and OpenSearch
+
+The Learner Lab does not allow Amazon MSK or Amazon OpenSearch Service (the lab role is denied
+`kafka:ListClustersV2` and `es:ListDomainNames`), so Kafka, RabbitMQ and OpenSearch run as
+containers on one private host, `broker.meditrack.local`. Its security group opens each port
+only to the service that uses it:
+
+| Port | Broker | Who reaches it |
+| --- | --- | --- |
+| 9092 | Kafka, events of MS-03 | MS-03 tasks, n8n host |
+| 5672 | RabbitMQ (AMQP), work queue of n8n | n8n host |
+| 9200 | OpenSearch, read model of MS-03 | MS-03 tasks |
+
+SSH only from the bastion; the RabbitMQ console listens only on the host (Session Manager port
+forwarding). Limits: one host, no high availability and no replication; Kafka and OpenSearch
+use no TLS inside the VPC and OpenSearch runs without its security plugin, which the security
+group compensates. MQTT is not part of this delivery.
 
 ## Use
 
