@@ -1,5 +1,6 @@
 package ec.edu.uce.meditrack.referrals;
 
+import ec.edu.uce.meditrack.referrals.application.ReviewReferralService;
 import ec.edu.uce.meditrack.referrals.application.SubmitReferralService;
 import ec.edu.uce.meditrack.referrals.ports.in.SubmitReferral;
 import ec.edu.uce.meditrack.referrals.ports.out.EventOutbox;
@@ -31,5 +32,12 @@ class UseCaseConfiguration {
             UnitOfWork unitOfWork,
             Clock clock) {
         return new SubmitReferralService(referrals, catalog, outbox, unitOfWork, clock, UUID::randomUUID);
+    }
+
+    /** One object does the three actions of the destination: it is injected by each interface. */
+    @Bean
+    ReviewReferralService reviewReferral(
+            ReferralRepository referrals, EventOutbox outbox, UnitOfWork unitOfWork, Clock clock) {
+        return new ReviewReferralService(referrals, outbox, unitOfWork, clock, UUID::randomUUID);
     }
 }
