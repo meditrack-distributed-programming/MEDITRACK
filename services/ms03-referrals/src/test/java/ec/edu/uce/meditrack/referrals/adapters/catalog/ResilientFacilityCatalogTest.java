@@ -3,11 +3,11 @@ package ec.edu.uce.meditrack.referrals.adapters.catalog;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ec.edu.uce.meditrack.referrals.adapters.catalog.CatalogProperties.CircuitBreakerSettings;
 import ec.edu.uce.meditrack.referrals.domain.FacilityId;
 import ec.edu.uce.meditrack.referrals.ports.out.CatalogFacility;
 import ec.edu.uce.meditrack.referrals.ports.out.FacilityCatalogPort;
 import ec.edu.uce.meditrack.referrals.ports.out.FacilityCatalogUnavailableException;
+import ec.edu.uce.meditrack.referrals.resilience.CircuitBreakerSettings;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker.State;
