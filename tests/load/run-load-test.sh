@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Starts MS-01, MS-06 and the web client with Docker Compose, runs the JMeter load test from its
+# Starts MS-01, MS-06, the web client (and MS-02 and MS-03 when they are here) with Docker Compose, runs the JMeter load test from its
 # Docker image inside the same network and checks the thresholds. Used by the pipeline and by hand.
-# The jars must be built first: ./gradlew :services:ms01-identity:bootJar :services:ms06-notifications:bootJar
+# The jars must be built first: ./gradlew :services:ms01-identity:bootJar :services:ms02-facilities:bootJar :services:ms03-referrals:bootJar :services:ms06-notifications:bootJar
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # Git Bash on Windows would rewrite the paths given to the container
@@ -9,7 +9,9 @@ export MSYS_NO_PATHCONV=1
 
 readonly JMETER_IMAGE="alpine/jmeter:5.6.3@sha256:9fe8c9e66350dc1760fa77054e81f37aec551949d87d6d003c9a7dea190e7b0b"
 readonly RESULTS=tests/load/results
-compose() { docker compose -f deploy/ci/compose.yml "$@"; }
+# MS-02 and MS-03 join the system when both are in the branch
+referrals=(); [[ -e services/ms02-facilities/Dockerfile && -e services/ms03-referrals/Dockerfile ]] && referrals=(-f deploy/ci/compose.referrals.yml)
+compose() { docker compose -f deploy/ci/compose.yml "${referrals[@]}" "$@"; }
 
 # Random secrets for this run only; nothing is stored
 CI_DB_PASSWORD="$(openssl rand -hex 16)"
@@ -19,7 +21,7 @@ client_basic="$(printf 'n8n:%s' "$CI_CLIENT_SECRET" | base64 | tr -d '\n')"
 
 cleanup() {
     status=$?
-    if (( status != 0 )); then compose logs --tail 40 ms01 ms06 web || true; fi
+    if (( status != 0 )); then compose logs --tail 40 ms01 ms02 ms03 ms06 web || true; fi
     # Volumes are removed only on the disposable machine of the pipeline
     if [[ "${CI:-}" == true ]]; then compose down -v --remove-orphans >/dev/null 2>&1 || true
     else compose down --remove-orphans >/dev/null 2>&1 || true; fi
