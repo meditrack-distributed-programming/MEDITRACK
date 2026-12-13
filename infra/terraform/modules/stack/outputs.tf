@@ -48,7 +48,7 @@ output "instance_ips" {
 
 output "instance_count" {
   description = "Number of EC2 instances (Fargate tasks are not instances)."
-  value       = length(module.bastion.instance_ids) + 2
+  value       = length(module.bastion.instance_ids) + 3
 }
 
 output "directory_instance_id" {
@@ -59,6 +59,16 @@ output "directory_instance_id" {
 output "n8n_instance_id" {
   description = "n8n host, for Systems Manager."
   value       = module.automation_host.instance_id
+}
+
+output "broker_instance_id" {
+  description = "Host of Kafka, RabbitMQ and OpenSearch, for Systems Manager."
+  value       = module.broker_host.instance_id
+}
+
+output "broker_address" {
+  description = "Name of the broker host inside the network: Kafka 9092, RabbitMQ 5672, OpenSearch 9200."
+  value       = "broker.${local.zone}"
 }
 
 output "api_endpoint" {

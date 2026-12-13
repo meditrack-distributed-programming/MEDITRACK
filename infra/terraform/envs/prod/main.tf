@@ -14,6 +14,7 @@ module "stack" {
   bastion_instance_count   = var.bastion_instance_count
   directory_instance_type  = "t3.medium"
   automation_instance_type = "t3.medium"
+  broker_instance_type     = "t3.large"
 
   database = {
     instance_class        = "db.t3.medium"

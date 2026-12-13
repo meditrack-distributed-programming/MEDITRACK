@@ -67,6 +67,11 @@ variable "automation_instance_type" {
   type        = string
 }
 
+variable "broker_instance_type" {
+  description = "Size of the host of the message brokers (Kafka, RabbitMQ) and OpenSearch."
+  type        = string
+}
+
 variable "database" {
   description = "Size and resilience of the database."
   type = object({

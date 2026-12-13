@@ -9,6 +9,8 @@
  * infra/scripts/create-service-databases.sh); MS-06 uses DynamoDB. MS-03 asks MS-02 for the
  * facilities through the internal load balancer.
  * Web client: Amazon S3. Directory (Samba AD) and n8n: private hosts. SSH: only the bastion.
+ * Kafka, RabbitMQ and OpenSearch: containers on one private host (the Learner Lab does not allow
+ * Amazon MSK or Amazon OpenSearch Service).
  */
 data "aws_caller_identity" "current" {}
 
@@ -158,9 +160,10 @@ module "ecr" {
 
 # Secrets are created empty; the pipeline and the directory host write their values, so no
 # secret is ever in Git or in the Terraform state. ms02-database and ms03-database hold the
-# user name and the password that each of those services uses on the shared RDS instance
+# user name and the password that each of those services uses on the shared RDS instance, and
+# broker the user and the password of RabbitMQ
 resource "aws_secretsmanager_secret" "this" {
-  for_each = toset(["signing-key", "automation", "directory", "ms02-database", "ms03-database"])
+  for_each = toset(["signing-key", "automation", "directory", "ms02-database", "ms03-database", "broker"])
 
   name                    = "${local.name}/${each.value}"
   recovery_window_in_days = 0
@@ -265,6 +268,39 @@ module "automation_host" {
   client_security_group_ids = { ms01 = aws_security_group.task["ms01"].id }
 }
 
+# Kafka (events of MS-03), RabbitMQ (work queue of n8n) and OpenSearch (read model of MS-03). One
+# host, no high availability: the size is chosen for the budget of the lab. The port of the module
+# is Kafka; the rules below open the other two only to the service that uses each one
+module "broker_host" {
+  source = "../docker-host"
+
+  name                      = "${local.name}-broker"
+  vpc_id                    = module.network.vpc_id
+  subnet_id                 = module.network.private_subnet_ids[0]
+  instance_type             = var.broker_instance_type
+  key_name                  = module.bastion.key_name
+  bastion_security_group_id = module.bastion.security_group_id
+  service_port              = 9092
+  client_security_group_ids = {
+    ms03 = aws_security_group.task["ms03"].id
+    n8n  = module.automation_host.security_group_id
+  }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "broker" {
+  for_each = {
+    rabbitmq   = { port = 5672, client = module.automation_host.security_group_id, from = "n8n" }
+    opensearch = { port = 9200, client = aws_security_group.task["ms03"].id, from = "ms03" }
+  }
+
+  security_group_id            = module.broker_host.security_group_id
+  description                  = "${each.key} from ${each.value.from}."
+  referenced_security_group_id = each.value.client
+  ip_protocol                  = "tcp"
+  from_port                    = each.value.port
+  to_port                      = each.value.port
+}
+
 # Names inside the network. The certificate of the directory is issued for dc1.meditrack.local
 resource "aws_route53_zone" "internal" {
   name          = local.zone
@@ -277,8 +313,9 @@ resource "aws_route53_zone" "internal" {
 
 resource "aws_route53_record" "host" {
   for_each = {
-    dc1 = module.directory_host.private_ip
-    n8n = module.automation_host.private_ip
+    dc1    = module.directory_host.private_ip
+    n8n    = module.automation_host.private_ip
+    broker = module.broker_host.private_ip
   }
 
   zone_id = aws_route53_zone.internal.zone_id
