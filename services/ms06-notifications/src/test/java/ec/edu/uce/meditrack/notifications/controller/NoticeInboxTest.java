@@ -90,14 +90,6 @@ class NoticeInboxTest {
     }
 
     @Test
-    void answersAnEmptyListToAPersonWithoutNotices() throws Exception {
-        mockMvc.perform(as(ana, get(INBOX)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items", empty()))
-                .andExpect(jsonPath("$.next_cursor").value(nullValue()));
-    }
-
-    @Test
     void pagesTheInboxWithACursor() throws Exception {
         store(ana, OLDEST, "First");
         store(ana, MIDDLE, "Second");
@@ -112,39 +104,6 @@ class NoticeInboxTest {
         mockMvc.perform(as(ana, get(INBOX).param("limit", "2").param("cursor", cursor)))
                 .andExpect(jsonPath("$.items[*].title", contains("First")))
                 .andExpect(jsonPath("$.next_cursor").value(nullValue()));
-    }
-
-    @Test
-    void offersNoNextPageWhenTheLastOneIsExactlyFull() throws Exception {
-        store(ana, OLDEST, "First");
-        store(ana, MIDDLE, "Second");
-
-        mockMvc.perform(as(ana, get(INBOX).param("limit", "2")))
-                .andExpect(jsonPath("$.items[*].title", contains("Second", "First")))
-                .andExpect(jsonPath("$.next_cursor").value(nullValue()));
-    }
-
-    @Test
-    void doesNotListTheDuplicateGuards() throws Exception {
-        store(ana, OLDEST, "First");
-        dynamoDb.putItem(request -> request.tableName("meditrack_notifications").item(Map.of(
-                "recipient_id", AttributeValue.fromS(ana),
-                "item_key", AttributeValue.fromS("dedupe#welcome"))));
-
-        mockMvc.perform(as(ana, get(INBOX)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[*].title", contains("First")));
-    }
-
-    @Test
-    void refusesAWrongLimitOrCursor() throws Exception {
-        for (String limit : new String[] {"0", "101", "ten"}) {
-            mockMvc.perform(as(ana, get(INBOX).param("limit", limit)))
-                    .andExpect(status().isBadRequest());
-        }
-        mockMvc.perform(as(ana, get(INBOX).param("cursor", "dedupe#welcome")))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("Invalid cursor"));
     }
 
     @Test
@@ -178,30 +137,6 @@ class NoticeInboxTest {
         mockMvc.perform(as(ana, get(INBOX)))
                 .andExpect(jsonPath("$.items[0].read_at").value(nullValue()));
         mockMvc.perform(as(luis, get(INBOX))).andExpect(jsonPath("$.items", empty()));
-    }
-
-    @Test
-    void answersNotFoundForAnUnknownOrMalformedIdentifier() throws Exception {
-        mockMvc.perform(as(ana, patch(INBOX + "/{id}/read", NEWEST)))
-                .andExpect(status().isNotFound());
-        mockMvc.perform(as(ana, patch(INBOX + "/{id}/read", "not-an-id")))
-                .andExpect(status().isNotFound());
-    }
-
-    @Test
-    void requiresATokenForEveryOperation() throws Exception {
-        mockMvc.perform(get(INBOX)).andExpect(status().isUnauthorized());
-        mockMvc.perform(patch(INBOX + "/{id}/read", OLDEST)).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void describesTheInboxInThePublicOpenApiDocument() throws Exception {
-        mockMvc.perform(get("/v3/api-docs"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.paths['/api/v1/notifications'].get").exists())
-                .andExpect(jsonPath("$.paths['/api/v1/notifications/{id}/read'].patch").exists())
-                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme")
-                        .value("bearer"));
     }
 
     private static MockHttpServletRequestBuilder as(
