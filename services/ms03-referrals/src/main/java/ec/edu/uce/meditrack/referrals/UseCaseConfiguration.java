@@ -17,6 +17,8 @@ import ec.edu.uce.meditrack.referrals.ports.out.OverdueAlerts;
 import ec.edu.uce.meditrack.referrals.ports.out.OverdueEventOutbox;
 import ec.edu.uce.meditrack.referrals.ports.out.ReferralRepository;
 import ec.edu.uce.meditrack.referrals.ports.out.UnitOfWork;
+import ec.edu.uce.meditrack.referrals.query.ReferralQueries;
+import ec.edu.uce.meditrack.referrals.query.ReferralReadStore;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.UUID;
@@ -83,5 +85,11 @@ class UseCaseConfiguration {
             UnitOfWork unitOfWork,
             Clock clock) {
         return new ResubmitReferralService(referrals, catalog, outbox, unitOfWork, clock, UUID::randomUUID);
+    }
+
+    /** Reads referrals from the read model, never from the tables of the commands. */
+    @Bean
+    ReferralQueries referralQueries(ReferralReadStore store) {
+        return new ReferralQueries(store);
     }
 }

@@ -582,8 +582,9 @@ components:
           type: string
           description: |
             Only in the answers 503. `FACILITY_CATALOG_UNAVAILABLE` when MS-02 does not answer and
-            `REFERRAL_STORE_UNAVAILABLE` when the database does not. In both cases nothing was changed.
-          enum: [FACILITY_CATALOG_UNAVAILABLE, REFERRAL_STORE_UNAVAILABLE]
+            `REFERRAL_STORE_UNAVAILABLE` when the database does not, `READ_MODEL_UNAVAILABLE` when the
+            read model (OpenSearch) does not answer a query. In every case nothing was changed.
+          enum: [FACILITY_CATALOG_UNAVAILABLE, REFERRAL_STORE_UNAVAILABLE, READ_MODEL_UNAVAILABLE]
   responses:
     ReferralChanged:
       description: The referral after the change
