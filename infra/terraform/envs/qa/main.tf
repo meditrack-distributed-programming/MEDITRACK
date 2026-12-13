@@ -16,6 +16,9 @@ module "stack" {
   automation_instance_type = "t3.small"
   broker_instance_type     = "t3.medium"
 
+  # A referral that nobody received in 2 minutes raises the alert, so QA can show it live
+  receipt_overdue_window = "2m"
+
   database = {
     instance_class        = "db.t3.micro"
     allocated_storage     = 20
