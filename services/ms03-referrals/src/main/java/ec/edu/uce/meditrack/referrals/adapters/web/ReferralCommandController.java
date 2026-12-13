@@ -3,7 +3,9 @@ package ec.edu.uce.meditrack.referrals.adapters.web;
 import ec.edu.uce.meditrack.referrals.domain.Actor;
 import ec.edu.uce.meditrack.referrals.domain.Referral;
 import ec.edu.uce.meditrack.referrals.ports.in.AcceptReferral;
+import ec.edu.uce.meditrack.referrals.ports.in.CloseReferral;
 import ec.edu.uce.meditrack.referrals.ports.in.ReceiveReferral;
+import ec.edu.uce.meditrack.referrals.ports.in.ResubmitReferral;
 import ec.edu.uce.meditrack.referrals.ports.in.ReturnReferral;
 import ec.edu.uce.meditrack.referrals.ports.in.SubmitReferral;
 import io.swagger.v3.oas.annotations.Operation;
@@ -44,16 +46,22 @@ class ReferralCommandController {
     private final ReceiveReferral receiveReferral;
     private final AcceptReferral acceptReferral;
     private final ReturnReferral returnReferral;
+    private final ResubmitReferral resubmitReferral;
+    private final CloseReferral closeReferral;
 
     ReferralCommandController(
             SubmitReferral submitReferral,
             ReceiveReferral receiveReferral,
             AcceptReferral acceptReferral,
-            ReturnReferral returnReferral) {
+            ReturnReferral returnReferral,
+            ResubmitReferral resubmitReferral,
+            CloseReferral closeReferral) {
         this.submitReferral = submitReferral;
         this.receiveReferral = receiveReferral;
         this.acceptReferral = acceptReferral;
         this.returnReferral = returnReferral;
+        this.resubmitReferral = resubmitReferral;
+        this.closeReferral = closeReferral;
     }
 
     @Operation(summary = "Send a referral",
@@ -144,6 +152,55 @@ class ReferralCommandController {
                 returnReferral.returnForCorrection(coordinator, id, request.reason(), correlationId);
 
         return changed("referral_returned", referral, coordinator, correlationId);
+    }
+
+    @Operation(summary = "Send a returned referral again",
+            description = "RETURNED to SUBMITTED, version + 1. Any physician of the origin facility. "
+                    + "The body is optional: a field that is absent keeps its value. The destination "
+                    + "and the type are checked again and the earlier history is kept.")
+    @ApiResponse(responseCode = "200", description = "Referral changed")
+    @ApiResponse(responseCode = "400", description = "A value is wrong, or the destination cannot "
+            + "receive the referral", content = {})
+    @ApiResponse(responseCode = "403", description = "Wrong role or facility", content = {})
+    @ApiResponse(responseCode = "404", description = "The referral does not exist", content = {})
+    @ApiResponse(responseCode = "409", description = "The referral is not RETURNED, or it changed at "
+            + "the same time", content = {})
+    @ApiResponse(responseCode = "503", description = "The catalog of facilities or the database does "
+            + "not answer; nothing was stored", content = {})
+    @PostMapping(value = "/{id}/resubmit", produces = "application/json")
+    ResponseEntity<ReferralResponse> resubmit(
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt caller,
+            @RequestHeader(name = "X-Correlation-Id", required = false) String correlationHeader,
+            @PathVariable UUID id,
+            @RequestBody(required = false) ResubmitReferralRequest request) {
+        Actor physician = CallerActor.from(caller);
+        String correlationId = correlationId(correlationHeader);
+
+        Referral referral = resubmitReferral.resubmit(
+                physician, id, ResubmitReferralRequest.toCommand(request), correlationId);
+
+        return changed("referral_resubmitted", referral, physician, correlationId);
+    }
+
+    @Operation(summary = "Close the referral",
+            description = "ACCEPTED to CLOSED. Only the originating coordinator of the origin facility. "
+                    + "A closed referral accepts no more changes.")
+    @ApiResponse(responseCode = "200", description = "Referral changed")
+    @ApiResponse(responseCode = "403", description = "Wrong role or facility", content = {})
+    @ApiResponse(responseCode = "404", description = "The referral does not exist", content = {})
+    @ApiResponse(responseCode = "409", description = "The referral is not ACCEPTED, or it changed at "
+            + "the same time", content = {})
+    @PostMapping(value = "/{id}/close", produces = "application/json")
+    ResponseEntity<ReferralResponse> close(
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt caller,
+            @RequestHeader(name = "X-Correlation-Id", required = false) String correlationHeader,
+            @PathVariable UUID id) {
+        Actor coordinator = CallerActor.from(caller);
+        String correlationId = correlationId(correlationHeader);
+
+        Referral referral = closeReferral.close(coordinator, id, correlationId);
+
+        return changed("referral_closed", referral, coordinator, correlationId);
     }
 
     /** 200 with the new state of the referral and the correlation id. */
