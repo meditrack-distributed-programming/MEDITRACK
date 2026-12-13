@@ -4,6 +4,10 @@
  *
  * Internet -> API Gateway -> VPC Link -> internal load balancer -> ECS Fargate (private)
  *                                                                 -> RDS / DynamoDB
+ * The four microservices (MS-01, MS-02, MS-03 and MS-06) run as ECS services. MS-01, MS-02 and
+ * MS-03 share one RDS instance with one database and one user for each service (see
+ * infra/scripts/create-service-databases.sh); MS-06 uses DynamoDB. MS-03 asks MS-02 for the
+ * facilities through the internal load balancer.
  * Web client: Amazon S3. Directory (Samba AD) and n8n: private hosts. SSH: only the bastion.
  */
 data "aws_caller_identity" "current" {}
@@ -34,6 +38,18 @@ locals {
       # /internal is used by n8n inside the network; API Gateway does not publish it
       paths = ["/api/v1/notifications", "/api/v1/notifications/*", "/internal/v1/notices"]
     }
+    ms02 = {
+      repository = "ms02-facilities"
+      port       = 8082
+      priority   = 30
+      paths      = ["/api/v1/facilities", "/api/v1/facilities/*"]
+    }
+    ms03 = {
+      repository = "ms03-referrals"
+      port       = 8083
+      priority   = 40
+      paths      = ["/api/v1/referrals", "/api/v1/referrals/*"]
+    }
   }
 
   public_routes = [
@@ -41,6 +57,10 @@ locals {
     "GET /.well-known/jwks.json",
     "ANY /api/v1/notifications",
     "ANY /api/v1/notifications/{proxy+}",
+    "ANY /api/v1/facilities",
+    "ANY /api/v1/facilities/{proxy+}",
+    "ANY /api/v1/referrals",
+    "ANY /api/v1/referrals/{proxy+}",
   ]
 
   settings = {
@@ -79,6 +99,33 @@ locals {
       secrets     = {}
       entry_point = null
     }
+    ms02 = {
+      environment = {
+        DB_URL = "jdbc:postgresql://${module.database.address}:${module.database.port}/ms02"
+        # The synthetic facilities, like the synthetic accounts of MS-01
+        FLYWAY_LOCATIONS = "classpath:db/migration,classpath:db/seed"
+        MS01_JWKS_URI    = "http://${module.load_balancer.dns_name}/.well-known/jwks.json"
+      }
+      secrets = {
+        DB_USERNAME = "${aws_secretsmanager_secret.this["ms02-database"].arn}:username::"
+        DB_PASSWORD = "${aws_secretsmanager_secret.this["ms02-database"].arn}:password::"
+      }
+      entry_point = null
+    }
+    ms03 = {
+      environment = {
+        DB_URL        = "jdbc:postgresql://${module.database.address}:${module.database.port}/ms03"
+        MS01_JWKS_URI = "http://${module.load_balancer.dns_name}/.well-known/jwks.json"
+        # MS-03 asks MS-02 for the facility of every referral through the internal load balancer
+        MS02_BASE_URL                  = "http://${module.load_balancer.dns_name}"
+        MEDITRACK_CORS_ALLOWED_ORIGINS = local.cors_origins
+      }
+      secrets = {
+        DB_USERNAME = "${aws_secretsmanager_secret.this["ms03-database"].arn}:username::"
+        DB_PASSWORD = "${aws_secretsmanager_secret.this["ms03-database"].arn}:password::"
+      }
+      entry_point = null
+    }
   }
 }
 
@@ -110,9 +157,10 @@ module "ecr" {
 }
 
 # Secrets are created empty; the pipeline and the directory host write their values, so no
-# secret is ever in Git or in the Terraform state
+# secret is ever in Git or in the Terraform state. ms02-database and ms03-database hold the
+# user name and the password that each of those services uses on the shared RDS instance
 resource "aws_secretsmanager_secret" "this" {
-  for_each = toset(["signing-key", "automation", "directory"])
+  for_each = toset(["signing-key", "automation", "directory", "ms02-database", "ms03-database"])
 
   name                    = "${local.name}/${each.value}"
   recovery_window_in_days = 0
@@ -166,8 +214,12 @@ module "database" {
   name       = local.name
   vpc_id     = module.network.vpc_id
   subnet_ids = module.network.private_subnet_ids
+  # Each service reaches the database server; what each one may open inside it is decided by its
+  # own user (create-service-databases.sh). The bastion creates the databases and diagnoses
   client_security_group_ids = {
     ms01    = aws_security_group.task["ms01"].id
+    ms02    = aws_security_group.task["ms02"].id
+    ms03    = aws_security_group.task["ms03"].id
     bastion = module.bastion.security_group_id
   }
 
