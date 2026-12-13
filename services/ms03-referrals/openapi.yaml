@@ -578,6 +578,12 @@ components:
         detail:
           type: string
           example: The referral is in status SUBMITTED and cannot be accepted
+        code:
+          type: string
+          description: |
+            Only in the answers 503. `FACILITY_CATALOG_UNAVAILABLE` when MS-02 does not answer and
+            `REFERRAL_STORE_UNAVAILABLE` when the database does not. In both cases nothing was changed.
+          enum: [FACILITY_CATALOG_UNAVAILABLE, REFERRAL_STORE_UNAVAILABLE]
   responses:
     ReferralChanged:
       description: The referral after the change

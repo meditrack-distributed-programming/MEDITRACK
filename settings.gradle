@@ -14,4 +14,5 @@ rootProject.name = 'meditrack'
 
 include ':services:ms01-identity'
 include ':services:ms02-facilities'
+include ':services:ms03-referrals'
 include ':services:ms06-notifications'

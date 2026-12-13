@@ -21,7 +21,7 @@ gradle=false; has gradlew settings.gradle build.gradle && gradle=true
 
 filters=() compile=()
 declare -A delivered
-for service in ms01-identity ms02-facilities ms06-notifications; do
+for service in ms01-identity ms02-facilities ms03-referrals ms06-notifications; do
     found=false
     if [[ $npm == true && $gradle == true ]] && has "services/$service/package.json" "services/$service/Dockerfile"; then
         found=true
@@ -37,7 +37,7 @@ note "web client" "$web"
 
 # The whole system can be started: end-to-end, load and stress tests. They start the services that
 # deploy/ci/compose.yml runs (MS-01, MS-06 and the web client). A service that is only tested on its
-# own, such as MS-02 until it joins that file, does not change this.
+# own, such as MS-02 and MS-03 until they join that file, does not change this.
 system=false
 [[ ${delivered[ms01-identity]} == true && ${delivered[ms06-notifications]} == true && $web == true ]] &&
     has deploy/samba-ad/Dockerfile deploy/ci/compose.yml deploy/ci/compose.directory.yml \
