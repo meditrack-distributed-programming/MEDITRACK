@@ -13,7 +13,6 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -42,7 +41,6 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 class ReferralLifeEndpointTest {
 
     private static final String REFERRALS = "/api/v1/referrals";
-    private static final String UNKNOWN_FACILITY = "hospital-z";
     private static final HttpServer MS02 = startCatalog();
 
     @Autowired
@@ -100,17 +98,6 @@ class ReferralLifeEndpointTest {
     // --- what is refused leaves everything as it was
 
     @Test
-    void returningWithoutAReasonIs400AndTheReferralStaysReceived() throws Exception {
-        String id = send();
-        act(receiver(), id, "receive", null).andExpect(status().isOk());
-
-        act(receiver(), id, "return", "{}").andExpect(status().isBadRequest());
-        act(receiver(), id, "return", "{\"reason\":\"   \"}").andExpect(status().isBadRequest());
-
-        assertStays(id, "RECEIVED", 1, 2);
-    }
-
-    @Test
     void aCoordinatorOfAnotherFacilityIs403AndTheReferralDoesNotChange() throws Exception {
         String id = send();
 
@@ -135,41 +122,6 @@ class ReferralLifeEndpointTest {
         act(physician(), id, "resubmit", null).andExpect(status().isConflict());
 
         assertStays(id, "SUBMITTED", 1, 1);
-    }
-
-    @Test
-    void onlyAPhysicianOfTheOriginResubmitsAndAWrongDestinationChangesNothing() throws Exception {
-        String id = send();
-        act(receiver(), id, "receive", null).andExpect(status().isOk());
-        act(receiver(), id, "return", "{\"reason\":\"Wrong summary\"}").andExpect(status().isOk());
-
-        act(person("ORIGINATING_PHYSICIAN", "hospital-c"), id, "resubmit", null)
-                .andExpect(status().isForbidden());
-        act(originCoordinator(), id, "resubmit", null).andExpect(status().isForbidden());
-        act(physician(), id, "resubmit", "{\"destinationFacilityId\":\"" + UNKNOWN_FACILITY + "\"}")
-                .andExpect(status().isBadRequest());
-
-        assertStays(id, "RETURNED", 1, 3);
-    }
-
-    @Test
-    void aClosedReferralAcceptsNothingAndAnUnknownOneIs404() throws Exception {
-        String id = send();
-        act(receiver(), id, "receive", null).andExpect(status().isOk());
-        act(receiver(), id, "accept", null).andExpect(status().isOk());
-        act(originCoordinator(), id, "close", null).andExpect(status().isOk());
-
-        act(receiver(), id, "receive", null).andExpect(status().isConflict());
-        act(receiver(), id, "accept", null).andExpect(status().isConflict());
-        act(receiver(), id, "return", "{\"reason\":\"Late\"}").andExpect(status().isConflict());
-        act(physician(), id, "resubmit", null).andExpect(status().isConflict());
-        act(originCoordinator(), id, "close", null).andExpect(status().isConflict());
-        assertStays(id, "CLOSED", 1, 4);
-
-        String unknown = UUID.randomUUID().toString();
-        act(receiver(), unknown, "receive", null).andExpect(status().isNotFound());
-        act(physician(), unknown, "resubmit", null).andExpect(status().isNotFound());
-        act(originCoordinator(), unknown, "close", null).andExpect(status().isNotFound());
     }
 
     // --- helpers

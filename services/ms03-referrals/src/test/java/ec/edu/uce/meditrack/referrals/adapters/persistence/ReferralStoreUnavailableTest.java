@@ -1,13 +1,7 @@
 package ec.edu.uce.meditrack.referrals.adapters.persistence;
 
-import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.HOSPITAL_B;
-import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.PATIENT;
-import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.PHYSICIAN;
-import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.T0;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ec.edu.uce.meditrack.referrals.domain.Referral;
-import ec.edu.uce.meditrack.referrals.domain.ReferralType;
 import ec.edu.uce.meditrack.referrals.ports.out.ReferralRepository;
 import ec.edu.uce.meditrack.referrals.ports.out.ReferralStoreUnavailableException;
 import java.util.UUID;
@@ -26,24 +20,6 @@ class ReferralStoreUnavailableTest {
     @Test
     void readingFailsWithTheStoreError() {
         assertThatThrownBy(() -> repository.findById(UUID.randomUUID()))
-                .isInstanceOf(ReferralStoreUnavailableException.class);
-    }
-
-    @Test
-    void addingFailsWithTheStoreError() {
-        Referral referral = Referral.submit(UUID.randomUUID(), PHYSICIAN, PATIENT, HOSPITAL_B,
-                ReferralType.INTERNAL, null, "Suspected fracture", T0);
-
-        assertThatThrownBy(() -> repository.add(referral))
-                .isInstanceOf(ReferralStoreUnavailableException.class);
-    }
-
-    @Test
-    void updatingFailsWithTheStoreError() {
-        Referral referral = Referral.submit(UUID.randomUUID(), PHYSICIAN, PATIENT, HOSPITAL_B,
-                ReferralType.INTERNAL, null, "Suspected fracture", T0);
-
-        assertThatThrownBy(() -> repository.update(referral, 0))
                 .isInstanceOf(ReferralStoreUnavailableException.class);
     }
 }

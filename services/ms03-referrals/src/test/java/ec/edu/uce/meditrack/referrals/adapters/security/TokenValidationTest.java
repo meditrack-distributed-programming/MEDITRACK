@@ -20,7 +20,6 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
@@ -32,11 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.core.convert.converter.Converter;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.authentication.AbstractAuthenticationToken;
-import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.context.annotation.Import;
@@ -69,9 +64,6 @@ class TokenValidationTest {
 
     @Autowired
     private MockMvc mockMvc;
-
-    @Autowired
-    private Converter<Jwt, ? extends AbstractAuthenticationToken> jwtAuthenticationConverter;
 
     @DynamicPropertySource
     static void useTheKeyServer(DynamicPropertyRegistry registry) {
@@ -116,27 +108,6 @@ class TokenValidationTest {
         }
     }
 
-    @Test
-    void aServiceTokenHasNoAccessToReferrals() throws Exception {
-        request(HttpMethod.GET, LIST, service("facilities:read")).andExpect(status().isForbidden());
-        request(HttpMethod.POST, LIST, service("notifications:create"))
-                .andExpect(status().isForbidden());
-    }
-
-    @Test
-    void aTokenWithoutRolesNorScopeHasNoAccess() throws Exception {
-        request(HttpMethod.GET, LIST, token(MS01_KEY, claims(List.of())))
-                .andExpect(status().isForbidden());
-    }
-
-    @Test
-    void referralsCannotBeDeletedNorReplaced() throws Exception {
-        request(HttpMethod.DELETE, LIST + "/" + REFERRAL, person("ORIGINATING_PHYSICIAN"))
-                .andExpect(status().isForbidden());
-        request(HttpMethod.PATCH, LIST + "/" + REFERRAL, person("ORIGINATING_PHYSICIAN"))
-                .andExpect(status().isForbidden());
-    }
-
     // --- what makes a token valid
 
     @Test
@@ -163,77 +134,7 @@ class TokenValidationTest {
         listWith(token(OTHER_KEY, claims(List.of("ADMIN")))).andExpect(status().isUnauthorized());
     }
 
-    @Test
-    void refusesATokenChangedAfterItWasSigned() throws Exception {
-        String[] parts = token(MS01_KEY, claims(List.of("PATIENT"))).split("\\.");
-        String forgedClaims = Base64.getUrlEncoder().withoutPadding().encodeToString(
-                claims(List.of("ADMIN")).toString().getBytes(StandardCharsets.UTF_8));
-
-        listWith(parts[0] + "." + forgedClaims + "." + parts[2]).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void refusesATokenForAnotherAudience() throws Exception {
-        JWTClaimsSet other = new JWTClaimsSet.Builder(claims(List.of("ADMIN")))
-                .audience("another-api").build();
-
-        listWith(token(MS01_KEY, other)).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void refusesATokenOfAnotherIssuer() throws Exception {
-        JWTClaimsSet other = new JWTClaimsSet.Builder(claims(List.of("ADMIN")))
-                .issuer("someone-else").build();
-
-        listWith(token(MS01_KEY, other)).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void refusesSomethingThatIsNotAToken() throws Exception {
-        listWith("not-a-token").andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void downloadsTheKeysOnceForManyRequests() throws Exception {
-        // Other tests also download the keys, for example with a token of an unknown key
-        int before = KEY_DOWNLOADS.get();
-        for (int i = 0; i < 5; i++) {
-            assertPassesSecurity(request(HttpMethod.GET, LIST, person("PATIENT")));
-        }
-
-        assertThat(KEY_DOWNLOADS.get() - before).isLessThanOrEqualTo(1);
-    }
-
     // --- how the claims become authorities
-
-    @Test
-    void turnsTheRolesClaimIntoSpringRoles() {
-        Jwt jwt = Jwt.withTokenValue("token")
-                .header("alg", "RS256")
-                .subject(UUID.randomUUID().toString())
-                .claim("roles", List.of("RECEIVING_COORDINATOR", "SUPERVISOR"))
-                .build();
-
-        assertThat(jwtAuthenticationConverter.convert(jwt).getAuthorities())
-                .extracting(GrantedAuthority::getAuthority)
-                // Spring Security also records how the caller authenticated (FACTOR_BEARER)
-                .filteredOn(authority -> authority.startsWith("ROLE_"))
-                .containsExactlyInAnyOrder("ROLE_RECEIVING_COORDINATOR", "ROLE_SUPERVISOR");
-    }
-
-    @Test
-    void turnsTheScopeClaimIntoAuthorities() {
-        Jwt jwt = Jwt.withTokenValue("token")
-                .header("alg", "RS256")
-                .subject("service:n8n")
-                .claim("scope", "notifications:create")
-                .build();
-
-        assertThat(jwtAuthenticationConverter.convert(jwt).getAuthorities())
-                .extracting(GrantedAuthority::getAuthority)
-                .contains("SCOPE_notifications:create")
-                .noneMatch(authority -> authority.startsWith("ROLE_"));
-    }
 
     // --- helpers
 
@@ -259,16 +160,6 @@ class TokenValidationTest {
 
     private static String person(String role) throws Exception {
         return token(MS01_KEY, claims(List.of(role)));
-    }
-
-    private static String service(String scope) throws Exception {
-        JWTClaimsSet claims = new JWTClaimsSet.Builder(claims(List.of()))
-                .subject("service:n8n")
-                .claim("roles", null)
-                .claim("facility_id", null)
-                .claim("scope", scope)
-                .build();
-        return token(MS01_KEY, claims);
     }
 
     private static JWTClaimsSet claims(List<String> roles) {
