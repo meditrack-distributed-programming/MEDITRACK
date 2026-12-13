@@ -40,6 +40,26 @@ meditrack:
       wait-in-open-state: 30s
       calls-in-half-open-state: 3
       slow-call: 2s
+  kafka:
+    # Kafka of the private broker host. Empty = the events wait in the outbox and nothing is sent
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:}
+    topic: meditrack.referrals.v1
+    # Time Kafka has to confirm one event (all the replicas must have it)
+    send-timeout: 5s
+    # After 10 sends, if half failed or took more than 2 s, Kafka is not called for 30 s
+    circuit-breaker:
+      window-size: 10
+      failure-rate: 50
+      wait-in-open-state: 30s
+      calls-in-half-open-state: 3
+      slow-call: 2s
+  outbox:
+    # Pause between rounds of the relay
+    poll-interval: 2s
+  overdue:
+    # Time a referral can wait to be received before its alert is raised; QA uses a few minutes
+    receipt-window: ${RECEIPT_WINDOW:24h}
+    check-interval: 1m
 
 logging:
   structured:
