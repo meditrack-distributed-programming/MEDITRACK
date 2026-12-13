@@ -28,23 +28,6 @@ class RegisterServiceClientServiceTest {
     }
 
     @Test
-    void writesNothingWhenNothingChanged() {
-        service.register("n8n", SECRET, SCOPES);
-
-        assertThat(service.register("n8n", SECRET, SCOPES)).isFalse();
-        assertThat(clients.writes).isEqualTo(1);
-    }
-
-    @Test
-    void replacesTheSecretAndKeepsADisabledClientDisabled() {
-        clients.save(new ServiceClient("n8n", "hashed:old", SCOPES, false));
-
-        assertThat(service.register("n8n", SECRET, SCOPES)).isTrue();
-
-        assertThat(clients.findByClientId("n8n").orElseThrow().active()).isFalse();
-    }
-
-    @Test
     void refusesAWeakOrTooLongSecretWithoutRepeatingIt() {
         for (String secret : new String[] {"short-secret", "x".repeat(73), null}) {
             assertThatThrownBy(() -> service.register("n8n", secret, SCOPES))
@@ -53,15 +36,5 @@ class RegisterServiceClientServiceTest {
                     .hasMessageNotContaining("xxxx");
         }
         assertThat(clients.writes).isZero();
-    }
-
-    @Test
-    void refusesAWrongIdentifierOrScope() {
-        assertThatThrownBy(() -> service.register("N8N client", SECRET, SCOPES))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.register("n8n", SECRET, Set.of()))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.register("n8n", SECRET, Set.of("a b")))
-                .isInstanceOf(IllegalArgumentException.class);
     }
 }

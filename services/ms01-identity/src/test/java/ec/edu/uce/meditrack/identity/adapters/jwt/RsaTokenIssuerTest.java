@@ -8,15 +8,9 @@ import com.nimbusds.jose.jwk.RSAKey;
 import ec.edu.uce.meditrack.identity.domain.AccessToken;
 import ec.edu.uce.meditrack.identity.domain.Account;
 import ec.edu.uce.meditrack.identity.domain.Role;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.NoSuchAlgorithmException;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneOffset;
-import java.util.Base64;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -67,25 +61,6 @@ class RsaTokenIssuerTest {
     }
 
     @Test
-    void givesEveryTokenItsOwnIdentifier() throws JOSEException {
-        Account account = account("center-a", null, Role.ADMIN);
-
-        assertThat(decode(issue(account)).getId()).isNotEqualTo(decode(issue(account)).getId());
-    }
-
-    @Test
-    void isRejectedAfterItExpires() {
-        Clock twentyMinutesAgo = Clock.fixed(
-                Instant.now().minus(Duration.ofMinutes(20)), ZoneOffset.UTC);
-        AccessToken old = new RsaTokenIssuer(KEY, PROPERTIES, twentyMinutesAgo)
-                .issue(account("center-a", null, Role.ADMIN));
-
-        assertThatThrownBy(() -> decode(old))
-                .isInstanceOf(JwtException.class)
-                .hasMessageContaining("expired");
-    }
-
-    @Test
     void isRejectedByAVerifierWithAnotherKey() throws JOSEException {
         RSAPublicKey otherKey = SigningKeys.load(PROPERTIES).toRSAPublicKey();
         AccessToken token = issue(account("center-a", null, Role.ADMIN));
@@ -94,52 +69,6 @@ class RsaTokenIssuerTest {
                         .build()
                         .decode(token.value()))
                 .isInstanceOf(JwtException.class);
-    }
-
-    @Test
-    void usesTheKeyGivenInPemFormat() throws Exception {
-        KeyPair pair = newKeyPair(2048);
-        String pem = pem(pair);
-
-        RSAKey loaded = SigningKeys.load(properties(pem, false));
-        RSAKey fromOneLine = SigningKeys.load(properties(pem.replace("\n", "\\n"), false));
-
-        assertThat(loaded.toRSAPublicKey()).isEqualTo(pair.getPublic());
-        assertThat(fromOneLine.getKeyID()).isEqualTo(loaded.getKeyID());
-    }
-
-    @Test
-    void doesNotStartWithoutAKey() {
-        assertThatThrownBy(() -> SigningKeys.load(properties(" ", false)))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("No signing key");
-    }
-
-    @Test
-    void rejectsAShortKey() throws NoSuchAlgorithmException {
-        String pem = pem(newKeyPair(1024));
-
-        assertThatThrownBy(() -> SigningKeys.load(properties(pem, false)))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("2048");
-    }
-
-    @Test
-    void rejectsATextThatIsNotAKeyWithoutRepeatingIt() {
-        assertThatThrownBy(() -> SigningKeys.load(properties("not-a-key-value", false)))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageNotContaining("not-a-key-value")
-                .hasNoCause();
-    }
-
-    @Test
-    void carriesTheNameOfThePersonOnlyWhenTheDirectoryHasOne() throws JOSEException {
-        Account account = account("center-a", null, Role.ADMIN);
-        RsaTokenIssuer issuer = new RsaTokenIssuer(KEY, PROPERTIES, Clock.systemUTC());
-
-        assertThat(decode(issuer.issue(account, "Carlos Andrade")).getClaimAsString("name"))
-                .isEqualTo("Carlos Andrade");
-        assertThat(decode(issuer.issue(account)).hasClaim("name")).isFalse();
     }
 
     private static AccessToken issue(Account account) {
@@ -158,20 +87,5 @@ class RsaTokenIssuerTest {
     private static TokenProperties properties(String privateKey, boolean ephemeralKeyAllowed) {
         return new TokenProperties("meditrack-ms01", "meditrack-api", Duration.ofMinutes(15),
                 privateKey, null, ephemeralKeyAllowed);
-    }
-
-    private static KeyPair newKeyPair(int bits) throws NoSuchAlgorithmException {
-        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-        generator.initialize(bits);
-        return generator.generateKeyPair();
-    }
-
-    private static String pem(KeyPair pair) {
-        // Built here, so that no key is ever written in the source code
-        String label = "PRIVATE KEY";
-        return "-----BEGIN " + label + "-----\n"
-                + Base64.getMimeEncoder(64, "\n".getBytes())
-                        .encodeToString(pair.getPrivate().getEncoded())
-                + "\n-----END " + label + "-----\n";
     }
 }

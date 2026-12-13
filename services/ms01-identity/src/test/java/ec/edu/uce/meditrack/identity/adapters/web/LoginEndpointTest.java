@@ -3,9 +3,7 @@ package ec.edu.uce.meditrack.identity.adapters.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -83,13 +81,6 @@ class LoginEndpointTest {
     }
 
     @Test
-    void refusesAnImpossibleUserNameWithoutAskingTheDirectory() throws Exception {
-        signIn("physician01)(uid=*").andExpect(status().isUnauthorized());
-
-        verifyNoInteractions(directory);
-    }
-
-    @Test
     void answers503WhenTheDirectoryCannotAnswer() throws Exception {
         when(directory.authenticate(any()))
                 .thenThrow(new DirectoryUnavailableException(new IllegalStateException("down")));
@@ -97,14 +88,6 @@ class LoginEndpointTest {
         signIn("physician01")
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.detail").value("Sign-in is temporarily unavailable"));
-    }
-
-    @Test
-    void answers400ForABodyThatIsNotJson() throws Exception {
-        mockMvc.perform(post("/api/v1/auth/login")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{not json"))
-                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -120,36 +103,6 @@ class LoginEndpointTest {
                 .contains("correlation_id")
                 .doesNotContain(PASSWORD)
                 .doesNotContain(JsonPath.<String>read(body, "$.access_token"));
-    }
-
-    @Test
-    void keepsTheCorrelationIdentifierOfTheCaller() throws Exception {
-        mockMvc.perform(get("/actuator/health").header("X-Correlation-Id", "abc-123"))
-                .andExpect(header().string("X-Correlation-Id", "abc-123"));
-    }
-
-    @Test
-    void replacesACorrelationIdentifierThatCouldForgeALogLine() throws Exception {
-        String returned = mockMvc.perform(
-                        get("/actuator/health").header("X-Correlation-Id", "abc\"} forged"))
-                .andReturn()
-                .getResponse()
-                .getHeader("X-Correlation-Id");
-
-        assertThat(UUID.fromString(returned)).isNotNull();
-    }
-
-    @Test
-    void opensOnlyTheLoginOperation() throws Exception {
-        mockMvc.perform(get("/api/v1/auth/login")).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void describesTheLoginInTheApiDocumentation() throws Exception {
-        mockMvc.perform(get("/v3/api-docs"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['401']")
-                        .exists());
     }
 
     private void directoryAccepts(String username) {

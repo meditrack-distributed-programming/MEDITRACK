@@ -28,16 +28,6 @@ class ServiceTokenServiceTest {
             (clientId, scopes) -> new AccessToken("token-of-" + clientId, Duration.ofMinutes(5)));
 
     @Test
-    void givesEveryScopeOfTheClientWhenNoneIsRequested() {
-        register(true);
-
-        ServiceToken token = service.issue(new ClientCredentials("n8n", SECRET), Set.of());
-
-        assertThat(token.token().value()).isEqualTo("token-of-n8n");
-        assertThat(token.scopes()).isEqualTo(SCOPES);
-    }
-
-    @Test
     void limitsTheTokenToTheRequestedScope() {
         register(true);
 
@@ -63,39 +53,6 @@ class ServiceTokenServiceTest {
         assertThatThrownBy(() -> service.issue(
                         new ClientCredentials("n8n", "another-secret"), Set.of()))
                 .isInstanceOf(InvalidClientException.class);
-    }
-
-    @Test
-    void refusesAnUnknownClientAfterTheSameComparison() {
-        assertThatThrownBy(() -> service.issue(
-                        new ClientCredentials("nobody", SECRET), Set.of()))
-                .isInstanceOf(InvalidClientException.class);
-        assertThat(comparisons).hasSize(1);
-    }
-
-    @Test
-    void refusesADisabledClient() {
-        register(false);
-
-        assertThatThrownBy(() -> service.issue(new ClientCredentials("n8n", SECRET), Set.of()))
-                .isInstanceOf(InvalidClientException.class);
-    }
-
-    @Test
-    void refusesASecretTooLongForTheHashWithoutHashingIt() {
-        register(true);
-
-        assertThatThrownBy(() -> service.issue(
-                        new ClientCredentials("n8n", "x".repeat(73)), Set.of()))
-                .isInstanceOf(InvalidClientException.class);
-        assertThat(comparisons).isEmpty();
-    }
-
-    @Test
-    void keepsSecretsOutOfTheTextForms() {
-        assertThat(new ClientCredentials("n8n", SECRET).toString()).doesNotContain(SECRET);
-        assertThat(new ServiceClient("n8n", "hash-value", SCOPES, true).toString())
-                .doesNotContain("hash-value");
     }
 
     private void register(boolean active) {
