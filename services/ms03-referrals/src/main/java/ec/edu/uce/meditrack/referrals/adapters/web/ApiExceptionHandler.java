@@ -4,6 +4,7 @@ import ec.edu.uce.meditrack.referrals.domain.ActionNotAllowedException;
 import ec.edu.uce.meditrack.referrals.domain.DestinationNotAvailableException;
 import ec.edu.uce.meditrack.referrals.domain.InvalidReferralException;
 import ec.edu.uce.meditrack.referrals.domain.InvalidTransitionException;
+import ec.edu.uce.meditrack.referrals.domain.ReferralNotFoundException;
 import ec.edu.uce.meditrack.referrals.ports.out.FacilityCatalogUnavailableException;
 import ec.edu.uce.meditrack.referrals.ports.out.ReferralConflictException;
 import ec.edu.uce.meditrack.referrals.ports.out.ReferralStoreUnavailableException;
@@ -33,6 +34,11 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(DestinationNotAvailableException.class)
     ProblemDetail destinationNotAvailable(DestinationNotAvailableException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
+    }
+
+    @ExceptionHandler(ReferralNotFoundException.class)
+    ProblemDetail notFound(ReferralNotFoundException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
     }
 
     @ExceptionHandler(ActionNotAllowedException.class)

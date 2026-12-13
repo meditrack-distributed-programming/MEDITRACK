@@ -2,15 +2,12 @@ package ec.edu.uce.meditrack.referrals.application;
 
 import ec.edu.uce.meditrack.referrals.domain.Actor;
 import ec.edu.uce.meditrack.referrals.domain.AuthorizationCode;
-import ec.edu.uce.meditrack.referrals.domain.DestinationNotAvailableException;
 import ec.edu.uce.meditrack.referrals.domain.FacilityId;
-import ec.edu.uce.meditrack.referrals.domain.InvalidReferralException;
 import ec.edu.uce.meditrack.referrals.domain.PatientId;
 import ec.edu.uce.meditrack.referrals.domain.Referral;
 import ec.edu.uce.meditrack.referrals.domain.ReferralType;
 import ec.edu.uce.meditrack.referrals.ports.in.SubmitReferral;
 import ec.edu.uce.meditrack.referrals.ports.in.SubmitReferralCommand;
-import ec.edu.uce.meditrack.referrals.ports.out.CatalogFacility;
 import ec.edu.uce.meditrack.referrals.ports.out.EventOutbox;
 import ec.edu.uce.meditrack.referrals.ports.out.FacilityCatalogPort;
 import ec.edu.uce.meditrack.referrals.ports.out.ReferralEvent;
@@ -35,7 +32,7 @@ import java.util.function.Supplier;
 public final class SubmitReferralService implements SubmitReferral {
 
     private final ReferralRepository referrals;
-    private final FacilityCatalogPort catalog;
+    private final RouteFinder routes;
     private final EventOutbox outbox;
     private final UnitOfWork unitOfWork;
     private final Clock clock;
@@ -49,7 +46,7 @@ public final class SubmitReferralService implements SubmitReferral {
             Clock clock,
             Supplier<UUID> ids) {
         this.referrals = referrals;
-        this.catalog = catalog;
+        this.routes = new RouteFinder(catalog);
         this.outbox = outbox;
         this.unitOfWork = unitOfWork;
         this.clock = clock;
@@ -63,19 +60,7 @@ public final class SubmitReferralService implements SubmitReferral {
         FacilityId destinationId = new FacilityId(command.destinationFacilityId());
         AuthorizationCode code = command.authorizationCode() == null
                 ? null : new AuthorizationCode(command.authorizationCode());
-        if (destinationId.equals(physician.facilityId())) {
-            throw new InvalidReferralException("The destination must differ from the origin");
-        }
-
-        CatalogFacility destination = catalog.findById(destinationId)
-                .filter(CatalogFacility::canReceiveReferrals)
-                .orElseThrow(() -> new DestinationNotAvailableException(
-                        "The destination does not exist, is not active or does not offer traumatology"));
-        CatalogFacility origin = catalog.findById(physician.facilityId())
-                .orElseThrow(() -> new InvalidReferralException(
-                        "The facility of the physician is not in the catalog"));
-        ReferralType type = origin.networkId().equals(destination.networkId())
-                ? ReferralType.INTERNAL : ReferralType.EXTERNAL;
+        ReferralType type = routes.typeBetween(physician.facilityId(), destinationId);
 
         Instant now = clock.instant();
         Referral referral = Referral.submit(
