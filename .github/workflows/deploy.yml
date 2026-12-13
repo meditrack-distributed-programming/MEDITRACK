@@ -5,7 +5,7 @@ name: deploy
 # main, after the tests and the approval of the pull request.
 #   infrastructure : buckets, Terraform (first deployment or update, decided by the state in S3),
 #                    images (only the ones whose code changed), the database of each service,
-#                    directory, n8n, ECS and website
+#                    directory, message brokers, n8n, ECS and website
 #   desktop, mobile: Windows installer and Android APK for that environment, stored in S3
 on:
   workflow_call:
@@ -29,6 +29,10 @@ env:
   AWS_REGION: us-east-1
   TERRAFORM_VERSION: 1.17.2
   N8N_VERSION: 2.49.8
+  # Official images copied to ECR, like n8n: the private hosts pull them from inside AWS
+  KAFKA_VERSION: 3.9.0
+  RABBITMQ_VERSION: 4.0-management-alpine
+  OPENSEARCH_VERSION: 2.17.1
   NODE_VERSION: '22'
   TURBO_TELEMETRY_DISABLED: '1'
 
@@ -136,11 +140,16 @@ jobs:
             publish "$name" "$tag" "services/$name"
           done
           publish samba-ad "$samba" deploy/samba-ad
-          if ! exists n8n "$N8N_VERSION"; then
-            docker pull "n8nio/n8n:$N8N_VERSION"
-            docker tag "n8nio/n8n:$N8N_VERSION" "$REGISTRY/meditrack/n8n:$N8N_VERSION"
-            docker push "$REGISTRY/meditrack/n8n:$N8N_VERSION"
-          fi
+          mirror() { # <ECR repository> <tag> <official image>
+            exists "$1" "$2" && return
+            docker pull "$3:$2"
+            docker tag "$3:$2" "$REGISTRY/meditrack/$1:$2"
+            docker push "$REGISTRY/meditrack/$1:$2"
+          }
+          mirror n8n "$N8N_VERSION" n8nio/n8n
+          mirror kafka "$KAFKA_VERSION" apache/kafka
+          mirror rabbitmq "$RABBITMQ_VERSION" rabbitmq
+          mirror opensearch "$OPENSEARCH_VERSION" opensearchproject/opensearch
           echo "SAMBA_TAG=$samba" >> "$GITHUB_ENV"
           echo "TF_VAR_image_tags={\"ms01\":\"$ms01\",\"ms02\":\"$ms02\",\"ms03\":\"$ms03\",\"ms06\":\"$ms06\"}" >> "$GITHUB_ENV"
 
@@ -199,6 +208,8 @@ jobs:
             echo "CLUSTER=$(out ecs_cluster_name)"
             echo "DIRECTORY_HOST=$(out directory_instance_id)"
             echo "N8N_HOST=$(out n8n_instance_id)"
+            echo "BROKER_HOST=$(out broker_instance_id)"
+            echo "BROKER_ADDRESS=$(out broker_address)"
           } >> "$GITHUB_ENV"
           echo "api_endpoint=$(out api_endpoint)" >> "$GITHUB_OUTPUT"
           echo "artifacts_bucket=$ARTIFACTS_BUCKET" >> "$GITHUB_OUTPUT"
@@ -207,6 +218,17 @@ jobs:
         run: |
           bash infra/scripts/run-on-host.sh "$DIRECTORY_HOST" "$ARTIFACTS_BUCKET" deploy/aws/directory \
             deploy-directory.sh "$ENVIRONMENT" "$AWS_REGION" "${{ steps.ecr.outputs.registry }}" "$SAMBA_TAG"
+
+      # Kafka, RabbitMQ and OpenSearch, with the same RabbitMQ settings and queues as the local
+      # environment. The password of RabbitMQ is read on the host from Secrets Manager
+      - name: Message brokers and OpenSearch
+        run: |
+          cp -r deploy/aws/broker "$RUNNER_TEMP/broker"
+          cp deploy/compose/rabbitmq.conf deploy/compose/rabbitmq-enabled-plugins \
+            deploy/compose/rabbitmq-definitions.json "$RUNNER_TEMP/broker/"
+          bash infra/scripts/run-on-host.sh "$BROKER_HOST" "$ARTIFACTS_BUCKET" "$RUNNER_TEMP/broker" \
+            deploy-broker.sh "$ENVIRONMENT" "$AWS_REGION" "${{ steps.ecr.outputs.registry }}" \
+            "$KAFKA_VERSION" "$RABBITMQ_VERSION" "$OPENSEARCH_VERSION" "$BROKER_ADDRESS"
 
       - name: n8n and its workflows
         run: |

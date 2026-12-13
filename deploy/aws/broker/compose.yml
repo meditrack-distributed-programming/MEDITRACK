@@ -1,0 +1,124 @@
+# Message brokers and OpenSearch of one AWS environment, on their own private host. Started by
+# deploy-broker.sh, which exports REGISTRY (the ECR address), the image tags, BROKER_ADDRESS and
+# the RabbitMQ user. rabbitmq.conf, rabbitmq-enabled-plugins and rabbitmq-definitions.json are
+# copied by the pipeline from deploy/compose, so local and AWS use the same topology.
+# The security group of the host decides who reaches each port: Kafka 9092 (MS-03 and n8n),
+# RabbitMQ 5672 (n8n) and OpenSearch 9200 (MS-03).
+name: meditrack-broker
+
+services:
+  kafka:
+    # One node in KRaft mode: events of MS-03 on meditrack.referrals.v1, key = referral id
+    image: ${REGISTRY}/meditrack/kafka:${KAFKA_TAG}
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # INTERNAL is for the containers of this host, CLIENT for the services in the network
+      KAFKA_LISTENERS: INTERNAL://:19092,CLIENT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,CLIENT://${BROKER_ADDRESS}:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CLIENT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "9092:9092"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:19092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 18
+    restart: unless-stopped
+
+  kafka-init:
+    # Creates the topic and stops. Running it again changes nothing
+    image: ${REGISTRY}/meditrack/kafka:${KAFKA_TAG}
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists
+        --topic meditrack.referrals.v1 --partitions 3 --replication-factor 1
+        --config retention.ms=604800000
+    restart: "no"
+
+  rabbitmq:
+    # Work queue between the two workflows of n8n
+    image: ${REGISTRY}/meditrack/rabbitmq:${RABBITMQ_TAG}
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+      RABBITMQ_DEFAULT_VHOST: meditrack
+    ports:
+      - "5672:5672"
+      # The console only on the host: open it with a Session Manager port forwarding
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+      - ./rabbitmq.conf:/etc/rabbitmq/conf.d/10-meditrack.conf:ro
+      - ./rabbitmq-enabled-plugins:/etc/rabbitmq/enabled_plugins:ro
+    healthcheck:
+      test: ["CMD-SHELL", "rabbitmq-diagnostics -q check_running && rabbitmq-diagnostics -q check_local_alarms"]
+      interval: 10s
+      timeout: 10s
+      retries: 18
+    restart: unless-stopped
+
+  rabbitmq-init:
+    # Imports the exchange, the work queue, the retry queues and the dead-letter queue, and stops
+    image: ${REGISTRY}/meditrack/rabbitmq:${RABBITMQ_TAG}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+    volumes:
+      - ./rabbitmq-definitions.json:/definitions.json:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        auth=$$(printf '%s:%s' "$$RABBITMQ_USER" "$$RABBITMQ_PASSWORD" | base64)
+        for i in $$(seq 1 30); do
+          wget -q -O /dev/null --header "Authorization: Basic $$auth" --header 'Content-Type: application/json' \
+            --post-file /definitions.json http://rabbitmq:15672/api/definitions && echo "topology imported" && exit 0
+          sleep 2
+        done
+        echo "the topology was not imported"; exit 1
+    restart: "no"
+
+  opensearch:
+    # Read model of MS-03. One node. The security plugin is off: only MS-03 reaches the port
+    # (security group) and the index holds no data that is not already in the database of MS-03
+    image: ${REGISTRY}/meditrack/opensearch:${OPENSEARCH_TAG}
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "9200:9200"
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  kafka-data:
+  rabbitmq-data:
+  opensearch-data:

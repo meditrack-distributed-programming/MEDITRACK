@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Writes the first value of the secrets that Terraform created empty: the key that signs the
 # tokens of MS-01, the two values that MS-01 and n8n share, and the user name and password that
-# MS-02 and MS-03 use on the database. An existing value is never replaced, so tokens and
-# credentials survive every deployment. Nothing is printed.
+# MS-02 and MS-03 use on the database, and the user and password of RabbitMQ. An existing value
+# is never replaced, so tokens and credentials survive every deployment. Nothing is printed.
 # (The secret of the directory is written by the directory host.)
 #
 # Usage: seed-secrets.sh <qa|prod>
@@ -43,3 +43,12 @@ for service in ms02 ms03; do
         echo "Database user of $service: created"
     fi
 done
+
+# Read by the broker host (RabbitMQ) and later by n8n
+if has_value "$NAME/broker"; then
+    echo "RabbitMQ user: kept"
+else
+    printf '{"username":"meditrack","password":"%s"}' "$(openssl rand -hex 24)" > "$work/broker.json"
+    put "$NAME/broker" "$work/broker.json"
+    echo "RabbitMQ user: created"
+fi
