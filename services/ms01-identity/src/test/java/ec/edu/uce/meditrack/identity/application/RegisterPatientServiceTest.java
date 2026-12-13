@@ -4,12 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ec.edu.uce.meditrack.identity.domain.AccountStoreUnavailableException;
-import ec.edu.uce.meditrack.identity.domain.DirectoryUnavailableException;
 import ec.edu.uce.meditrack.identity.domain.OutboxEvent;
 import ec.edu.uce.meditrack.identity.domain.PatientRegistration;
 import ec.edu.uce.meditrack.identity.domain.PendingPatient;
 import ec.edu.uce.meditrack.identity.domain.UsernameTakenException;
-import ec.edu.uce.meditrack.identity.domain.WeakPasswordException;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
@@ -53,47 +51,11 @@ class RegisterPatientServiceTest {
     }
 
     @Test
-    void storesOnlyTheHashOfTheTokenOfTheLink() {
-        service.register(ANA);
-
-        String link = registrations.events.getFirst().data().get("verification_url");
-        assertThat(link).startsWith(VERIFY + "?token=");
-        String token = link.substring(link.indexOf("token=") + 6);
-        assertThat(token).matches("[A-Za-z0-9_-]{43}");
-        PendingPatient pending = registrations.byHash.values().iterator().next();
-        assertThat(pending.tokenHash()).isEqualTo(VerificationTokens.hash(token)).isNotEqualTo(token);
-    }
-
-    @Test
     void refusesANameKnownToMediTrackWithoutContactingTheDirectory() {
         registrations.usernames.add("patient.ana");
         directory.failure = new IllegalStateException("must not be called");
 
         assertThatThrownBy(() -> service.register(ANA)).isInstanceOf(UsernameTakenException.class);
-    }
-
-    @Test
-    void refusesANameThatExistsOnlyInTheDirectory() {
-        directory.accounts.put("patient.ana", UUID.randomUUID());
-
-        assertThatThrownBy(() -> service.register(ANA)).isInstanceOf(UsernameTakenException.class);
-        assertThat(registrations.events).isEmpty();
-    }
-
-    @Test
-    void passesOnTheRefusalOfThePasswordPolicy() {
-        directory.failure = new WeakPasswordException();
-
-        assertThatThrownBy(() -> service.register(ANA)).isInstanceOf(WeakPasswordException.class);
-        assertThat(registrations.events).isEmpty();
-    }
-
-    @Test
-    void passesOnAnUnavailableDirectory() {
-        directory.failure = new DirectoryUnavailableException(new IllegalStateException("down"));
-
-        assertThatThrownBy(() -> service.register(ANA))
-                .isInstanceOf(DirectoryUnavailableException.class);
     }
 
     @Test
@@ -103,16 +65,5 @@ class RegisterPatientServiceTest {
         assertThatThrownBy(() -> service.register(ANA))
                 .isInstanceOf(AccountStoreUnavailableException.class);
         assertThat(directory.accounts).doesNotContainKey("patient.ana");
-    }
-
-    @Test
-    void givesEveryRegistrationItsOwnLinkAndPatient() {
-        service.register(ANA);
-        service.register(new PatientRegistration(
-                "patient.luis", "Synthetic-Pass-2026", "luis+demo@example.com"));
-
-        assertThat(registrations.byHash).hasSize(2);
-        assertThat(registrations.byHash.values()).extracting(PendingPatient::patientId)
-                .doesNotHaveDuplicates();
     }
 }

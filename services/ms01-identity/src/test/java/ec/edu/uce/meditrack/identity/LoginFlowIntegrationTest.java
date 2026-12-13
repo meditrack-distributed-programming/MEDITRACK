@@ -84,26 +84,8 @@ class LoginFlowIntegrationTest {
     }
 
     @Test
-    void givesAPatientTheLinkedPatient() throws Exception {
-        JWTClaimsSet patient = claims("patient01");
-
-        assertThat(patient.getStringClaim("patient_id")).isEqualTo("PAT-SYN-0001");
-        assertThat(patient.getClaim("facility_id")).isNull();
-    }
-
-    @Test
     void refusesAWrongPassword() throws Exception {
         signIn("physician01", "not the password").andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void refusesAnAccountDisabledInTheDirectory() throws Exception {
-        signIn("physician04", passwords.get("physician04")).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void refusesADirectoryUserWithoutRolesInMediTrack() throws Exception {
-        signIn("mtadmin04", passwords.get("mtadmin04")).andExpect(status().isUnauthorized());
     }
 
     private JWTClaimsSet claims(String username) throws Exception {

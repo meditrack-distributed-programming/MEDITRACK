@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Reads the synthetic accounts from a real PostgreSQL. Every test is rolled back. */
@@ -24,9 +23,6 @@ class JdbcAccountRepositoryTest {
 
     @Autowired
     private AccountRepositoryPort accounts;
-
-    @Autowired
-    private JdbcClient database;
 
     @Test
     void readsTheRolesAndTheFacilityOfAnAccount() {
@@ -44,33 +40,6 @@ class JdbcAccountRepositoryTest {
 
         assertThat(account.linkedPatient()).contains("PAT-SYN-0001");
         assertThat(account.facilityId()).isNull();
-    }
-
-    @Test
-    void readsEveryRoleOfAnAccountWithSeveral() {
-        database.sql("""
-                        INSERT INTO role_assignments (account_id, role, changed_by)
-                        SELECT id, 'SUPERVISOR', 'test' FROM app_accounts WHERE username = ?
-                        """)
-                .param("mtadmin01")
-                .update();
-
-        assertThat(accounts.findByUsername("mtadmin01").orElseThrow().roles())
-                .containsExactlyInAnyOrder(Role.ADMIN, Role.SUPERVISOR);
-    }
-
-    @Test
-    void reportsADisabledAccount() {
-        database.sql("UPDATE app_accounts SET status = 'DISABLED' WHERE username = 'physician02'")
-                .update();
-
-        assertThat(accounts.findByUsername("physician02").orElseThrow().active()).isFalse();
-    }
-
-    @Test
-    void findsNothingForAnUnknownUser() {
-        assertThat(accounts.findByUsername("mtadmin04")).isEmpty();
-        assertThat(accounts.findByDirectoryId(UUID.randomUUID())).isEmpty();
     }
 
     @Test

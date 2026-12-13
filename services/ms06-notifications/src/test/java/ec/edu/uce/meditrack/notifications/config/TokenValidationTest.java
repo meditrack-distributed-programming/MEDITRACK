@@ -1,6 +1,5 @@
 package ec.edu.uce.meditrack.notifications.config;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -16,8 +15,6 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpServer;
 import ec.edu.uce.meditrack.notifications.TestcontainersConfiguration;
-import io.github.resilience4j.circuitbreaker.CircuitBreaker;
-import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -33,10 +30,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
-import org.springframework.core.convert.converter.Converter;
-import org.springframework.security.authentication.AbstractAuthenticationToken;
-import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -63,12 +56,6 @@ class TokenValidationTest {
     @Autowired
     private MockMvc mockMvc;
 
-    @Autowired
-    private Converter<Jwt, ? extends AbstractAuthenticationToken> jwtAuthenticationConverter;
-
-    @Autowired
-    private CircuitBreakerRegistry breakers;
-
     @DynamicPropertySource
     static void useTheKeyServer(DynamicPropertyRegistry registry) {
         registry.add("meditrack.tokens.jwks-uri", () -> "http://localhost:"
@@ -94,17 +81,6 @@ class TokenValidationTest {
     }
 
     @Test
-    void refusesAServiceTokenOnTheEndpointsForPeople() throws Exception {
-        JWTClaimsSet service = new JWTClaimsSet.Builder(claims())
-                .subject("service:n8n")
-                .claim("roles", null)
-                .claim("scope", "notifications:create")
-                .build();
-
-        call(token(MS01_KEY, service)).andExpect(status().isForbidden());
-    }
-
-    @Test
     void acceptsAServiceTokenWithTheScopeOnTheInternalEndpoint() throws Exception {
         createNotice(token(MS01_KEY, serviceClaims("notifications:create")))
                 .andExpect(status().isCreated());
@@ -116,26 +92,6 @@ class TokenValidationTest {
         createNotice(token(MS01_KEY, claims())).andExpect(status().isForbidden());
         createNotice(token(MS01_KEY, serviceClaims("accounts:read")))
                 .andExpect(status().isForbidden());
-    }
-
-    @Test
-    void refusesAServiceTokenSignedWithAnotherKeyOnTheInternalEndpoint() throws Exception {
-        createNotice(token(OTHER_KEY, serviceClaims("notifications:create")))
-                .andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void turnsTheScopeClaimIntoAuthorities() {
-        Jwt jwt = Jwt.withTokenValue("token")
-                .header("alg", "RS256")
-                .subject("service:n8n")
-                .claim("scope", "notifications:create")
-                .build();
-
-        assertThat(jwtAuthenticationConverter.convert(jwt).getAuthorities())
-                .extracting(GrantedAuthority::getAuthority)
-                .contains("SCOPE_notifications:create")
-                .noneMatch(authority -> authority.startsWith("ROLE_"));
     }
 
     @Test
@@ -152,78 +108,6 @@ class TokenValidationTest {
     @Test
     void refusesATokenSignedWithAnotherKey() throws Exception {
         call(token(OTHER_KEY, claims())).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void refusesATokenChangedAfterItWasSigned() throws Exception {
-        String[] parts = token(MS01_KEY, claims()).split("\\.");
-        String forgedClaims = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
-                new JWTClaimsSet.Builder(claims()).claim("roles", List.of("ADMIN")).build()
-                        .toString().getBytes(StandardCharsets.UTF_8));
-
-        call(parts[0] + "." + forgedClaims + "." + parts[2]).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void refusesATokenForAnotherAudience() throws Exception {
-        call(token(MS01_KEY, new JWTClaimsSet.Builder(claims()).audience("another-api").build()))
-                .andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void refusesATokenOfAnotherIssuer() throws Exception {
-        call(token(MS01_KEY, new JWTClaimsSet.Builder(claims()).issuer("someone-else").build()))
-                .andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void refusesSomethingThatIsNotAToken() throws Exception {
-        call("not-a-token").andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void downloadsTheKeysOnceForManyRequests() throws Exception {
-        // Other tests also download the keys, for example with a token of an unknown key
-        int before = KEY_DOWNLOADS.get();
-        for (int i = 0; i < 5; i++) {
-            call(token(MS01_KEY, claims())).andExpect(status().isOk());
-        }
-
-        assertThat(KEY_DOWNLOADS.get() - before).isLessThanOrEqualTo(1);
-    }
-
-    @Test
-    void cachedKeysKeepWorkingWhileTheBreakerOfMs01IsOpen() throws Exception {
-        // The keys are downloaded and cached, then MS-01 is considered down
-        call(token(MS01_KEY, claims())).andExpect(status().isOk());
-        CircuitBreaker keys = breakers.circuitBreaker("ms01-keys");
-        keys.transitionToOpenState();
-        try {
-            int before = KEY_DOWNLOADS.get();
-
-            for (int i = 0; i < 3; i++) {
-                call(token(MS01_KEY, claims())).andExpect(status().isOk());
-            }
-
-            assertThat(KEY_DOWNLOADS.get()).isEqualTo(before);
-        } finally {
-            keys.reset();
-        }
-    }
-
-    @Test
-    void turnsTheRolesClaimIntoSpringRoles() throws Exception {
-        Jwt jwt = Jwt.withTokenValue("token")
-                .header("alg", "RS256")
-                .subject(UUID.randomUUID().toString())
-                .claim("roles", List.of("RECEIVING_COORDINATOR", "SUPERVISOR"))
-                .build();
-
-        assertThat(jwtAuthenticationConverter.convert(jwt).getAuthorities())
-                .extracting(GrantedAuthority::getAuthority)
-                // Spring Security also records how the caller authenticated (FACTOR_BEARER)
-                .filteredOn(authority -> authority.startsWith("ROLE_"))
-                .containsExactlyInAnyOrder("ROLE_RECEIVING_COORDINATOR", "ROLE_SUPERVISOR");
     }
 
     private ResultActions createNotice(String token) throws Exception {

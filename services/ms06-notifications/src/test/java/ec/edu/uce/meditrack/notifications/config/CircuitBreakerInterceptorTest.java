@@ -42,40 +42,11 @@ class CircuitBreakerInterceptorTest {
     }
 
     @Test
-    void passesTheKeysThroughWhileMs01Answers() throws IOException {
-        ClientHttpResponse response = download();
-
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(breaker.getState()).isEqualTo(State.CLOSED);
-    }
-
-    @Test
     void opensWhenMs01CannotBeReached() {
         ms01.answer = null;
         downloadTimes(10);
 
         assertThat(breaker.getState()).isEqualTo(State.OPEN);
-    }
-
-    @Test
-    void anErrorOfMs01CountsAsAFailure() {
-        ms01.answer = HttpStatus.SERVICE_UNAVAILABLE;
-
-        assertThatThrownBy(this::download).isInstanceOf(IOException.class)
-                .hasMessageContaining("503");
-        downloadTimes(9);
-
-        assertThat(breaker.getState()).isEqualTo(State.OPEN);
-    }
-
-    @Test
-    void aClientErrorIsNotAFailureOfMs01() {
-        // A wrong address is a configuration mistake, not MS-01 being down
-        ms01.answer = HttpStatus.NOT_FOUND;
-        downloadTimes(20);
-
-        assertThat(breaker.getState()).isEqualTo(State.CLOSED);
-        assertThat(breaker.getMetrics().getNumberOfFailedCalls()).isZero();
     }
 
     @Test

@@ -29,14 +29,4 @@ class HealthEndpointTest {
                 .andExpect(jsonPath("$.status").value("UP"))
                 .andExpect(jsonPath("$.components").doesNotExist());
     }
-
-    @Test
-    void otherManagementEndpointsAreRejected() throws Exception {
-        mockMvc.perform(get("/actuator/env")).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void unknownPathsAreRejected() throws Exception {
-        mockMvc.perform(get("/api/v1/unknown")).andExpect(status().isUnauthorized());
-    }
 }

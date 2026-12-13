@@ -48,6 +48,16 @@ output "n8n_instance_id" {
   value       = module.stack.n8n_instance_id
 }
 
+output "broker_instance_id" {
+  description = "Host of Kafka, RabbitMQ and OpenSearch, for Systems Manager."
+  value       = module.stack.broker_instance_id
+}
+
+output "broker_address" {
+  description = "Name of the broker host inside the network."
+  value       = module.stack.broker_address
+}
+
 output "api_endpoint" {
   description = "Public HTTPS address of the API."
   value       = module.stack.api_endpoint

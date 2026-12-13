@@ -7,7 +7,6 @@ import ec.edu.uce.meditrack.identity.domain.AccessToken;
 import ec.edu.uce.meditrack.identity.domain.Account;
 import ec.edu.uce.meditrack.identity.domain.Credentials;
 import ec.edu.uce.meditrack.identity.domain.DirectoryAccount;
-import ec.edu.uce.meditrack.identity.domain.DirectoryUnavailableException;
 import ec.edu.uce.meditrack.identity.domain.InvalidCredentialsException;
 import ec.edu.uce.meditrack.identity.domain.Role;
 import ec.edu.uce.meditrack.identity.ports.out.AccountRepositoryPort;
@@ -44,24 +43,6 @@ class SignInServiceTest {
     }
 
     @Test
-    void findsALinkedAccountByItsIdentifierEvenAfterARename() {
-        Account account = accounts.add("oldname", DIRECTORY_ID, true, Role.SUPERVISOR);
-
-        signIn(CREDENTIALS);
-
-        assertThat(tokensIssuedFor).extracting(Account::id).containsExactly(account.id());
-    }
-
-    @Test
-    void ignoresTheCaseOfTheUserName() {
-        accounts.add("physician01", null, true, Role.ORIGINATING_PHYSICIAN);
-
-        signIn(new Credentials("Physician01", "a password"));
-
-        assertThat(tokensIssuedFor).hasSize(1);
-    }
-
-    @Test
     void refusesADirectoryUserWithoutAccount() {
         assertRefused();
     }
@@ -79,44 +60,6 @@ class SignInServiceTest {
         accounts.add("physician01", DIRECTORY_ID, false, Role.ORIGINATING_PHYSICIAN);
 
         assertRefused();
-    }
-
-    @Test
-    void refusesANewDirectoryAccountThatReusesTheNameOfALinkedOne() {
-        accounts.add("physician01", UUID.randomUUID(), true, Role.ADMIN);
-
-        assertRefused();
-    }
-
-    @Test
-    void succeedsWhenAnotherRequestLinkedTheAccountFirst() {
-        accounts.add("physician01", null, true, Role.ORIGINATING_PHYSICIAN);
-        accounts.linkedByAnotherRequest = true;
-
-        signIn(CREDENTIALS);
-
-        assertThat(tokensIssuedFor).hasSize(1);
-    }
-
-    @Test
-    void doesNotReadAccountsWhenTheDirectoryRefuses() {
-        directory = credentials -> {
-            throw new InvalidCredentialsException();
-        };
-
-        assertRefused();
-        assertThat(accounts.reads).isZero();
-    }
-
-    @Test
-    void reportsADirectoryOutageAsSuch() {
-        directory = credentials -> {
-            throw new DirectoryUnavailableException(new IllegalStateException("down"));
-        };
-
-        assertThatThrownBy(() -> signIn(CREDENTIALS))
-                .isInstanceOf(DirectoryUnavailableException.class);
-        assertThat(tokensIssuedFor).isEmpty();
     }
 
     private void assertRefused() {

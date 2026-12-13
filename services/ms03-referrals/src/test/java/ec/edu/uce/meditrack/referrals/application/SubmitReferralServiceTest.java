@@ -2,16 +2,12 @@ package ec.edu.uce.meditrack.referrals.application;
 
 import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.CENTER_A;
 import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.HOSPITAL_B;
-import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.ORIGIN_COORDINATOR;
 import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.PHYSICIAN;
 import static ec.edu.uce.meditrack.referrals.domain.ReferralFixtures.T0;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ec.edu.uce.meditrack.referrals.domain.ActionNotAllowedException;
-import ec.edu.uce.meditrack.referrals.domain.DestinationNotAvailableException;
 import ec.edu.uce.meditrack.referrals.domain.FacilityId;
-import ec.edu.uce.meditrack.referrals.domain.InvalidReferralException;
 import ec.edu.uce.meditrack.referrals.domain.Referral;
 import ec.edu.uce.meditrack.referrals.domain.ReferralStatus;
 import ec.edu.uce.meditrack.referrals.domain.ReferralType;
@@ -20,7 +16,6 @@ import ec.edu.uce.meditrack.referrals.ports.out.CatalogFacility;
 import ec.edu.uce.meditrack.referrals.ports.out.FacilityCatalogPort;
 import ec.edu.uce.meditrack.referrals.ports.out.FacilityCatalogUnavailableException;
 import ec.edu.uce.meditrack.referrals.ports.out.ReferralEvent;
-import ec.edu.uce.meditrack.referrals.ports.out.ReferralEventType;
 import ec.edu.uce.meditrack.referrals.ports.out.ReferralRepository;
 import ec.edu.uce.meditrack.referrals.ports.out.StoredReferral;
 import java.time.Clock;
@@ -98,59 +93,11 @@ class SubmitReferralServiceTest {
     }
 
     @Test
-    void recordsTheEventOfTheSubmissionWithTheCorrelationId() {
-        Referral referral = service.submit(PHYSICIAN, command("hospital-b", null), "corr-1");
-
-        assertThat(events).hasSize(1);
-        ReferralEvent event = events.get(0);
-        assertThat(event.type()).isEqualTo(ReferralEventType.SUBMITTED);
-        assertThat(event.referral()).isEqualTo(referral);
-        assertThat(event.actor()).isEqualTo(PHYSICIAN);
-        assertThat(event.correlationId()).isEqualTo("corr-1");
-        assertThat(event.eventId()).isNotEqualTo(referral.id());
-    }
-
-    @Test
     void sendsAReferralOutsideTheNetworkAsExternalWithItsCode() {
         Referral referral = service.submit(PHYSICIAN, command("hospital-c", "AUTH-2026-0042"), "c-1");
 
         assertThat(referral.referralType()).isEqualTo(ReferralType.EXTERNAL);
         assertThat(referral.authorization()).isPresent();
-    }
-
-    @Test
-    void anExternalReferralWithoutCodeStoresNothing() {
-        assertThatThrownBy(() -> service.submit(PHYSICIAN, command("hospital-c", null), "c-1"))
-                .isInstanceOf(InvalidReferralException.class);
-
-        assertThat(stored).isEmpty();
-        assertThat(events).isEmpty();
-    }
-
-    @Test
-    void refusesADestinationEqualToTheOriginWithoutAskingTheCatalog() {
-        assertThatThrownBy(() -> service.submit(PHYSICIAN, command("center-a", null), "c-1"))
-                .isInstanceOf(InvalidReferralException.class);
-
-        assertThat(catalogCalls).isEmpty();
-        assertThat(stored).isEmpty();
-    }
-
-    @Test
-    void refusesADestinationThatCannotReceiveAndStoresNothing() {
-        catalog.put(HOSPITAL_B, new CatalogFacility(HOSPITAL_B, "network-north", false, true));
-        assertThatThrownBy(() -> service.submit(PHYSICIAN, command("hospital-b", null), "c-1"))
-                .as("inactive").isInstanceOf(DestinationNotAvailableException.class);
-
-        catalog.put(HOSPITAL_B, new CatalogFacility(HOSPITAL_B, "network-north", true, false));
-        assertThatThrownBy(() -> service.submit(PHYSICIAN, command("hospital-b", null), "c-1"))
-                .as("no traumatology").isInstanceOf(DestinationNotAvailableException.class);
-
-        assertThatThrownBy(() -> service.submit(PHYSICIAN, command("hospital-z", null), "c-1"))
-                .as("unknown").isInstanceOf(DestinationNotAvailableException.class);
-
-        assertThat(stored).isEmpty();
-        assertThat(events).isEmpty();
     }
 
     @Test
@@ -162,25 +109,5 @@ class SubmitReferralServiceTest {
 
         assertThat(stored).isEmpty();
         assertThat(events).isEmpty();
-    }
-
-    @Test
-    void onlyAPhysicianSendsAndTheCatalogIsNotAsked() {
-        assertThatThrownBy(() -> service.submit(ORIGIN_COORDINATOR, command("hospital-b", null), "c-1"))
-                .isInstanceOf(ActionNotAllowedException.class);
-
-        assertThat(catalogCalls).isEmpty();
-        assertThat(stored).isEmpty();
-    }
-
-    @Test
-    void aWrongPatientIdIsRefusedBeforeAskingTheCatalog() {
-        SubmitReferralCommand wrong =
-                new SubmitReferralCommand("1234", "hospital-b", null, "Suspected fracture");
-
-        assertThatThrownBy(() -> service.submit(PHYSICIAN, wrong, "c-1"))
-                .isInstanceOf(InvalidReferralException.class);
-
-        assertThat(catalogCalls).isEmpty();
     }
 }

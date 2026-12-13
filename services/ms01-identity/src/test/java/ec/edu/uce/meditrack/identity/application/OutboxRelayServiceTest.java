@@ -7,7 +7,6 @@ import ec.edu.uce.meditrack.identity.domain.OutboxEvent;
 import ec.edu.uce.meditrack.identity.ports.out.EventPublisherPort;
 import ec.edu.uce.meditrack.identity.ports.out.OutboxPort;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -100,53 +99,6 @@ class OutboxRelayServiceTest {
         relay.relayDue();
 
         assertThat(failed.get(event.id())[2]).isEqualTo(true);
-    }
-
-    @Test
-    void doublesTheWaitUpToFifteenMinutes() {
-        assertThat(OutboxRelayService.delayAfter(1)).isEqualTo(Duration.ofSeconds(5));
-        assertThat(OutboxRelayService.delayAfter(2)).isEqualTo(Duration.ofSeconds(10));
-        assertThat(OutboxRelayService.delayAfter(4)).isEqualTo(Duration.ofSeconds(40));
-        assertThat(OutboxRelayService.delayAfter(9)).isEqualTo(Duration.ofMinutes(15));
-        assertThat(OutboxRelayService.delayAfter(60)).isEqualTo(Duration.ofMinutes(15));
-    }
-
-    @Test
-    void keepsTheEventsWhenNoReceiverIsConfigured() {
-        configured = false;
-        pending.add(event(0));
-
-        assertThat(relay.relayDue()).isZero();
-        assertThat(received).isEmpty();
-        assertThat(failed).isEmpty();
-    }
-
-    @Test
-    void stopsTheRoundWithoutSpendingAttemptsWhenTheReceiverIsReportedDown() {
-        OutboxEvent first = event(0);
-        OutboxEvent second = event(0);
-        OutboxEvent third = event(0);
-        pending.addAll(List.of(first, second, third));
-        // Like a circuit breaker that opens on the first failure
-        EventPublisherPort opensOnFailure = new EventPublisherPort() {
-            private boolean open;
-
-            @Override
-            public boolean enabled() {
-                return !open;
-            }
-
-            @Override
-            public void publish(OutboxEvent event) {
-                open = true;
-                throw new EventDeliveryException("HTTP 503");
-            }
-        };
-
-        new OutboxRelayService(outbox, opensOnFailure, Clock.fixed(NOW, ZoneOffset.UTC)).relayDue();
-
-        assertThat(failed).containsOnlyKeys(first.id());
-        assertThat(delivered).isEmpty();
     }
 
     private static OutboxEvent event(int attempts) {

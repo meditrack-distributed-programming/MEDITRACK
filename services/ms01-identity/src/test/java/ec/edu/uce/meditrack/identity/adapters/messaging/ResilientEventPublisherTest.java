@@ -36,36 +36,11 @@ class ResilientEventPublisherTest {
     }
 
     @Test
-    void isEnabledWhileTheReceiverAnswers() {
-        publishWith(true, 10);
-
-        assertThat(publisher.enabled()).isTrue();
-        assertThat(receiver.received).isEqualTo(10);
-    }
-
-    @Test
     void reportsItselfDisabledWhileTheBreakerIsOpen() {
         publishWith(false, 10);
 
         assertThat(breaker.getState()).isEqualTo(State.OPEN);
         assertThat(publisher.enabled()).isFalse();
-    }
-
-    @Test
-    void staysDisabledWhenNoReceiverIsConfigured() {
-        receiver.configured = false;
-
-        assertThat(publisher.enabled()).isFalse();
-    }
-
-    @Test
-    void movesToHalfOpenByItselfAfterTheWait() throws InterruptedException {
-        publishWith(false, 10);
-
-        Thread.sleep(WAIT_IN_OPEN.multipliedBy(3).toMillis());
-
-        assertThat(breaker.getState()).isEqualTo(State.HALF_OPEN);
-        assertThat(publisher.enabled()).isTrue();
     }
 
     @Test

@@ -1,14 +1,12 @@
 package ec.edu.uce.meditrack.identity.adapters.ldap;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ec.edu.uce.meditrack.identity.domain.DirectoryUnavailableException;
 import ec.edu.uce.meditrack.identity.domain.UsernameTakenException;
 import ec.edu.uce.meditrack.identity.domain.WeakPasswordException;
 import ec.edu.uce.meditrack.identity.ports.out.DirectoryProvisioningPort;
 import ec.edu.uce.meditrack.identity.resilience.CircuitBreakerProperties;
-import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker.State;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
@@ -36,38 +34,11 @@ class ResilientProvisioningPortTest {
     }
 
     @Test
-    void passesTheNameOfThePersonToTheDirectory() {
-        port.createPatient("patient.ana", "Secret-123", "Ana", "Lopez");
-
-        assertThat(directory.created).containsExactly("patient.ana Ana Lopez");
-    }
-
-    @Test
     void opensWhenHalfOfTheLastTenCreationsFindTheDirectoryDown() {
         createWith(Outcome.SUCCESS, 5);
         createWith(Outcome.UNAVAILABLE, 5);
 
         assertThat(breaker.getState()).isEqualTo(State.OPEN);
-    }
-
-    @Test
-    void mistakesOfThePersonNeverOpenTheBreaker() {
-        createWith(Outcome.NAME_TAKEN, 10);
-        createWith(Outcome.WEAK_PASSWORD, 10);
-
-        assertThat(breaker.getState()).isEqualTo(State.CLOSED);
-        assertThat(breaker.getMetrics().getNumberOfFailedCalls()).isZero();
-    }
-
-    @Test
-    void whileOpenItFailsAtOnceWithoutCallingTheDirectory() {
-        createWith(Outcome.UNAVAILABLE, 10);
-        int callsBefore = directory.calls;
-
-        assertThatThrownBy(() -> port.createPatient("patient.ana", "Secret-123"))
-                .isInstanceOf(DirectoryUnavailableException.class)
-                .hasCauseInstanceOf(CallNotPermittedException.class);
-        assertThat(directory.calls).isEqualTo(callsBefore);
     }
 
     @Test

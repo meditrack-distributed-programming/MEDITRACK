@@ -7,7 +7,7 @@ pull request ─▶ ci: lint, build ─▶ unit, functional, end-to-end, usabili
 push to qa or main ─▶ ci: the same tests ─▶ deploy.yml
     buckets (AWS CLI) ─▶ Terraform (new or update, decided by the state in S3)
     ─▶ images that changed to Amazon ECR ─▶ ECS Fargate services
-    ─▶ directory and n8n hosts (Systems Manager) ─▶ website to S3 ─▶ smoke test
+    ─▶ directory, broker and n8n hosts (Systems Manager) ─▶ website to S3 ─▶ smoke test
     ─▶ Windows installer and Android APK to S3
 ```
 
@@ -17,6 +17,7 @@ push to qa or main ─▶ ci: the same tests ─▶ deploy.yml
 | Web client | Amazon S3 website | `infra/terraform/modules/static-web` |
 | Directory (Samba AD) | Private EC2 host | `directory/` |
 | n8n | Private EC2 host | `n8n/` |
+| Kafka, RabbitMQ and OpenSearch | Private EC2 host `broker.meditrack.local` | `broker/`, with the RabbitMQ files of `deploy/compose` |
 
 Run by hand, the `deploy` workflow only redeploys QA. Production is deployed only from `main`.
 
@@ -28,7 +29,7 @@ creates the secrets empty.
 | Secret | Who writes it |
 | --- | --- |
 | Database administrator | Amazon RDS |
-| `meditrack-<env>/signing-key`, `/automation`, `/ms02-database`, `/ms03-database` | `infra/scripts/seed-secrets.sh`, once; the database users are created from them by `infra/scripts/create-service-databases.sh`, which the workflow runs on the bastion before the services start |
+| `meditrack-<env>/signing-key`, `/automation`, `/ms02-database`, `/ms03-database`, `/broker` | `infra/scripts/seed-secrets.sh`, once; the database users are created from them by `infra/scripts/create-service-databases.sh`, which the workflow runs on the bastion before the services start |
 | `meditrack-<env>/directory` | `directory/deploy-directory.sh`, from the directory |
 | AWS credentials of GitHub Actions | Secrets of the GitHub environment |
 
@@ -83,3 +84,6 @@ Run the `destroy` workflow by hand and write the environment name twice. The buc
 - The directory is one host: if it stops, new sign-ins answer 503 (circuit breaker) while
   signed-in users keep working until their token expires.
 - The website itself is HTTP on S3; HTTPS comes from the Cloudflare domain.
+- The brokers are one host without high availability. If it stops, MS-03 still writes every event
+  to its outbox table first, so none is lost, and the jobs already queued stay on the disk of
+  RabbitMQ.

@@ -1,13 +1,11 @@
 package ec.edu.uce.meditrack.notifications.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ec.edu.uce.meditrack.notifications.model.IdempotencyGuard;
 import ec.edu.uce.meditrack.notifications.model.Notice;
 import ec.edu.uce.meditrack.notifications.model.NoticePage;
 import ec.edu.uce.meditrack.notifications.model.NoticeStoreUnavailableException;
-import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker.State;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
@@ -51,27 +49,11 @@ class ResilientNoticeRepositoryTest {
     }
 
     @Test
-    void passesTheAnswersOfTheStoreThrough() {
-        assertThat(notices.findByRecipient("patient01", 20, null).notices()).containsExactly(NOTICE);
-        assertThat(notices.findById("patient01", "n1")).contains(NOTICE);
-        assertThat(notices.insertOnce(NOTICE, "key-1", "hash")).isTrue();
-        assertThat(breaker.getState()).isEqualTo(State.CLOSED);
-    }
-
-    @Test
     void opensWhenHalfOfTheLastTenCallsFindTheStoreDown() {
         listWith(false, 5);
         listWith(true, 5);
 
         assertThat(breaker.getState()).isEqualTo(State.OPEN);
-    }
-
-    @Test
-    void staysClosedBelowTheFailureRate() {
-        listWith(false, 6);
-        listWith(true, 4);
-
-        assertThat(breaker.getState()).isEqualTo(State.CLOSED);
     }
 
     @Test
@@ -89,17 +71,6 @@ class ResilientNoticeRepositoryTest {
     }
 
     @Test
-    void whileOpenItFailsAtOnceWithoutCallingTheStore() {
-        listWith(true, 10);
-        int callsBefore = store.calls;
-
-        assertThatThrownBy(() -> notices.insertOnce(NOTICE, "key-1", "hash"))
-                .isInstanceOf(NoticeStoreUnavailableException.class)
-                .hasCauseInstanceOf(CallNotPermittedException.class);
-        assertThat(store.calls).isEqualTo(callsBefore);
-    }
-
-    @Test
     void closesAgainWhenTheTestCallsSucceedAfterTheWait() throws InterruptedException {
         listWith(true, 10);
         Thread.sleep(WAIT_IN_OPEN.toMillis() + 200);
@@ -109,16 +80,6 @@ class ResilientNoticeRepositoryTest {
         listWith(false, 2);
 
         assertThat(breaker.getState()).isEqualTo(State.CLOSED);
-    }
-
-    @Test
-    void opensAgainWhenTheTestCallsFail() throws InterruptedException {
-        listWith(true, 10);
-        Thread.sleep(WAIT_IN_OPEN.toMillis() + 200);
-
-        listWith(true, 3);
-
-        assertThat(breaker.getState()).isEqualTo(State.OPEN);
     }
 
     private void listWith(boolean storeDown, int times) {

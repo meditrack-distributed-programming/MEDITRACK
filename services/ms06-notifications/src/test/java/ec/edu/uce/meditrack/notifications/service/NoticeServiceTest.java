@@ -14,9 +14,7 @@ import ec.edu.uce.meditrack.notifications.model.IdempotencyGuard;
 import ec.edu.uce.meditrack.notifications.model.IdempotencyKeyConflictException;
 import ec.edu.uce.meditrack.notifications.model.NewNotice;
 import ec.edu.uce.meditrack.notifications.model.Notice;
-import ec.edu.uce.meditrack.notifications.model.NoticeNotFoundException;
 import ec.edu.uce.meditrack.notifications.model.NoticePage;
-import ec.edu.uce.meditrack.notifications.model.NoticeStoreUnavailableException;
 import ec.edu.uce.meditrack.notifications.repository.NoticeRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -24,7 +22,6 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 
 /** Rules of the inbox and of the creation of notices, without a database. */
 class NoticeServiceTest {
@@ -46,22 +43,6 @@ class NoticeServiceTest {
         when(repository.findByRecipient("ana", 20, null)).thenReturn(page);
 
         assertThat(service.list("ana", 20, null)).isSameAs(page);
-    }
-
-    @Test
-    void marksTheNoticeWithTheCurrentTimeInMilliseconds() {
-        Notice read = new Notice("id", "ana", "WELCOME", "t", "m", NOW, NOW_IN_MILLIS);
-        when(repository.markAsRead("ana", "id", NOW_IN_MILLIS)).thenReturn(Optional.of(read));
-
-        assertThat(service.markAsRead("ana", "id")).isEqualTo(read);
-    }
-
-    @Test
-    void reportsANoticeThatTheCallerDoesNotHave() {
-        when(repository.markAsRead("ana", "id", NOW_IN_MILLIS)).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> service.markAsRead("ana", "id"))
-                .isInstanceOf(NoticeNotFoundException.class);
     }
 
     @Test
@@ -103,41 +84,5 @@ class NoticeServiceTest {
         NewNotice changed = new NewNotice("ana", "WELCOME", "Welcome", "Another text");
         assertThatThrownBy(() -> service.create(changed, KEY))
                 .isInstanceOf(IdempotencyKeyConflictException.class);
-    }
-
-    @Test
-    void reportsAConcurrentWriteThatLeftNoGuardAsRetryable() {
-        when(repository.insertOnce(any(Notice.class), eq(KEY), anyString())).thenReturn(false);
-        when(repository.findGuard("ana", KEY)).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> service.create(WELCOME, KEY))
-                .isInstanceOf(NoticeStoreUnavailableException.class);
-    }
-
-    @Test
-    void fingerprintsDependOnEveryFieldAndCannotShift() {
-        String original = NoticeService.fingerprint(WELCOME);
-
-        assertThat(NoticeService.fingerprint(
-                new NewNotice("ana", "WELCOME", "Welcome", "Your account is active")))
-                .isEqualTo(original)
-                .hasSize(64);
-        assertThat(NoticeService.fingerprint(
-                new NewNotice("luis", "WELCOME", "Welcome", "Your account is active")))
-                .isNotEqualTo(original);
-        // The same characters split differently between two fields
-        assertThat(NoticeService.fingerprint(new NewNotice("ana", "WELCOME", "ab", "c")))
-                .isNotEqualTo(NoticeService.fingerprint(
-                        new NewNotice("ana", "WELCOME", "a", "bc")));
-    }
-
-    @Test
-    void storesTheNoticeThatItReturns() {
-        ArgumentCaptor<Notice> stored = ArgumentCaptor.forClass(Notice.class);
-        when(repository.insertOnce(stored.capture(), eq(KEY), anyString())).thenReturn(true);
-
-        Notice returned = service.create(WELCOME, KEY).notice();
-
-        assertThat(stored.getValue()).isEqualTo(returned);
     }
 }

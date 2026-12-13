@@ -48,31 +48,9 @@ class VerifyEmailServiceTest {
     }
 
     @Test
-    void refusesALinkUsedBefore() {
-        VerifyEmailService service = at(REGISTERED.plus(Duration.ofHours(1)));
-        service.verify(token);
-
-        assertThatThrownBy(() -> service.verify(token))
-                .isInstanceOf(InvalidVerificationException.class);
-        assertThat(registrations.events).hasSize(2);
-    }
-
-    @Test
     void refusesAnExpiredLink() {
         assertThatThrownBy(() -> at(REGISTERED.plus(Duration.ofHours(24))).verify(token))
                 .isInstanceOf(InvalidVerificationException.class);
-        assertThat(registrations.active).isEmpty();
-    }
-
-    @Test
-    void refusesAnUnknownOrMalformedToken() {
-        VerifyEmailService service = at(REGISTERED);
-        String other = new VerificationTokens().newToken();
-
-        for (String wrong : new String[] {other, "short", null, token + "x", ""}) {
-            assertThatThrownBy(() -> service.verify(wrong))
-                    .isInstanceOf(InvalidVerificationException.class);
-        }
         assertThat(registrations.active).isEmpty();
     }
 

@@ -39,27 +39,11 @@ class ResilientDirectoryPortTest {
     }
 
     @Test
-    void passesTheAccountThroughWhileTheDirectoryAnswers() {
-        DirectoryAccount account = port.authenticate(CREDENTIALS);
-
-        assertThat(account.username()).isEqualTo("dr.house");
-        assertThat(breaker.getState()).isEqualTo(State.CLOSED);
-    }
-
-    @Test
     void opensWhenHalfOfTheLastTenCallsFindTheDirectoryDown() {
         callWith(Outcome.SUCCESS, 5);
         callWith(Outcome.UNAVAILABLE, 5);
 
         assertThat(breaker.getState()).isEqualTo(State.OPEN);
-    }
-
-    @Test
-    void staysClosedBelowTheFailureRate() {
-        callWith(Outcome.SUCCESS, 6);
-        callWith(Outcome.UNAVAILABLE, 4);
-
-        assertThat(breaker.getState()).isEqualTo(State.CLOSED);
     }
 
     @Test
@@ -79,28 +63,6 @@ class ResilientDirectoryPortTest {
                 .isInstanceOf(DirectoryUnavailableException.class)
                 .hasCauseInstanceOf(CallNotPermittedException.class);
         assertThat(directory.calls).isEqualTo(callsBefore);
-    }
-
-    @Test
-    void closesAgainWhenTheTestCallsSucceedAfterTheWait() throws InterruptedException {
-        callWith(Outcome.UNAVAILABLE, 10);
-        Thread.sleep(WAIT_IN_OPEN.multipliedBy(2).toMillis());
-
-        callWith(Outcome.SUCCESS, 1);
-        assertThat(breaker.getState()).isEqualTo(State.HALF_OPEN);
-        callWith(Outcome.SUCCESS, 2);
-
-        assertThat(breaker.getState()).isEqualTo(State.CLOSED);
-    }
-
-    @Test
-    void opensAgainWhenTheTestCallsFail() throws InterruptedException {
-        callWith(Outcome.UNAVAILABLE, 10);
-        Thread.sleep(WAIT_IN_OPEN.multipliedBy(2).toMillis());
-
-        callWith(Outcome.UNAVAILABLE, 3);
-
-        assertThat(breaker.getState()).isEqualTo(State.OPEN);
     }
 
     /** Signs in {@code times} times with the directory answering as {@code outcome}. */

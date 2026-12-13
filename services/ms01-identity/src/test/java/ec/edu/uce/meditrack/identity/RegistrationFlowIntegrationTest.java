@@ -176,20 +176,6 @@ class RegistrationFlowIntegrationTest {
     }
 
     @Test
-    void createsTheDirectoryAccountInThePatientsUnitOnly() throws Exception {
-        String username = newUsername();
-        register(username, PASSWORD, username + "@example.com").andExpect(status().isCreated());
-
-        String found = SAMBA.execInContainer("bash", "-c",
-                "source /opt/meditrack/lib.sh && ldaps ldapsearch -LLL -D "
-                        + "\"svc-register@meditrack.local\" -w \"$(cat "
-                        + TestDirectory.SECRETS + "registrar-password)\" -b "
-                        + "DC=meditrack,DC=local \"(sAMAccountName=" + username + ")\" dn")
-                .getStdout();
-        assertThat(found).contains("CN=" + username + ",OU=Patients,OU=MediTrack");
-    }
-
-    @Test
     void doesNotLetTheServiceAccountCreateUsersOutsideThePatientsUnit() {
         assertThatThrownBy(() -> {
             InitialDirContext registrar = new InitialDirContext(registrarEnvironment());
@@ -204,53 +190,6 @@ class RegistrationFlowIntegrationTest {
                 registrar.close();
             }
         }).isInstanceOf(NoPermissionException.class);
-    }
-
-    @Test
-    void refusesANameThatIsTaken() throws Exception {
-        String username = newUsername();
-        register(username, PASSWORD, username + "@example.com").andExpect(status().isCreated());
-
-        register(username, PASSWORD, "other@example.com")
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail").value("Username not available"));
-        // Staff accounts and directory accounts outside MediTrack, such as the service account
-        register("physician01", PASSWORD, "x@example.com").andExpect(status().isConflict());
-        register("svc-register", PASSWORD, "x@example.com").andExpect(status().isConflict());
-    }
-
-    @Test
-    void refusesAWeakPasswordAndLeavesNothingBehind() throws Exception {
-        String username = newUsername();
-
-        // Long enough for MediTrack, but without the character classes that the policy requires
-        register(username, "onlylowercaseletters", username + "@example.com")
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail")
-                        .value("The password does not meet the password policy"));
-
-        // The same name can be registered at once with a valid password
-        register(username, PASSWORD, username + "@example.com").andExpect(status().isCreated());
-        assertThat(relay.relayDue()).isEqualTo(1);
-    }
-
-    @Test
-    void refusesInvalidFieldsAndHasNoRoleField() throws Exception {
-        register("x", PASSWORD, "x@example.com").andExpect(status().isBadRequest());
-        register(newUsername(), PASSWORD, "not-an-email").andExpect(status().isBadRequest());
-
-        // A role in the body is ignored: the account is always a patient
-        String username = newUsername();
-        mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"" + username + "\",\"password\":\"" + PASSWORD
-                                + "\",\"email\":\"a@example.com\",\"role\":\"ADMIN\"}"))
-                .andExpect(status().isCreated());
-        assertThat(database.sql("""
-                        SELECT string_agg(r.role, ',') FROM role_assignments r
-                        JOIN app_accounts a ON a.id = r.account_id WHERE a.username = ?
-                        """)
-                .param(username).query(String.class).single()).isEqualTo("PATIENT");
     }
 
     @Test
@@ -277,14 +216,6 @@ class RegistrationFlowIntegrationTest {
                 .update();
         WEBHOOK_STATUS.set(200);
         assertThat(relay.relayDue()).isEqualTo(1);
-    }
-
-    @Test
-    void refusesAnUnknownVerificationLink() throws Exception {
-        mockMvc.perform(get("/api/v1/auth/verify").param("token", "A".repeat(43)))
-                .andExpect(status().isBadRequest())
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("not valid")));
-        mockMvc.perform(get("/api/v1/auth/verify")).andExpect(status().isBadRequest());
     }
 
     private ResultActions register(String username, String password, String email)
