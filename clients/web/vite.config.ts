@@ -14,12 +14,5 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     // The first test of a file starts jsdom, which is slow on a busy machine or a shared CI runner
     testTimeout: 15_000,
-    // `npm run test:coverage`: the lcov file is what SonarQube reads (sonar.javascript.lcov.reportsPaths)
-    coverage: {
-      provider: 'v8',
-      reporter: ['lcov', 'text-summary'],
-      include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'src/main.tsx', 'src/**/*.d.ts'],
-    },
   },
 })
