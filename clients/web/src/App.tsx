@@ -3,12 +3,18 @@ import { refreshSession, signOut } from './api'
 import { LanguageProvider } from './i18n'
 import { CheckEmail } from './screens/CheckEmail'
 import { Home } from './screens/Home'
+import { referralRole } from './referrals/permissions'
 import { Inbox } from './screens/Inbox'
+import { Referrals } from './screens/Referrals'
 import { Register } from './screens/Register'
 import { SignIn } from './screens/SignIn'
 import { createSession, type Session } from './session'
+import type { View } from './Shell'
 
-type Screen = 'home' | 'signin' | 'register' | 'checkemail' | 'inbox'
+type Screen = 'home' | 'signin' | 'register' | 'checkemail' | 'app'
+
+// People with a role in the referral process open on their referrals; the others on the inbox
+const firstView = (session: Session): View => (referralRole(session.roles) ? 'referrals' : 'inbox')
 
 export default function App() {
   return (
@@ -28,6 +34,7 @@ function Screens() {
   const [restoring, setRestoring] = useState(true)
   const [expired, setExpired] = useState(false)
   const [email, setEmail] = useState('')
+  const [view, setView] = useState<View>('inbox')
 
   const expire = useCallback(() => {
     setSession(null)
@@ -45,8 +52,10 @@ function Screens() {
   useEffect(() => {
     refreshSession()
       .then(({ token, username, expiresIn }) => {
-        setSession(createSession(token, username, expiresIn))
-        setScreen('inbox')
+        const restored = createSession(token, username, expiresIn)
+        setSession(restored)
+        setView(firstView(restored))
+        setScreen('app')
       })
       .catch(() => {
         // No session to restore: the app opens on the home screen
@@ -68,26 +77,24 @@ function Screens() {
   }
 
   let content: ReactNode
-  if (screen === 'inbox' && session) {
-    content = (
-      <Inbox
-        session={session}
-        // A refused token gets one renewal before the person has to sign in again
-        onExpired={renew}
-        onSignOut={() => {
-          void signOut()
-          setSession(null)
-          go('signin')
-        }}
-      />
-    )
-  } else if (screen === 'signin' || screen === 'inbox') {
+  if (screen === 'app' && session) {
+    const signedOut = () => {
+      void signOut()
+      setSession(null)
+      go('signin')
+    }
+    // A refused token gets one renewal before the person has to sign in again
+    content = view === 'referrals' && referralRole(session.roles)
+      ? <Referrals session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
+      : <Inbox session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
+  } else if (screen === 'signin' || screen === 'app') {
     content = (
       <SignIn
         expired={expired}
         onSignedIn={(created) => {
           setSession(created)
-          go('inbox')
+          setView(firstView(created))
+          go('app')
         }}
         onRegister={() => go('register')}
         onHome={() => go('home')}

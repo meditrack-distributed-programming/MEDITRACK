@@ -2,6 +2,7 @@ package ec.edu.uce.meditrack.referrals.adapters.web;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import ec.edu.uce.meditrack.referrals.domain.HistoryEntry;
+import ec.edu.uce.meditrack.referrals.domain.Referral;
 import ec.edu.uce.meditrack.referrals.query.ReferralDetailView;
 import ec.edu.uce.meditrack.referrals.query.ReferralView;
 import java.time.Instant;
@@ -51,6 +52,28 @@ record ReferralDetailResponse(
                     entry.reason(),
                     entry.occurredAt());
         }
+    }
+
+    /**
+     * The state a command has just stored, with its whole history. A command answers with this, not
+     * with a read of the OpenSearch model, which may still be a moment behind.
+     */
+    static ReferralDetailResponse from(Referral referral) {
+        return new ReferralDetailResponse(
+                referral.id(),
+                referral.patientId().value(),
+                referral.originFacilityId().value(),
+                referral.destinationFacilityId().value(),
+                referral.referralType().name(),
+                referral.authorization().map(code -> code.value()).orElse(null),
+                referral.summary(),
+                referral.status().name(),
+                referral.version(),
+                referral.physicianSubject(),
+                referral.submittedAt(),
+                referral.updatedAt(),
+                referral.receiptDeadline(),
+                referral.history().stream().map(Entry::from).toList());
     }
 
     static ReferralDetailResponse from(ReferralDetailView detail) {

@@ -1,8 +1,38 @@
 # Web client
 
-React 19 + TypeScript + Vite. Home, sign-in, patient registration and notification inbox, in English
-and Spanish. It calls MS-01 (`/api/v1/auth/login`, `/api/v1/auth/register`) and MS-06
+React 19 + TypeScript + Vite. Home, sign-in, patient registration, the referral screens and the
+notification inbox, in English and Spanish. It calls MS-01 (`/api/v1/auth/login`,
+`/api/v1/auth/register`), MS-02 (`/api/v1/facilities`), MS-03 (`/api/v1/referrals`) and MS-06
 (`/api/v1/notifications`). The same build is wrapped by the mobile and desktop clients.
+
+## Referral screens
+
+After signing in, a person with a role in the referral process opens on **Referrals**; the others on
+the inbox. One screen serves four roles (`src/screens/Referrals.tsx`): a list with a search bar on
+one side and the detail or a form on the other (on a phone the detail covers the list).
+
+| Role | Title of the list | What the person can do |
+| --- | --- | --- |
+| Originating physician | My referrals | Send a referral, follow it, correct and resubmit a returned one |
+| Receiving coordinator | Incoming referrals | Confirm receipt, accept, or return with a reason |
+| Originating coordinator | Referrals of my facility | Close an accepted referral |
+| Patient | My referrals | Read only: status, destination and timeline, without the summary or the reasons |
+
+How it is built:
+
+- `src/referrals/api.ts` and `types.ts` follow the two OpenAPI files (`services/ms03-referrals/openapi.yaml`,
+  `services/ms02-facilities/openapi.yaml`). A change in a contract must be copied there.
+- `permissions.ts` is the one place that says which action a role may take in each status; the
+  buttons of the detail use it. The services decide in the end, so a wrong guess only shows or hides a button.
+- Every list uses `GET /api/v1/referrals/search`: it has the same visibility as the plain list and the
+  server applies the filter of the role first, so the client never decides who sees what. Typing waits
+  300 ms before it searches. The search looks in the referral id, the patient code, the facility ids and
+  the summary (not for a patient); the names of the facilities are shown but cannot be searched, because
+  MS-03 keeps only ids.
+- The names of the facilities come from MS-02. If it does not answer, the screens show the ids and the
+  form cannot offer destinations.
+- A command answers with the complete new state and the screen shows it at once. The list is read
+  from the read model (CQRS), which catches up a moment later, so it is read again 1.5 seconds after a change.
 
 ## Commands
 
@@ -26,8 +56,10 @@ Fixed at build time; no secrets are involved. Without settings the local ports a
 
 | Variable | Default | Use |
 | --- | --- | --- |
-| `VITE_API_BASE_URL` | not set | One gateway for both services (QA, production) |
+| `VITE_API_BASE_URL` | not set | One gateway for every service (QA, production) |
 | `VITE_IDENTITY_URL` | `http://localhost:8081` | MS-01 |
+| `VITE_FACILITIES_URL` | `http://localhost:8082` | MS-02 |
+| `VITE_REFERRALS_URL` | `http://localhost:8083` | MS-03 |
 | `VITE_NOTIFICATIONS_URL` | `http://localhost:8086` | MS-06 |
 
 The services must allow the origin of the page (`MEDITRACK_CORS_ALLOWED_ORIGINS`); by default they
@@ -45,7 +77,8 @@ allow `http://localhost:5173`, `http://localhost:4173` and the desktop client.
 | Kind | Tool | Where |
 | --- | --- | --- |
 | Unit and functional (component) | Vitest + Testing Library | `src/**/*.test.ts(x)` |
-| End-to-end, desktop and phone sizes | Playwright | `e2e/` |
+| End-to-end and accessibility (axe), desktop and phone sizes, services answered by the test | Playwright | `e2e/` |
+| End-to-end with the whole system (four roles, MS-02, MS-03, Kafka, OpenSearch) | Playwright | `e2e-system/`, started by `tests/system/run.sh` |
 | Load (whole system) | Apache JMeter 5.6.3, Docker image | `tests/load/` at the repository root |
 
 They run in GitHub Actions (`.github/workflows/ci.yml`) on every pull request into `dev`, `qa` and

@@ -6,7 +6,7 @@ import { renderIn, stubFetch } from '../test/helpers'
 import { Inbox } from './Inbox'
 
 const session = {
-  token: 'token-1', username: 'paciente1', name: 'Ana Torres', roles: ['PATIENT'], expiresAt: Date.now() + 900_000,
+  token: 'token-1', username: 'paciente1', name: 'Ana Torres', roles: ['PATIENT'], facilityId: null, patientId: 'PAT-SYN-0001', expiresAt: Date.now() + 900_000,
 }
 const welcome: Notice = {
   id: '01a22efa-2956-7730-bfa5-4b5adfaccffb',
@@ -19,7 +19,7 @@ const welcome: Notice = {
 
 function renderInbox() {
   const onExpired = vi.fn()
-  renderIn(<Inbox session={session} onSignOut={vi.fn()} onExpired={onExpired} />)
+  renderIn(<Inbox session={session} onSignOut={vi.fn()} onExpired={onExpired} onNavigate={vi.fn()} />)
   return onExpired
 }
 

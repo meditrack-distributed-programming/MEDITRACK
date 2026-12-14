@@ -10,9 +10,23 @@ const welcome = {
 }
 
 const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
-const token = `${encode({ alg: 'RS256' })}.${encode({ sub: 'account-1', roles: ['PATIENT'], name: 'Ana Torres' })}.signature`
+const token = `${encode({ alg: 'RS256' })}.${encode({ sub: 'account-1', roles: ['PATIENT'], name: 'Ana Torres', patient_id: 'PAT-SYN-0001' })}.signature`
 
-/** Answers MS-01 and MS-06 like the real services do for a synthetic patient. */
+const referral = {
+  id: '3f6b1c1e-5b0e-4a8e-9d6e-0f6b2a7d9c11',
+  patientId: 'PAT-SYN-0001',
+  originFacilityId: 'center-a',
+  destinationFacilityId: 'hospital-b',
+  referralType: 'INTERNAL',
+  status: 'RECEIVED',
+  version: 1,
+  physicianSubject: 'physician-1',
+  submittedAt: '2026-12-13T10:00:00Z',
+  updatedAt: '2026-12-13T11:00:00Z',
+  receiptDeadline: '2026-12-14T10:00:00Z',
+}
+
+/** Answers MS-01, MS-02, MS-03 and MS-06 like the real services do for a synthetic patient. */
 async function fakeServices(page: Page) {
   const calls: string[] = []
   let read = false
@@ -28,6 +42,16 @@ async function fakeServices(page: Page) {
       return
     }
     await route.fulfill({ status: 200, json: { access_token: token, token_type: 'Bearer', expires_in: 900 } })
+  })
+  await page.route('**/api/v1/facilities**', async (route) => {
+    const active = route.request().url().includes('active=true')
+    await route.fulfill({
+      status: 200,
+      json: { items: active ? [{ id: 'hospital-b', name: 'Hospital B', networkId: 'network-north', careLevel: 'SECONDARY', traumatologyEnabled: true, active: true }] : [] },
+    })
+  })
+  await page.route('**/api/v1/referrals/search**', async (route) => {
+    await route.fulfill({ status: 200, json: { items: [referral], page: 0, size: 20, totalItems: 1 } })
   })
   await page.route('**/api/v1/notifications**', async (route) => {
     const request = route.request()
@@ -71,6 +95,12 @@ test('a patient registers, signs in and reads the welcome notice', async ({ page
 
   await page.getByLabel('Password', { exact: true }).fill('Synthetic-Pass-2026')
   await page.getByRole('button', { name: 'Sign in' }).click()
+  // A patient opens on the referrals; the notices are one click away in the menu
+  await expect(page.getByRole('heading', { name: 'My referrals' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /center-a → Hospital B|Hospital B/ })).toBeVisible()
+  const navigation = page.getByRole('button', { name: 'Menu' })
+  if (await navigation.isVisible()) await navigation.click()
+  await page.getByRole('complementary', { name: 'Main navigation' }).getByRole('button', { name: 'Inbox' }).click()
   await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
 
   await page.getByRole('button', { name: /Welcome to MediTrack/ }).click()

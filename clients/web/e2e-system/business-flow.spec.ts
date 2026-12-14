@@ -38,6 +38,9 @@ test('a patient reads a notice created by the automation and keeps the session',
   await page.getByLabel('Username').fill('patient01')
   await page.getByLabel('Password', { exact: true }).fill(patientPassword)
   await page.getByRole('button', { name: 'Sign in' }).click()
+  // A patient opens on the referrals; the notice is in the inbox
+  await expect(page.getByRole('heading', { name: 'My referrals' })).toBeVisible()
+  await page.getByRole('complementary', { name: 'Main navigation' }).getByRole('button', { name: 'Inbox' }).click()
   await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
 
   const read = page.waitForResponse((answer) => answer.request().method() === 'PATCH')
@@ -47,7 +50,7 @@ test('a patient reads a notice created by the automation and keeps the session',
 
   // The session survives a reload thanks to the cookie of MS-01
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'My referrals' })).toBeVisible()
 })
 
 test('a new patient is registered in the directory but cannot sign in before verifying', async ({ page }) => {
