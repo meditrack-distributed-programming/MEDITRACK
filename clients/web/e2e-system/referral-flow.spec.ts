@@ -46,6 +46,14 @@ async function openReferral(page: Page, id: string) {
   await expect(page.getByRole('heading', { level: 2 })).toContainText('→')
 }
 
+/**
+ * The status shown in the open referral. It is read inside the detail card because the Status
+ * filter above the list has hidden options with the same words ("Submitted", "Closed"...).
+ */
+function statusInDetail(page: Page, status: string) {
+  return page.getByRole('article').getByText(status, { exact: true }).first()
+}
+
 test('a referral goes from the physician to the receiving coordinator, the origin and the patient', async ({ page }) => {
   const summary = `Suspected fracture of the left tibia ${Date.now()}`
 
@@ -65,31 +73,31 @@ test('a referral goes from the physician to the receiving coordinator, the origi
   await expect(page.getByText(summary)).toBeVisible()
   // The same physician finds it with the search bar once the projector has it
   await openReferral(page, id)
-  await expect(page.getByText('Submitted').first()).toBeVisible()
+  await expect(statusInDetail(page, 'Submitted')).toBeVisible()
   await signOut(page)
 
   // 2. The receiving coordinator of Hospital B confirms receipt and accepts it
   await signIn(page, 'recvcoord01', 'Incoming referrals')
   await openReferral(page, id)
   await page.getByRole('button', { name: 'Confirm receipt' }).click()
-  await expect(page.getByRole('button', { name: 'Accept' })).toBeVisible()
-  await page.getByRole('button', { name: 'Accept' }).click()
-  await expect(page.getByText('Accepted').first()).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Accept' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Accept', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Accept', exact: true }).click()
+  await expect(statusInDetail(page, 'Accepted')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Accept', exact: true })).toHaveCount(0)
   await signOut(page)
 
   // 3. The coordinator of the origin closes it
   await signIn(page, 'origcoord01', 'Referrals of my facility')
   await openReferral(page, id)
   await page.getByRole('button', { name: 'Close referral' }).click()
-  await expect(page.getByText('Closed').first()).toBeVisible()
+  await expect(statusInDetail(page, 'Closed')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Close referral' })).toHaveCount(0)
   await signOut(page)
 
   // 4. The patient sees it closed, with its timeline and without the summary
   await signIn(page, 'patient01', 'My referrals')
   await openReferral(page, id)
-  await expect(page.getByText('Closed').first()).toBeVisible()
+  await expect(statusInDetail(page, 'Closed')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Timeline' })).toBeVisible()
   await expect(page.getByText(summary)).toHaveCount(0)
 })
