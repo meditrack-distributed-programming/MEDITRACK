@@ -1,0 +1,60 @@
+# SonarQube Community Build for the static analysis (SAST) of MediTrack. It is used in two places:
+#   - on a developer machine, to look at the report in the browser (see README.md)
+#   - inside the `sonarqube` job of the pipeline, when no shared server is configured
+#     (see .github/scripts/sonarqube-server.sh)
+# The database password is never written here: it comes from the environment.
+name: meditrack-sonarqube
+
+services:
+  sonarqube:
+    # Pinned: a new Community Build can change the rules and with them the numbers of the report
+    image: sonarqube:26.12.0.136340-community
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://database:5432/sonarqube
+      SONAR_JDBC_USERNAME: sonarqube
+      SONAR_JDBC_PASSWORD: ${SONAR_DB_PASSWORD:?Set SONAR_DB_PASSWORD (any value, it only protects this local database)}
+      # Elasticsearch inside SonarQube asks the host for vm.max_map_count=262144. Without mmap it
+      # does not, so the server starts on Docker Desktop and on a CI runner without changing the host.
+      SONAR_SEARCH_JAVAADDITIONALOPTS: -Dnode.store.allow_mmap=false
+      # Small heaps: the whole server must fit in about 2.5 GB
+      SONAR_WEB_JAVAOPTS: -Xmx512m
+      SONAR_CE_JAVAOPTS: -Xmx512m
+      SONAR_SEARCH_JAVAOPTS: -Xms512m -Xmx512m
+    ports:
+      # Only this machine can open it
+      - "127.0.0.1:9000:9000"
+    volumes:
+      - sonarqube-data:/opt/sonarqube/data
+      - sonarqube-extensions:/opt/sonarqube/extensions
+      - sonarqube-logs:/opt/sonarqube/logs
+    healthcheck:
+      # "UP" means the web server, the compute engine and the search are ready
+      # The image has curl, not wget
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/api/system/status | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  database:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: sonarqube
+      POSTGRES_PASSWORD: ${SONAR_DB_PASSWORD:?Set SONAR_DB_PASSWORD}
+      POSTGRES_DB: sonarqube
+    volumes:
+      - sonarqube-database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sonarqube -d sonarqube"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  sonarqube-data:
+  sonarqube-extensions:
+  sonarqube-logs:
+  sonarqube-database:
