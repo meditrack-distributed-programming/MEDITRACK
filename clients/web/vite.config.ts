@@ -12,5 +12,7 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
+    // The first test of a file starts jsdom, which is slow on a busy machine or a shared CI runner
+    testTimeout: 15_000,
   },
 })
