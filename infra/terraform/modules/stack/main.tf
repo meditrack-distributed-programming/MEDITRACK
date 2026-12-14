@@ -107,6 +107,8 @@ locals {
         # The synthetic facilities, like the synthetic accounts of MS-01
         FLYWAY_LOCATIONS = "classpath:db/migration,classpath:db/seed"
         MS01_JWKS_URI    = "http://${module.load_balancer.dns_name}/.well-known/jwks.json"
+        # The web client reads the catalog from the browser to show the names of the facilities
+        MEDITRACK_CORS_ALLOWED_ORIGINS = local.cors_origins
       }
       secrets = {
         DB_USERNAME = "${aws_secretsmanager_secret.this["ms02-database"].arn}:username::"
