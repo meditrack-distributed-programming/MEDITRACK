@@ -65,16 +65,23 @@ class ReferralLifeEndpointTest {
     void aReferralIsSentReturnedCorrectedAcceptedAndClosedAndNothingIsLost() throws Exception {
         String id = send();
 
+        // Every command answers with the whole timeline, as the contract says (ReferralDetail)
         act(receiver(), id, "receive", null).andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("RECEIVED"));
+                .andExpect(jsonPath("$.status").value("RECEIVED"))
+                .andExpect(jsonPath("$.history.length()").value(2))
+                .andExpect(jsonPath("$.history[1].action").value("RECEIVED"));
         act(receiver(), id, "return", "{\"reason\":\"The patient id is missing a digit\"}")
-                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("RETURNED"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("RETURNED"))
+                .andExpect(jsonPath("$.history.length()").value(3))
+                .andExpect(jsonPath("$.history[2].reason").value("The patient id is missing a digit"));
         // Another physician of the origin facility corrects it: any of them may
         act(colleague(), id, "resubmit", "{\"summary\":\"Patient id corrected, fracture confirmed\"}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUBMITTED"))
                 .andExpect(jsonPath("$.version").value(2))
-                .andExpect(jsonPath("$.summary").value("Patient id corrected, fracture confirmed"));
+                .andExpect(jsonPath("$.summary").value("Patient id corrected, fracture confirmed"))
+                .andExpect(jsonPath("$.history.length()").value(4))
+                .andExpect(jsonPath("$.history[3].action").value("RESUBMITTED"));
         act(receiver(), id, "receive", null).andExpect(status().isOk());
         act(receiver(), id, "accept", null).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ACCEPTED"));

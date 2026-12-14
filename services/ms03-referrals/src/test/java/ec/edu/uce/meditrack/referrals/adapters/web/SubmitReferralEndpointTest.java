@@ -96,6 +96,9 @@ class SubmitReferralEndpointTest {
                 .andExpect(jsonPath("$.originFacilityId").value("center-a"))
                 .andExpect(jsonPath("$.physicianSubject").value("sub-physician"))
                 .andExpect(jsonPath("$.receiptDeadline").exists())
+                // The answer carries the timeline, so a client can draw it without another request
+                .andExpect(jsonPath("$.history.length()").value(1))
+                .andExpect(jsonPath("$.history[0].action").value("SUBMITTED"))
                 .andReturn().getResponse().getContentAsString();
 
         assertThat(count("referrals")).isEqualTo(referralsBefore + 1);
