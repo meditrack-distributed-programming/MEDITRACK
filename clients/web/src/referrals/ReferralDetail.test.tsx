@@ -61,6 +61,18 @@ describe('detail of a referral', () => {
     expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ reason: 'The authorization code is missing the year' })
   })
 
+  it('keeps the screen when an answer comes without the timeline', async () => {
+    stubFetch([200, detail], [200, { ...detail, status: 'ACCEPTED', history: undefined }])
+    renderDetail('RECEIVING_COORDINATOR', 'hospital-b')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept' }))
+
+    // The page is still there, with the new status and an empty timeline
+    expect(await screen.findByRole('heading', { level: 2, name: 'Center A → Hospital B' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Accept' })).not.toBeInTheDocument())
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0)
+  })
+
   it('gives a patient no actions and no summary', async () => {
     stubFetch([200, { ...detail, summary: undefined }])
     renderDetail('PATIENT', null)

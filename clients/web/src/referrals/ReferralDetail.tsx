@@ -193,7 +193,8 @@ export function ReferralDetail({ session, role, id, initial, facilities, facilit
       <section aria-labelledby="timeline-title">
         <h3 id="timeline-title">{t('Timeline')}</h3>
         <ol className="timeline">
-          {referral.history.map((entry, index) => (
+          {/* An answer without the timeline must not blank the screen: show the rest */}
+          {(referral.history ?? []).map((entry, index) => (
             <li key={`${entry.occurredAt}-${index}`}>
               <strong>{t(entry.action)}</strong>
               <span>{formatDate(entry.occurredAt)} · {t(entry.actorRole)} · {facilityName(entry.facilityId)}</span>
