@@ -47,3 +47,9 @@ automation/n8n/credentials/
 # Load test results
 tests/load/results/
 tests/stress/results/
+
+# Static analysis: coverage and scanner working files
+coverage/
+.scannerwork/
+.sonar/
+sonar-report/

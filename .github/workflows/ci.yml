@@ -3,7 +3,8 @@ name: ci
 # The checks of every pull request, each kind of test as its own job. A part of the project that is
 # not in the branch yet is skipped (see .github/scripts/delivered-parts.sh):
 #   scope -> lint, build -> unit-tests, functional-tests, e2e-tests, usability-tests,
-#   load-tests, stress-tests -> deploy (only after a push to qa or main, and only if every job passed)
+#   load-tests, stress-tests, sonarqube -> deploy (only after a push to qa or main, and only if every
+#   job passed)
 # The same tests run again on the way to QA and to production. Turborepo runs the tasks of
 # every workspace (npm clients and Gradle services) from the root.
 on:
@@ -340,8 +341,81 @@ jobs:
           path: tests/stress/results/
           if-no-files-found: ignore
 
+  # Static analysis (SAST) with SonarQube Community Build. With the secrets SONAR_HOST_URL and
+  # SONAR_TOKEN it scans against that shared server; without them it starts its own SonarQube inside
+  # the job (see .github/scripts/sonarqube-server.sh). Either way the job fails when the Quality Gate
+  # fails, and `deploy` needs it, so nothing is deployed with a failed gate.
+  sonarqube:
+    name: SonarQube (SAST)
+    needs: [scope, lint, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - id: gate
+        name: Check that the code to analyze is in this branch
+        env:
+          WEB: ${{ needs.scope.outputs.web }}
+          SERVICES: ${{ needs.scope.outputs.services }}
+        run: |
+          if [[ "$WEB" == true || -n "$SERVICES" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=SonarQube (SAST)::Nothing to analyze yet: no service or web client is in this branch yet. This check passes without running, and runs when that code arrives."
+            echo "SonarQube (SAST): nothing to analyze yet, no service or web client is in this branch yet." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@v5
+        if: steps.gate.outputs.run == 'true'
+        with:
+          # SonarQube needs the history to know who changed each line and what is new code
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        if: steps.gate.outputs.run == 'true'
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - uses: actions/setup-java@v5
+        if: steps.gate.outputs.run == 'true' && needs.scope.outputs.services != ''
+        with: { distribution: temurin, java-version: '21', cache: gradle }
+      - run: npm ci
+        if: steps.gate.outputs.run == 'true'
+      # The tests run first and alone, so the memory of the runner is not shared with SonarQube
+      - name: Services tests with coverage (JUnit, Testcontainers and JaCoCo)
+        if: steps.gate.outputs.run == 'true' && needs.scope.outputs.services != ''
+        run: bash .github/scripts/gradle-retry.sh jacocoTestReport --no-daemon --continue
+      - name: Web client tests with coverage (Vitest)
+        if: steps.gate.outputs.run == 'true' && needs.scope.outputs.web == 'true'
+        run: npm run test:coverage --workspace=meditrack-web
+      - name: Start SonarQube in this job (no shared server configured)
+        if: steps.gate.outputs.run == 'true' && env.SONAR_HOST_URL == ''
+        run: bash .github/scripts/sonarqube-server.sh
+      - name: Analyze the services
+        if: steps.gate.outputs.run == 'true' && needs.scope.outputs.services != ''
+        run: bash .github/scripts/gradle-retry.sh sonar --no-daemon -Dsonar.qualitygate.wait=true
+      - name: Analyze the web client
+        if: steps.gate.outputs.run == 'true' && needs.scope.outputs.web == 'true' && (success() || failure())
+        working-directory: clients/web
+        run: npx --yes @sonar/scan@5.1.0 -Dsonar.qualitygate.wait=true
+      - name: Save the report
+        if: steps.gate.outputs.run == 'true' && always()
+        run: |
+          projects=()
+          [[ -n "${{ needs.scope.outputs.services }}" ]] && projects+=(meditrack-services)
+          [[ "${{ needs.scope.outputs.web }}" == true ]] && projects+=(meditrack-web)
+          bash .github/scripts/sonarqube-report.sh "${projects[@]}"
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.run == 'true' && always()
+        with:
+          name: sonarqube-report
+          path: |
+            sonar-report/
+            services/*/build/reports/jacoco/test/
+            clients/web/coverage/
+          if-no-files-found: ignore
+
   deploy:
-    needs: [scope, unit-tests, functional-tests, e2e-tests, usability-tests, load-tests, stress-tests]
+    needs: [scope, unit-tests, functional-tests, e2e-tests, usability-tests, load-tests, stress-tests, sonarqube]
     if: needs.scope.outputs.complete == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/qa' || github.ref == 'refs/heads/main')
     uses: ./.github/workflows/deploy.yml
     with:
