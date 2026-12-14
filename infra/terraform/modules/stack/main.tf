@@ -107,6 +107,8 @@ locals {
         # The synthetic facilities, like the synthetic accounts of MS-01
         FLYWAY_LOCATIONS = "classpath:db/migration,classpath:db/seed"
         MS01_JWKS_URI    = "http://${module.load_balancer.dns_name}/.well-known/jwks.json"
+        # The web client reads the catalog from the browser to show the names of the facilities
+        MEDITRACK_CORS_ALLOWED_ORIGINS = local.cors_origins
       }
       secrets = {
         DB_USERNAME = "${aws_secretsmanager_secret.this["ms02-database"].arn}:username::"
@@ -121,6 +123,11 @@ locals {
         # MS-03 asks MS-02 for the facility of every referral through the internal load balancer
         MS02_BASE_URL                  = "http://${module.load_balancer.dns_name}"
         MEDITRACK_CORS_ALLOWED_ORIGINS = local.cors_origins
+        # The outbox relay publishes the events to Kafka on the private broker host
+        KAFKA_BOOTSTRAP_SERVERS = "broker.${local.zone}:9092"
+        RECEIPT_WINDOW          = var.receipt_overdue_window
+        # The read model of the queries: OpenSearch on the same private host
+        OPENSEARCH_URL = "http://broker.${local.zone}:9200"
       }
       secrets = {
         DB_USERNAME = "${aws_secretsmanager_secret.this["ms03-database"].arn}:username::"

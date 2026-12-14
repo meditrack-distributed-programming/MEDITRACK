@@ -7,3 +7,9 @@ export const identityUrl =
 
 export const notificationsUrl =
   base ?? import.meta.env.VITE_NOTIFICATIONS_URL?.replace(/\/$/, '') ?? 'http://localhost:8086'
+
+export const facilitiesUrl =
+  base ?? import.meta.env.VITE_FACILITIES_URL?.replace(/\/$/, '') ?? 'http://localhost:8082'
+
+export const referralsUrl =
+  base ?? import.meta.env.VITE_REFERRALS_URL?.replace(/\/$/, '') ?? 'http://localhost:8083'

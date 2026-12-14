@@ -1,4 +1,4 @@
-import { useId, useState, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useId, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import logo from './assets/logo.svg'
 import mark from './assets/mark.svg'
 import { useLanguage } from './i18n'
@@ -83,6 +83,55 @@ export function Field({ label, helper, error, revealable, type = 'text', ...inpu
           <span aria-hidden="true">ⓘ</span> {error}
         </div>
       )}
+    </div>
+  )
+}
+
+interface ChoiceProps {
+  label: string
+  helper?: string
+  error?: string
+}
+
+function describe(id: string, { helper, error }: ChoiceProps) {
+  return [helper && `${id}-helper`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
+}
+
+function Notes({ id, helper, error }: ChoiceProps & { id: string }) {
+  return (
+    <>
+      {helper && <div id={`${id}-helper`} className="helper">{helper}</div>}
+      {error && (
+        <div id={`${id}-error`} className="error-text">
+          <span aria-hidden="true">ⓘ</span> {error}
+        </div>
+      )}
+    </>
+  )
+}
+
+/** A drop-down list with a visible label, styled like Field. */
+export function SelectField({ label, helper, error, children, ...select }: ChoiceProps & SelectHTMLAttributes<HTMLSelectElement>) {
+  const id = useId()
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <select id={id} aria-invalid={Boolean(error)} aria-describedby={describe(id, { label, helper, error })} {...select}>
+        {children}
+      </select>
+      <Notes id={id} helper={helper} error={error} label={label} />
+    </div>
+  )
+}
+
+/** A multi-line text box with a visible label, styled like Field. */
+export function TextAreaField({ label, helper, error, ...area }: ChoiceProps & TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const id = useId()
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <textarea id={id} aria-invalid={Boolean(error)} aria-describedby={describe(id, { label, helper, error })} {...area} />
+      <Notes id={id} helper={helper} error={error} label={label} />
     </div>
   )
 }

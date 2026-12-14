@@ -29,7 +29,7 @@ class ReferralsSchemaTest {
     // --- migration
 
     @Test
-    void aFreshDatabaseHasEveryTableAfterTwoMigrations() {
+    void aFreshDatabaseHasEveryTableAfterThreeMigrations() {
         List<String> tables = jdbc.queryForList(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' "
                         + "AND table_name <> 'flyway_schema_history' ORDER BY table_name", String.class);
@@ -39,7 +39,7 @@ class ReferralsSchemaTest {
         List<String> applied = jdbc.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
                 String.class);
-        assertThat(applied).containsExactly("1", "2");
+        assertThat(applied).containsExactly("1", "2", "3");
     }
 
     @Test

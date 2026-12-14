@@ -8,6 +8,7 @@ import ec.edu.uce.meditrack.referrals.domain.ReferralNotFoundException;
 import ec.edu.uce.meditrack.referrals.ports.out.FacilityCatalogUnavailableException;
 import ec.edu.uce.meditrack.referrals.ports.out.ReferralConflictException;
 import ec.edu.uce.meditrack.referrals.ports.out.ReferralStoreUnavailableException;
+import ec.edu.uce.meditrack.referrals.query.ReadModelUnavailableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -78,6 +79,19 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.SERVICE_UNAVAILABLE, "Referral store unavailable");
         problem.setProperty("code", "REFERRAL_STORE_UNAVAILABLE");
+        return problem;
+    }
+
+    @ExceptionHandler(ReadModelUnavailableException.class)
+    ProblemDetail readModelUnavailable(ReadModelUnavailableException e) {
+        // Only the type of the cause: its message can name the address of OpenSearch
+        log.atWarn()
+                .addKeyValue("error", e.getCause() == null
+                        ? "none" : e.getCause().getClass().getSimpleName())
+                .log("read_model_unavailable");
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.SERVICE_UNAVAILABLE, "The referrals cannot be read now. Try again in a moment");
+        problem.setProperty("code", "READ_MODEL_UNAVAILABLE");
         return problem;
     }
 }

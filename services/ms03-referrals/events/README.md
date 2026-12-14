@@ -13,7 +13,7 @@ projector, the overdue detector and the n8n workflows are written and tested aga
 | `referral-returned.schema.json` | `ReferralReturned` | Kafka topic `meditrack.referrals.v1` |
 | `referral-resubmitted.schema.json` | `ReferralResubmitted` | Kafka topic `meditrack.referrals.v1` |
 | `referral-closed.schema.json` | `ReferralClosed` | Kafka topic `meditrack.referrals.v1` |
-| `receipt-overdue.schema.json` | `ReceiptOverdue` | Kafka topic `meditrack.referrals.v1` and MQTT topic `meditrack/deadlines/escalations/{destination_facility_id}` (QoS 1) |
+| `receipt-overdue.schema.json` | `ReceiptOverdue` | Kafka topic `meditrack.referrals.v1` |
 | `delivery-job.schema.json` | `DeliveryJob` | RabbitMQ queue between the two n8n workflows |
 
 `envelope.schema.json` is the common wrapper (`event_id`, `event_type`, `aggregate_id`, `version`,
@@ -28,7 +28,7 @@ payload shared by the six events that change a referral.
   builds the read model from the events alone. Only the synthetic patient id appears; the summary and
   the return reason are free text written by staff and are only for the read model. The n8n workflows
   never copy them into a notice.
-- `ReceiptOverdue` carries no patient data and no free text, because it also goes out over MQTT.
+- `ReceiptOverdue` carries no patient data and no free text, because it is a notice that many people see.
 - The notice of a `DeliveryJob` goes to the physician who sent the referral (`physician_subject`),
   the `sub` that MS-06 expects as `recipient_id`. The idempotency key sent to MS-06 is
   `event_id:recipient_id:notice_type`.

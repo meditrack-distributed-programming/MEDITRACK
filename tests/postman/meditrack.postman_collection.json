@@ -246,6 +246,153 @@
           }
         }
       ]
+    },
+    {
+      "name": "Referral without a token is refused",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/referrals",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"patientId\":\"PAT-SYN-0001\",\"destinationFacilityId\":\"hospital-b\",\"summary\":\"Suspected fracture of the left tibia\"}"
+        },
+        "description": "MS-03 through the gateway of AWS (or a local stack that routes /api/v1/referrals)."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 401\", () => pm.response.to.have.status(401))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "A patient cannot send a referral",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/referrals",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"patientId\":\"PAT-SYN-0001\",\"destinationFacilityId\":\"hospital-b\",\"summary\":\"Suspected fracture of the left tibia\"}"
+        },
+        "description": "Run it after Patient signs in. Only an ORIGINATING_PHYSICIAN may send a referral."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 403\", () => pm.response.to.have.status(403))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "A patient cannot close a referral",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/referrals/3f6b1c1e-5b0e-4a8e-9d6e-0f6b2a7d9c11/close",
+        "description": "Run it after Patient signs in. A token without a staff role is refused before the referral is looked up."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 403\", () => pm.response.to.have.status(403))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Referral list without a token is refused",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/referrals",
+        "description": "The queries read the read model (OpenSearch), but the token is checked first."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 401\", () => pm.response.to.have.status(401))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Referral search without a token is refused",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/referrals/search?q=PAT-SYN-0001",
+        "description": "Plain text search over the referrals the caller may see."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 401\", () => pm.response.to.have.status(401))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Referral detail without a token is refused",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/referrals/3f6b1c1e-5b0e-4a8e-9d6e-0f6b2a7d9c11",
+        "description": "One referral with its history."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 401\", () => pm.response.to.have.status(401))"
+            ]
+          }
+        }
+      ]
     }
   ]
 }

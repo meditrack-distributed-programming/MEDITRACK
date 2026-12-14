@@ -2,10 +2,15 @@ package ec.edu.uce.meditrack.referrals.adapters.persistence;
 
 import ec.edu.uce.meditrack.referrals.domain.Referral;
 import ec.edu.uce.meditrack.referrals.ports.out.EventOutbox;
+import ec.edu.uce.meditrack.referrals.ports.out.OverdueAlert;
+import ec.edu.uce.meditrack.referrals.ports.out.OverdueEventOutbox;
+import ec.edu.uce.meditrack.referrals.ports.out.ReceiptOverdueEvent;
 import ec.edu.uce.meditrack.referrals.ports.out.ReferralEvent;
 import ec.edu.uce.meditrack.referrals.ports.out.ReferralStoreUnavailableException;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -19,7 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
  * as the contract of {@code events/} describes it; a relay publishes it to Kafka later.
  */
 @Repository
-class JdbcEventOutbox implements EventOutbox {
+class JdbcEventOutbox implements EventOutbox, OverdueEventOutbox {
 
     private static final String SCHEMA_VERSION = "1";
 
@@ -34,16 +39,30 @@ class JdbcEventOutbox implements EventOutbox {
     @Override
     @Transactional
     public void append(ReferralEvent event) {
+        insert(event.eventId(), event.referral().id(), event.type().contractName(),
+                event.referral().version(), event.correlationId(), message(event));
+    }
+
+    @Override
+    @Transactional
+    public void append(ReceiptOverdueEvent event) {
+        OverdueAlert alert = event.alert();
+        insert(event.eventId(), alert.referralId(), "ReceiptOverdue", alert.version(),
+                event.correlationId(), message(event));
+    }
+
+    private void insert(UUID id, UUID aggregate, String type, int version, String correlation,
+            Map<String, Object> message) {
         try {
             jdbc.sql("INSERT INTO outbox_events (id, aggregate_id, event_type, version, "
                             + "correlation_id, payload) "
                             + "VALUES (:id, :aggregate, :type, :version, :correlation, :payload::jsonb)")
-                    .param("id", event.eventId())
-                    .param("aggregate", event.referral().id())
-                    .param("type", event.type().contractName())
-                    .param("version", event.referral().version())
-                    .param("correlation", event.correlationId())
-                    .param("payload", json.writeValueAsString(message(event)))
+                    .param("id", id)
+                    .param("aggregate", aggregate)
+                    .param("type", type)
+                    .param("version", version)
+                    .param("correlation", correlation)
+                    .param("payload", json.writeValueAsString(message))
                     .update();
         } catch (DataIntegrityViolationException e) {
             // A rule of the schema was broken: a bug of the caller, not an unavailable database
@@ -75,13 +94,34 @@ class JdbcEventOutbox implements EventOutbox {
             payload.put("reason", event.reason());
         }
 
+        return envelope(event.eventId(), event.type().contractName(), referral.id(), referral.version(),
+                event.occurredAt(), event.correlationId(), payload);
+    }
+
+    /** The alert has its own fields, and no patient data, no summary and no free text. */
+    private static Map<String, Object> message(ReceiptOverdueEvent event) {
+        OverdueAlert alert = event.alert();
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("referral_id", alert.referralId().toString());
+        payload.put("version", alert.version());
+        payload.put("origin_facility_id", alert.originFacilityId());
+        payload.put("destination_facility_id", alert.destinationFacilityId());
+        payload.put("physician_subject", alert.physicianSubject());
+        payload.put("receipt_deadline", alert.receiptDeadline().toString());
+        payload.put("hours_overdue", alert.hoursOverdue());
+        return envelope(event.eventId(), "ReceiptOverdue", alert.referralId(), alert.version(),
+                event.occurredAt(), event.correlationId(), payload);
+    }
+
+    private static Map<String, Object> envelope(UUID eventId, String type, UUID aggregate, int version,
+            Instant occurredAt, String correlationId, Map<String, Object> payload) {
         Map<String, Object> envelope = new LinkedHashMap<>();
-        envelope.put("event_id", event.eventId().toString());
-        envelope.put("event_type", event.type().contractName());
-        envelope.put("aggregate_id", referral.id().toString());
-        envelope.put("version", referral.version());
-        envelope.put("timestamp_utc", event.occurredAt().toString());
-        envelope.put("correlation_id", event.correlationId());
+        envelope.put("event_id", eventId.toString());
+        envelope.put("event_type", type);
+        envelope.put("aggregate_id", aggregate.toString());
+        envelope.put("version", version);
+        envelope.put("timestamp_utc", occurredAt.toString());
+        envelope.put("correlation_id", correlationId);
         envelope.put("schema_version", SCHEMA_VERSION);
         envelope.put("payload", payload);
         return envelope;

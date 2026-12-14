@@ -170,6 +170,8 @@ class TokenValidationTest {
                 .subject(UUID.randomUUID().toString())
                 .claim("roles", roles)
                 .claim("facility_id", "hospital-b")
+                // MS-01 writes it in the token of a patient account; it is the scope of what a patient reads
+                .claim("patient_id", "PAT-SYN-0001")
                 .issueTime(Date.from(now))
                 .expirationTime(Date.from(now.plus(Duration.ofMinutes(15))))
                 .jwtID(UUID.randomUUID().toString())

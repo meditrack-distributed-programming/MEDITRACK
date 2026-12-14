@@ -31,7 +31,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * The operations that change a referral (the write side). Each one calls one use case and answers
- * with the complete new state of the referral.
+ * with the complete new state of the referral, history included. The answer comes from what the
+ * command stored, not from the read model, so a client can show it at once.
  */
 @RestController
 @RequestMapping("/api/v1/referrals")
@@ -75,7 +76,7 @@ class ReferralCommandController {
     @ApiResponse(responseCode = "503", description = "The catalog of facilities or the database does "
             + "not answer; nothing was stored", content = {})
     @PostMapping(consumes = "application/json", produces = "application/json")
-    ResponseEntity<ReferralResponse> submit(
+    ResponseEntity<ReferralDetailResponse> submit(
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt caller,
             @RequestHeader(name = "X-Correlation-Id", required = false) String correlationHeader,
             @Valid @RequestBody SubmitReferralRequest request) {
@@ -87,7 +88,7 @@ class ReferralCommandController {
         logChange("referral_submitted", referral, physician, correlationId);
         return ResponseEntity.created(URI.create("/api/v1/referrals/" + referral.id()))
                 .header("X-Correlation-Id", correlationId)
-                .body(ReferralResponse.from(referral));
+                .body(ReferralDetailResponse.from(referral));
     }
 
     @Operation(summary = "Confirm that the destination received the referral",
@@ -98,7 +99,7 @@ class ReferralCommandController {
     @ApiResponse(responseCode = "409", description = "The referral is not SUBMITTED, or it changed at "
             + "the same time", content = {})
     @PostMapping(value = "/{id}/receive", produces = "application/json")
-    ResponseEntity<ReferralResponse> receive(
+    ResponseEntity<ReferralDetailResponse> receive(
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt caller,
             @RequestHeader(name = "X-Correlation-Id", required = false) String correlationHeader,
             @PathVariable UUID id) {
@@ -118,7 +119,7 @@ class ReferralCommandController {
     @ApiResponse(responseCode = "409", description = "The referral is not RECEIVED, or it changed at "
             + "the same time", content = {})
     @PostMapping(value = "/{id}/accept", produces = "application/json")
-    ResponseEntity<ReferralResponse> accept(
+    ResponseEntity<ReferralDetailResponse> accept(
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt caller,
             @RequestHeader(name = "X-Correlation-Id", required = false) String correlationHeader,
             @PathVariable UUID id) {
@@ -140,7 +141,7 @@ class ReferralCommandController {
     @ApiResponse(responseCode = "409", description = "The referral is not RECEIVED, or it changed at "
             + "the same time", content = {})
     @PostMapping(value = "/{id}/return", consumes = "application/json", produces = "application/json")
-    ResponseEntity<ReferralResponse> returnForCorrection(
+    ResponseEntity<ReferralDetailResponse> returnForCorrection(
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt caller,
             @RequestHeader(name = "X-Correlation-Id", required = false) String correlationHeader,
             @PathVariable UUID id,
@@ -168,7 +169,7 @@ class ReferralCommandController {
     @ApiResponse(responseCode = "503", description = "The catalog of facilities or the database does "
             + "not answer; nothing was stored", content = {})
     @PostMapping(value = "/{id}/resubmit", produces = "application/json")
-    ResponseEntity<ReferralResponse> resubmit(
+    ResponseEntity<ReferralDetailResponse> resubmit(
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt caller,
             @RequestHeader(name = "X-Correlation-Id", required = false) String correlationHeader,
             @PathVariable UUID id,
@@ -191,7 +192,7 @@ class ReferralCommandController {
     @ApiResponse(responseCode = "409", description = "The referral is not ACCEPTED, or it changed at "
             + "the same time", content = {})
     @PostMapping(value = "/{id}/close", produces = "application/json")
-    ResponseEntity<ReferralResponse> close(
+    ResponseEntity<ReferralDetailResponse> close(
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt caller,
             @RequestHeader(name = "X-Correlation-Id", required = false) String correlationHeader,
             @PathVariable UUID id) {
@@ -204,12 +205,12 @@ class ReferralCommandController {
     }
 
     /** 200 with the new state of the referral and the correlation id. */
-    private static ResponseEntity<ReferralResponse> changed(
+    private static ResponseEntity<ReferralDetailResponse> changed(
             String logEvent, Referral referral, Actor actor, String correlationId) {
         logChange(logEvent, referral, actor, correlationId);
         return ResponseEntity.ok()
                 .header("X-Correlation-Id", correlationId)
-                .body(ReferralResponse.from(referral));
+                .body(ReferralDetailResponse.from(referral));
     }
 
     private static void logChange(String logEvent, Referral referral, Actor actor, String correlationId) {

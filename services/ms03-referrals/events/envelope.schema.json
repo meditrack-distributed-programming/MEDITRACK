@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Event envelope",
-  "description": "Common wrapper of every message of MS-03: the Kafka events, the MQTT alert and the body of the webhook. The payload changes with the event type.",
+  "description": "Common wrapper of every message of MS-03: the Kafka events and the body of the webhook. The payload changes with the event type.",
   "type": "object",
   "required": ["event_id", "event_type", "aggregate_id", "version", "timestamp_utc", "correlation_id", "schema_version", "payload"],
   "additionalProperties": false,
