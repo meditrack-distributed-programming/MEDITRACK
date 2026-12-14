@@ -28,13 +28,18 @@ async function signOut(page: Page) {
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
 }
 
+/** The search bar waits this long after the last key before it asks the server (useDebounced) */
+const SEARCH_DEBOUNCE_MS = 300
+
 /**
  * Finds a referral with the search bar. The read model catches up a moment after a command, so the
- * search is repeated until the projector has processed the event.
+ * search is repeated until the projector has processed the event. Each attempt clears the bar and
+ * waits for the debounce, so the text really changes and the list asks the server again.
  */
 async function openReferral(page: Page, id: string) {
   await expect(async () => {
     await page.getByLabel('Search referrals').fill('')
+    await page.waitForTimeout(SEARCH_DEBOUNCE_MS + 200)
     await page.getByLabel('Search referrals').fill(id)
     await page.getByRole('button', { name: /→/ }).first().click({ timeout: 3_000 })
   }).toPass({ timeout: 45_000 })
