@@ -29,7 +29,7 @@ export interface NoticePage {
 
 const TIMEOUT_MS = 10_000
 
-async function call<T>(url: string, init: RequestInit = {}): Promise<T> {
+export async function call<T>(url: string, init: RequestInit = {}): Promise<T> {
   let response: Response
   try {
     response = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) })
@@ -51,8 +51,8 @@ async function call<T>(url: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T
 }
 
-const json = { 'Content-Type': 'application/json' }
-const bearer = (token: string) => ({ Authorization: `Bearer ${token}` })
+export const json = { 'Content-Type': 'application/json' }
+export const bearer = (token: string) => ({ Authorization: `Bearer ${token}` })
 
 interface TokenBody {
   access_token: string
