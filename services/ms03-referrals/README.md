@@ -207,7 +207,8 @@ framework or an adapter, or if an adapter depends on another adapter.
 ## API
 
 Every operation needs `Authorization: Bearer <token>` with a token of MS-01. Errors are problem
-details (RFC 9457). The commands answer with the complete new state of the referral.
+details (RFC 9457). The commands answer with the complete new state of the referral, history
+included, taken from what the command stored (the read model can be a moment behind).
 
 | Operation | Who |
 | --- | --- |
