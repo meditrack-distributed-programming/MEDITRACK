@@ -1,0 +1,100 @@
+import { expect, test, type Page } from '@playwright/test'
+
+// The whole referral flow with the real system: MS-01 and the directory (sign-in of four roles),
+// MS-02 (facilities), MS-03 (commands, Kafka, the projector and the OpenSearch read model) and the
+// web client. Nothing is faked. tests/system/run.sh gives the passwords of the synthetic users.
+
+test.skip(Number(process.env.E2E_REFERRALS ?? '0') === 0, 'MS-02 and MS-03 are not in this branch yet')
+
+const passwords = {
+  physician01: process.env.E2E_PHYSICIAN_PASSWORD!,
+  recvcoord01: process.env.E2E_RECEIVING_COORDINATOR_PASSWORD!,
+  origcoord01: process.env.E2E_ORIGIN_COORDINATOR_PASSWORD!,
+  patient01: process.env.E2E_PATIENT_PASSWORD!,
+}
+
+async function signIn(page: Page, username: keyof typeof passwords, firstHeading: string) {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByLabel('Username').fill(username)
+  await page.getByLabel('Password', { exact: true }).fill(passwords[username])
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: firstHeading })).toBeVisible()
+}
+
+async function signOut(page: Page) {
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+}
+
+/**
+ * Finds a referral with the search bar. The read model catches up a moment after a command, so the
+ * search is repeated until the projector has processed the event.
+ */
+async function openReferral(page: Page, id: string) {
+  await expect(async () => {
+    await page.getByLabel('Search referrals').fill('')
+    await page.getByLabel('Search referrals').fill(id)
+    await page.getByRole('button', { name: /→/ }).first().click({ timeout: 3_000 })
+  }).toPass({ timeout: 45_000 })
+  await expect(page.getByRole('heading', { level: 2 })).toContainText('→')
+}
+
+test('a referral goes from the physician to the receiving coordinator, the origin and the patient', async ({ page }) => {
+  const summary = `Suspected fracture of the left tibia ${Date.now()}`
+
+  // 1. The physician sends it to Hospital B (same network, so no authorization code)
+  await signIn(page, 'physician01', 'My referrals')
+  await page.getByRole('button', { name: 'New referral' }).click()
+  await page.getByLabel('Patient code').fill('PAT-SYN-0001')
+  await page.getByLabel('Destination').selectOption({ label: 'Hospital B' })
+  await page.getByLabel('Summary').fill(summary)
+  const created = page.waitForResponse((answer) => answer.request().method() === 'POST' && answer.url().endsWith('/api/v1/referrals'))
+  await page.getByRole('button', { name: 'Send referral' }).click()
+  const response = await created
+  expect(response.status()).toBe(201)
+  const id = (await response.json()).id as string
+  // The answer of the command already shows the new referral, before the read model has it
+  await expect(page.getByRole('heading', { level: 2, name: 'Health Center A → Hospital B' })).toBeVisible()
+  await expect(page.getByText(summary)).toBeVisible()
+  // The same physician finds it with the search bar once the projector has it
+  await openReferral(page, id)
+  await expect(page.getByText('Submitted').first()).toBeVisible()
+  await signOut(page)
+
+  // 2. The receiving coordinator of Hospital B confirms receipt and accepts it
+  await signIn(page, 'recvcoord01', 'Incoming referrals')
+  await openReferral(page, id)
+  await page.getByRole('button', { name: 'Confirm receipt' }).click()
+  await expect(page.getByRole('button', { name: 'Accept' })).toBeVisible()
+  await page.getByRole('button', { name: 'Accept' }).click()
+  await expect(page.getByText('Accepted').first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Accept' })).toHaveCount(0)
+  await signOut(page)
+
+  // 3. The coordinator of the origin closes it
+  await signIn(page, 'origcoord01', 'Referrals of my facility')
+  await openReferral(page, id)
+  await page.getByRole('button', { name: 'Close referral' }).click()
+  await expect(page.getByText('Closed').first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Close referral' })).toHaveCount(0)
+  await signOut(page)
+
+  // 4. The patient sees it closed, with its timeline and without the summary
+  await signIn(page, 'patient01', 'My referrals')
+  await openReferral(page, id)
+  await expect(page.getByText('Closed').first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Timeline' })).toBeVisible()
+  await expect(page.getByText(summary)).toHaveCount(0)
+})
+
+test('a physician cannot send a referral to a facility without traumatology', async ({ page }) => {
+  await signIn(page, 'physician01', 'My referrals')
+  await page.getByRole('button', { name: 'New referral' }).click()
+  // Clinic D has no traumatology and Health Center A is the origin: neither is offered
+  const options = await page.getByLabel('Destination').locator('option').allTextContents()
+  expect(options).toContain('Hospital B')
+  expect(options).not.toContain('Clinic D')
+  expect(options).not.toContain('Health Center A')
+})

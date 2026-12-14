@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Starts the whole system (web client, MS-01, MS-06, their databases and the directory) with
+# Starts the whole system (web client, MS-01, MS-06, MS-02 and MS-03 when they are in the branch, their
+# databases, Kafka, OpenSearch and the directory) with
 # Docker Compose and runs the end-to-end tests against it.
 #
 # Usage: run.sh
@@ -37,11 +38,16 @@ chmod 644 "$CI_CA_FILE"
 secret_of() { compose exec -T samba-ad cat "/var/lib/samba/meditrack-secrets/$1" | tr -d '\r'; }
 CI_REGISTRAR_PASSWORD="$(secret_of registrar-password)"
 export CI_REGISTRAR_PASSWORD
-patient_password="$(secret_of synthetic-users.csv | awk -F, '$1 == "patient01" { print $2 }')"
+# The passwords of the synthetic users, random in each run, for the tests of every role
+users="$(secret_of synthetic-users.csv)"
+password_of() { awk -F, -v user="$1" '$1 == user { print $2 }' <<<"$users"; }
+patient_password="$(password_of patient01)"
 
 echo "== Starting the services"
 compose up -d --build --wait --wait-timeout 300
 compose ps --format 'table {{.Service}}\t{{.Status}}'
 
 E2E_PATIENT_PASSWORD="$patient_password" E2E_CLIENT_SECRET="$CI_CLIENT_SECRET" \
+    E2E_PHYSICIAN_PASSWORD="$(password_of physician01)" E2E_ORIGIN_COORDINATOR_PASSWORD="$(password_of origcoord01)" \
+    E2E_RECEIVING_COORDINATOR_PASSWORD="$(password_of recvcoord01)" E2E_REFERRALS="${#referrals[@]}" \
     npm exec --workspace=meditrack-web -- playwright test --config playwright.system.config.ts

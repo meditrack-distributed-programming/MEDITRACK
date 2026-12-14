@@ -1,5 +1,5 @@
 # Web client and reverse proxy of one environment: Nginx serves the built site and passes the API
-# calls to MS-01 and MS-06, so the page and the API share one origin (no CORS needed).
+# calls to MS-01, MS-02, MS-03 and MS-06, so the page and the API share one origin (no CORS needed).
 # The build context is the root of the repository: docker build -f clients/web/Dockerfile .
 
 # Stage 1: keep only the workspaces that meditrack-web needs (its own code and its dependencies)
