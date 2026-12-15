@@ -22,6 +22,7 @@
       "enum": ["REFERRAL_RECEIVED", "REFERRAL_ACCEPTED", "REFERRAL_RETURNED", "REFERRAL_CLOSED", "RECEIPT_OVERDUE"]
     },
     "title": { "type": "string", "minLength": 1, "maxLength": 120 },
-    "message": { "type": "string", "minLength": 1, "maxLength": 2000, "description": "Plain text. It never repeats the reason of a return or the summary: the person opens the referral in the application to read them." }
+    "message": { "type": "string", "minLength": 1, "maxLength": 2000, "description": "Plain text. It never repeats the reason of a return or the summary: the person opens the referral in the application to read them." },
+    "attempt": { "type": "integer", "minimum": 0, "maximum": 4, "description": "Failed deliveries so far; missing means 0. Failures 1 to 3 wait in the retry queues of 10, 30 and 90 seconds; the fourth sends the job to the dead-letter queue" }
   }
 }
