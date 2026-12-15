@@ -1,5 +1,6 @@
 # n8n of one AWS environment, on its own host. Started by deploy-n8n.sh with REGISTRY (the ECR
-# address), N8N_TAG, and the addresses of MS-01 and MS-06 on the application host. The
+# address), N8N_TAG, and the addresses of MS-01, MS-02 and MS-06 behind the internal load
+# balancer. Kafka and RabbitMQ are reached on the broker host. The
 # credentials are loaded into n8n by the script and never written in Git.
 name: meditrack-n8n
 
@@ -13,11 +14,12 @@ services:
       N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
       N8N_TEMPLATES_ENABLED: "false"
       N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
-      # Lets the workflows read the three MEDITRACK_ settings below
+      # Lets the workflows read the MEDITRACK_ settings below
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
       MEDITRACK_MAIL_FROM: ${MEDITRACK_MAIL_FROM:-}
       MEDITRACK_MS01_URL: ${MEDITRACK_MS01_URL}
       MEDITRACK_MS06_URL: ${MEDITRACK_MS06_URL}
+      MEDITRACK_MS02_URL: ${MEDITRACK_MS02_URL}
     ports:
       # Reachable from the application host (security group) and, for the editor, from the
       # owner through a Session Manager tunnel to localhost

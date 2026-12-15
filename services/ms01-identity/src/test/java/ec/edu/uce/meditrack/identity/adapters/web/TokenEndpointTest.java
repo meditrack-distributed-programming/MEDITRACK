@@ -69,7 +69,7 @@ class TokenEndpointTest {
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.token_type").value("Bearer"))
                 .andExpect(jsonPath("$.expires_in").value(300))
-                .andExpect(jsonPath("$.scope").value("notifications:create"))
+                .andExpect(jsonPath("$.scope").value("facilities:read notifications:create"))
                 .andReturn().getResponse().getContentAsString();
 
         SignedJWT token = SignedJWT.parse(JsonPath.read(body, "$.access_token"));
@@ -79,7 +79,7 @@ class TokenEndpointTest {
         assertThat(claims.getSubject()).isEqualTo("service:n8n");
         assertThat(claims.getIssuer()).isEqualTo("meditrack-ms01");
         assertThat(claims.getAudience()).containsExactly("meditrack-api");
-        assertThat(claims.getStringClaim("scope")).isEqualTo("notifications:create");
+        assertThat(claims.getStringClaim("scope")).isEqualTo("facilities:read notifications:create");
         assertThat(claims.getClaims()).doesNotContainKeys("roles", "patient_id", "facility_id");
         assertThat(Duration.between(claims.getIssueTime().toInstant(),
                 claims.getExpirationTime().toInstant())).isEqualTo(Duration.ofMinutes(5));

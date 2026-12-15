@@ -1,0 +1,227 @@
+{
+  "id": "meditrackRefEvts",
+  "name": "MediTrack - referral events",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "meditrackErrors1"
+  },
+  "pinData": {},
+  "nodes": [
+    {
+      "id": "a1000000-0000-4000-8000-000000000001",
+      "name": "Referral event",
+      "type": "n8n-nodes-base.kafkaTrigger",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "topic": "meditrack.referrals.v1",
+        "groupId": "meditrack-n8n-notices",
+        "resolveOffset": "onSuccess",
+        "options": {
+          "jsonParseMessage": true,
+          "onlyMessage": true,
+          "fromBeginning": false
+        }
+      },
+      "credentials": {
+        "kafka": {
+          "id": "meditrackKafka01",
+          "name": "MediTrack Kafka"
+        }
+      }
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000002",
+      "name": "Choose the notice",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// One notice for the physician who sent the referral (physician_subject). Submitted and\n// Resubmitted give none: the physician did them. The summary and the return reason are never\n// copied into a notice; the physician opens the referral in MediTrack to read them.\nconst noticeTypes = {\n  ReferralReceived: 'REFERRAL_RECEIVED',\n  ReferralAccepted: 'REFERRAL_ACCEPTED',\n  ReferralReturned: 'REFERRAL_RETURNED',\n  ReferralClosed: 'REFERRAL_CLOSED',\n  ReceiptOverdue: 'RECEIPT_OVERDUE',\n};\nconst notices = [];\nfor (const { json: event } of $input.all()) {\n  const noticeType = noticeTypes[event.event_type];\n  if (!noticeType) continue;\n  notices.push({ json: {\n    event_id: event.event_id,\n    notice_type: noticeType,\n    recipient_id: event.payload.physician_subject,\n    referral_id: event.payload.referral_id,\n    facility_id: event.payload.destination_facility_id,\n    hours_overdue: event.payload.hours_overdue ?? 0,\n  } });\n}\nreturn notices;"
+      }
+    },
+    {
+      "name": "Get service token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MEDITRACK_MS01_URL }}/api/v1/auth/token",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "client_credentials"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "meditrackClient1",
+          "name": "MediTrack n8n client"
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000003",
+      "position": [
+        440,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000004",
+      "name": "Get facility name",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "url": "={{ $env.MEDITRACK_MS02_URL }}/api/v1/facilities/{{ encodeURIComponent($('Choose the notice').item.json.facility_id) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.access_token }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000005",
+      "name": "Build the delivery job",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// The delivery job of contract delivery-job.schema.json. The facility name is only for the text:\n// if MS-01 or MS-02 did not answer, the facility id is used and the notice is still sent.\nconst notice = $('Choose the notice').item.json;\nconst facility = $json.name || notice.facility_id;\nconst ref = notice.referral_id.slice(0, 8);\nconst texts = {\n  REFERRAL_RECEIVED: ['Referral received', `${facility} received your referral ${ref}.`],\n  REFERRAL_ACCEPTED: ['Referral accepted', `${facility} accepted your referral ${ref}.`],\n  REFERRAL_RETURNED: ['Referral returned',\n    `${facility} returned your referral ${ref}. Open it in MediTrack to read the reason and send it again.`],\n  REFERRAL_CLOSED: ['Referral closed', `Your referral ${ref} to ${facility} was closed.`],\n  RECEIPT_OVERDUE: ['Referral not received in time',\n    `${facility} has not received your referral ${ref}; the deadline passed ${notice.hours_overdue} hours ago.`],\n};\nconst [title, message] = texts[notice.notice_type];\nreturn { json: {\n  event_id: notice.event_id,\n  recipient_id: notice.recipient_id,\n  notice_type: notice.notice_type,\n  title,\n  message,\n} };"
+      }
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000006",
+      "name": "Queue the delivery job",
+      "type": "n8n-nodes-base.rabbitmq",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "mode": "exchange",
+        "exchange": "meditrack.referrals.delivery",
+        "exchangeType": "direct",
+        "routingKey": "deliver",
+        "sendInputData": true,
+        "options": {
+          "assertExchange": false,
+          "arguments": {
+            "argument": [
+              {
+                "key": "persistent",
+                "value": "true"
+              }
+            ]
+          }
+        }
+      },
+      "credentials": {
+        "rabbitmq": {
+          "id": "meditrackRabbit1",
+          "name": "MediTrack RabbitMQ"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Referral event": {
+      "main": [
+        [
+          {
+            "node": "Choose the notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Choose the notice": {
+      "main": [
+        [
+          {
+            "node": "Get service token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get service token": {
+      "main": [
+        [
+          {
+            "node": "Get facility name",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get facility name": {
+      "main": [
+        [
+          {
+            "node": "Build the delivery job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build the delivery job": {
+      "main": [
+        [
+          {
+            "node": "Queue the delivery job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

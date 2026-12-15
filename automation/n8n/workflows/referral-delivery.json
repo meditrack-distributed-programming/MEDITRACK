@@ -1,0 +1,219 @@
+{
+  "id": "meditrackRefDlvr",
+  "name": "MediTrack - referral notice delivery",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "meditrackErrors1"
+  },
+  "pinData": {},
+  "nodes": [
+    {
+      "id": "b2000000-0000-4000-8000-000000000001",
+      "name": "Delivery job",
+      "type": "n8n-nodes-base.rabbitmqTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "queue": "meditrack.referrals.delivery.work",
+        "options": {
+          "jsonParseBody": true,
+          "onlyContent": true,
+          "assertQueue": false,
+          "acknowledge": "executionFinishesSuccessfully"
+        }
+      },
+      "credentials": {
+        "rabbitmq": {
+          "id": "meditrackRabbit1",
+          "name": "MediTrack RabbitMQ"
+        }
+      }
+    },
+    {
+      "name": "Get service token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MEDITRACK_MS01_URL }}/api/v1/auth/token",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "client_credentials"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "meditrackClient1",
+          "name": "MediTrack n8n client"
+        }
+      },
+      "id": "b2000000-0000-4000-8000-000000000002",
+      "position": [
+        220,
+        0
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "b2000000-0000-4000-8000-000000000003",
+      "name": "Create the notice",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MEDITRACK_MS06_URL }}/internal/v1/notices",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.access_token }}"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Delivery job').item.json.event_id }}:{{ $('Delivery job').item.json.recipient_id }}:{{ $('Delivery job').item.json.notice_type }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ recipient_id: $('Delivery job').item.json.recipient_id, type: $('Delivery job').item.json.notice_type, title: $('Delivery job').item.json.title, message: $('Delivery job').item.json.message }) }}",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "b2000000-0000-4000-8000-000000000004",
+      "name": "Plan the next attempt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        120
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// MS-01 or MS-06 failed after the quick retries of the step. The job waits in a retry queue\n// (10, 30 and then 90 seconds) and comes back to the work queue; after the fourth failure it\n// goes to the dead-letter queue, where the owner can read it.\nconst job = $('Delivery job').item.json;\nconst attempt = (job.attempt ?? 0) + 1;\nconst later = ['retry.10s', 'retry.30s', 'retry.90s'];\nreturn { json: {\n  routing_key: later[attempt - 1] ?? 'dead',\n  job: {\n    event_id: job.event_id,\n    recipient_id: job.recipient_id,\n    notice_type: job.notice_type,\n    title: job.title,\n    message: job.message,\n    attempt,\n  },\n} };"
+      }
+    },
+    {
+      "id": "b2000000-0000-4000-8000-000000000005",
+      "name": "Queue it for later",
+      "type": "n8n-nodes-base.rabbitmq",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        120
+      ],
+      "parameters": {
+        "mode": "exchange",
+        "exchange": "meditrack.referrals.delivery",
+        "exchangeType": "direct",
+        "routingKey": "={{ $json.routing_key }}",
+        "sendInputData": false,
+        "message": "={{ JSON.stringify($json.job) }}",
+        "options": {
+          "assertExchange": false,
+          "arguments": {
+            "argument": [
+              {
+                "key": "persistent",
+                "value": "true"
+              }
+            ]
+          }
+        }
+      },
+      "credentials": {
+        "rabbitmq": {
+          "id": "meditrackRabbit1",
+          "name": "MediTrack RabbitMQ"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Delivery job": {
+      "main": [
+        [
+          {
+            "node": "Get service token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get service token": {
+      "main": [
+        [
+          {
+            "node": "Create the notice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Plan the next attempt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create the notice": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Plan the next attempt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan the next attempt": {
+      "main": [
+        [
+          {
+            "node": "Queue it for later",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

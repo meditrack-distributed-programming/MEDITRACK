@@ -71,6 +71,8 @@ jobs:
         run: terraform fmt -check -recursive -diff infra/terraform
       - name: Shell scripts (syntax)
         run: for script in $(git ls-files '*.sh'); do bash -n "$script"; done
+      - name: n8n workflows (no secrets in the exported files)
+        run: bash .github/scripts/check-n8n-workflows.sh
 
   build:
     name: Build web client and service jars
