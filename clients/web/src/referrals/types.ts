@@ -82,11 +82,5 @@ export interface ReferralFilters {
   size?: number
 }
 
-export interface Facility {
-  id: string
-  name: string
-  networkId: string
-  careLevel: 'PRIMARY' | 'SECONDARY' | 'TERTIARY'
-  traumatologyEnabled: boolean
-  active: boolean
-}
+// The facility type lives with the catalog screens; referrals use it to show names and destinations
+export type { Facility } from '../facilities/types'

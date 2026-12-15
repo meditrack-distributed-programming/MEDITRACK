@@ -49,5 +49,6 @@ compose ps --format 'table {{.Service}}\t{{.Status}}'
 
 E2E_PATIENT_PASSWORD="$patient_password" E2E_CLIENT_SECRET="$CI_CLIENT_SECRET" \
     E2E_PHYSICIAN_PASSWORD="$(password_of physician01)" E2E_ORIGIN_COORDINATOR_PASSWORD="$(password_of origcoord01)" \
-    E2E_RECEIVING_COORDINATOR_PASSWORD="$(password_of recvcoord01)" E2E_REFERRALS="${#referrals[@]}" \
+    E2E_RECEIVING_COORDINATOR_PASSWORD="$(password_of recvcoord01)" E2E_ADMIN_PASSWORD="$(password_of mtadmin01)" \
+    E2E_REFERRALS="${#referrals[@]}" \
     npm exec --workspace=meditrack-web -- playwright test --config playwright.system.config.ts

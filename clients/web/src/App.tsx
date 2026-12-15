@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { refreshSession, signOut } from './api'
 import { LanguageProvider } from './i18n'
+import { canSeeFacilities } from './facilities/permissions'
 import { CheckEmail } from './screens/CheckEmail'
+import { Facilities } from './screens/Facilities'
 import { Home } from './screens/Home'
 import { referralRole } from './referrals/permissions'
 import { Inbox } from './screens/Inbox'
@@ -84,9 +86,13 @@ function Screens() {
       go('signin')
     }
     // A refused token gets one renewal before the person has to sign in again
-    content = view === 'referrals' && referralRole(session.roles)
-      ? <Referrals session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
-      : <Inbox session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
+    if (view === 'referrals' && referralRole(session.roles)) {
+      content = <Referrals session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
+    } else if (view === 'facilities' && canSeeFacilities(session.roles)) {
+      content = <Facilities session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
+    } else {
+      content = <Inbox session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
+    }
   } else if (screen === 'signin' || screen === 'app') {
     content = (
       <SignIn
