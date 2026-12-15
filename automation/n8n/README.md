@@ -3,6 +3,9 @@
 n8n sends the emails of the patient registration (US-13). It receives the events of the MS-01 outbox
 and uses MS-06 for the welcome notice.
 
+It also turns the referral events of MS-03 into notices for the physician who sent the referral
+(US-44). n8n is the hub: MS-03 does not know MS-06, and MS-06 does not know Kafka.
+
 ```text
 patient ──register──▶ MS-01 ──PatientRegistered──▶ n8n ──▶ verification email (Gmail API)
 patient ──opens link─▶ MS-01 ──PatientActivated───▶ n8n ──▶ service token from MS-01
@@ -13,8 +16,39 @@ patient ──opens link─▶ MS-01 ──PatientActivated───▶ n8n ─�
 | File | Content |
 | --- | --- |
 | `workflows/patient-emails.json` | Webhook, switch by event type, the three HTTP and email steps |
-| `workflows/automation-errors.json` | Emails the owner when a step of the other workflow fails |
+| `workflows/referral-events.json` | Kafka trigger on `meditrack.referrals.v1`, chooses the notice, asks MS-02 for the facility name, puts one delivery job in RabbitMQ |
+| `workflows/referral-delivery.json` | RabbitMQ trigger on the work queue, service token, notice in MS-06, retry queues and dead-letter queue |
+| `workflows/automation-errors.json` | Emails the owner when a step of the other workflows fails |
 | `run-local.sh` | Loads the workflows into n8n and runs the whole flow on this computer |
+
+## Referral notices (US-44)
+
+```text
+MS-03 ──outbox──▶ Kafka meditrack.referrals.v1 ──▶ referral-events ──▶ RabbitMQ work queue
+                                                     │ token (MS-01)
+                                                     │ facility name (MS-02)
+RabbitMQ work queue ──▶ referral-delivery ──▶ token (MS-01) ──▶ POST /internal/v1/notices (MS-06)
+                              │ failure
+                              ▼
+                 retry.10s ─▶ retry.30s ─▶ retry.90s ─▶ dlq
+```
+
+| Event | Notice |
+| --- | --- |
+| `ReferralReceived` | `REFERRAL_RECEIVED` |
+| `ReferralAccepted` | `REFERRAL_ACCEPTED` |
+| `ReferralReturned` | `REFERRAL_RETURNED` |
+| `ReferralClosed` | `REFERRAL_CLOSED` |
+| `ReceiptOverdue` | `RECEIPT_OVERDUE` |
+| `ReferralSubmitted`, `ReferralResubmitted` | none: the physician did them |
+
+- The notice goes to `physician_subject`. It never copies the summary or the return reason.
+- The job follows `services/ms03-referrals/events/delivery-job.schema.json`. MS-06 receives the
+  `Idempotency-Key` `event_id:recipient_id:notice_type`, so a repeated event or job creates one notice.
+- Kafka: consumer group `meditrack-n8n-notices`; the offset moves on only when the job is in RabbitMQ.
+  The facility name is optional: if MS-01 or MS-02 do not answer, the text uses the facility id.
+- RabbitMQ: the job is confirmed only when the notice exists in MS-06 or the job is safely in a retry
+  queue. After the fourth failure it stays in `meditrack.referrals.delivery.dlq`.
 
 The exported files hold no secrets: they only name the credentials.
 
@@ -23,9 +57,11 @@ The exported files hold no secrets: they only name the credentials.
 Needed once. Run the commands from the repository root.
 
 1. Start n8n. `MEDITRACK_MAIL_FROM` is the address that receives the warnings of the error workflow.
+   n8n also starts Kafka and RabbitMQ; RabbitMQ keeps the password of its first start.
 
    ```bash
    export MEDITRACK_MAIL_FROM='you@gmail.com'
+   export RABBITMQ_PASSWORD="$(openssl rand -hex 16)"   # keep it: run-local.sh needs the same one
    docker compose -f deploy/compose/compose.yml up -d --wait n8n
    ```
 
@@ -47,11 +83,12 @@ software that block the SMTP ports.
 ## Run the flow
 
 ```bash
+export RABBITMQ_PASSWORD='<the password RabbitMQ was started with>'
 bash automation/n8n/run-local.sh
 ```
 
-The script creates the other two credentials with new random secrets, imports and publishes the
-workflows, starts Samba AD, DynamoDB Local, a temporary PostgreSQL, MS-06 and MS-01, and shows the
+The script creates the other four credentials (two with new random secrets), imports and publishes
+the workflows, starts Samba AD, DynamoDB Local, a temporary PostgreSQL, MS-06 and MS-01, and shows the
 events until `Ctrl+C`. In a second terminal, register a patient with an address you own:
 
 ```bash
@@ -67,11 +104,13 @@ Open the email **on the same computer** (the link points to `localhost`) and pre
 | --- | --- | --- | --- |
 | `MediTrack Gmail API` | Gmail OAuth2 | Sending the emails | The owner, in n8n |
 | `MediTrack webhook token` | Header auth, `X-MediTrack-Webhook-Token` | Only MS-01 can call the webhook | `run-local.sh` |
-| `MediTrack n8n client` | Basic auth, user `n8n` | Service token of MS-01 (scope `notifications:create`) | `run-local.sh` |
+| `MediTrack n8n client` | Basic auth, user `n8n` | Service token of MS-01 (scopes `notifications:create` and `facilities:read`) | `run-local.sh` |
+| `MediTrack Kafka` | Kafka, broker `kafka:19092` | Reading the referral events | `run-local.sh` |
+| `MediTrack RabbitMQ` | RabbitMQ, vhost `meditrack` | The delivery jobs | `run-local.sh` |
 
-To import by hand instead: import both JSON files in the editor, select the credential in each step
-that asks for one, choose the error workflow in the settings of the patient workflow, and publish
-both. n8n and MS-01 must share the same token and client secret.
+To import by hand instead: import the JSON files in the editor, select the credential in each step
+that asks for one, choose the error workflow in the settings of the other workflows, and publish
+them. n8n and MS-01 must share the same token and client secret.
 
 ## Settings of n8n (Docker Compose)
 
@@ -80,6 +119,7 @@ both. n8n and MS-01 must share the same token and client secret.
 | `MEDITRACK_MAIL_FROM` | empty | Receives the error warnings |
 | `MEDITRACK_MS01_URL` | `http://host.docker.internal:8081` | MS-01 as seen from the container |
 | `MEDITRACK_MS06_URL` | `http://host.docker.internal:8086` | MS-06 as seen from the container |
+| `MEDITRACK_MS02_URL` | `http://host.docker.internal:8082` | MS-02 as seen from the container |
 | `N8N_PORT` | `5678` | Port of the editor, on this computer only |
 
 n8n keeps its account, its encryption key and the encrypted credentials in the volume `n8n-data`. No
