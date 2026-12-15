@@ -92,6 +92,8 @@ const spanish: Record<string, string> = {
   SUPERVISOR: 'Supervisor',
   ADMIN: 'Administrador',
   Referrals: 'Derivaciones',
+  Facilities: 'Centros de salud',
+  'Healthcare facilities of the network.': 'Centros de salud de la red.',
   Referral: 'Derivación',
   'My referrals': 'Mis derivaciones',
   'Referrals of my facility': 'Derivaciones de mi centro',
@@ -154,6 +156,13 @@ const spanish: Record<string, string> = {
   'Check the data and try again.': 'Revisa los datos e inténtalo de nuevo.',
   'You are not allowed to do this.': 'No tienes permiso para hacer esto.',
   'The referral was not found.': 'No se encontró la derivación.',
+  'The facility was not found.': 'No se encontró el centro.',
+  'A facility with that id already exists.': 'Ya existe un centro con ese identificador.',
+  'Use 3 to 40 characters': 'Usa de 3 a 40 caracteres',
+  'Use lowercase letters, digits and hyphens, for example hospital-b':
+    'Usa minúsculas, dígitos y guiones, por ejemplo hospital-b',
+  'Use at most 120 characters': 'Usa como máximo 120 caracteres',
+  'Use at most 40 characters': 'Usa como máximo 40 caracteres',
   'The referral changed in the meantime. Open it again to see its current state.':
     'La derivación cambió mientras tanto. Ábrela de nuevo para ver su estado actual.',
   'Something went wrong. Please try again.': 'Algo salió mal. Inténtalo de nuevo.',
