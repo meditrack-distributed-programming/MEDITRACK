@@ -18,10 +18,14 @@ const plain = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/g
  * and the traumatology filter work on them in the screen. The options of the network filter come
  * from the same data.
  */
-export function FacilityList({ session, selectedId, onSelect, onExpired }: {
+export function FacilityList({ session, selectedId, refreshKey = 0, onSelect, onNew, onExpired }: {
   session: Session
   selectedId: string | null
+  /** Changes when a facility was created or changed, so the list is read again */
+  refreshKey?: number
   onSelect: (facility: Facility) => void
+  /** Only given to the administrator: shows the button to add a facility */
+  onNew?: () => void
   onExpired: () => void
 }) {
   const { t } = useLanguage()
@@ -52,10 +56,10 @@ export function FacilityList({ session, selectedId, onSelect, onExpired }: {
   }, [session.token, active, onExpired])
 
   useEffect(() => {
-    // Reads when the screen opens and when the state filter changes
+    // Reads when the screen opens, when the state filter changes and after a change of the catalog
     // oxlint-disable-next-line react-hooks/set-state-in-effect
     void read()
-  }, [read])
+  }, [read, refreshKey])
 
   const networks = useMemo(() => [...new Set(items.map((facility) => facility.networkId))].sort(), [items])
   // A network that the new list does not have any more is no longer a filter
@@ -71,6 +75,7 @@ export function FacilityList({ session, selectedId, onSelect, onExpired }: {
     <section className="inbox-list" aria-labelledby="facilities-title">
       <div className="inbox-heading">
         <h1 id="facilities-title">{t('Facilities')}</h1>
+        {onNew && <button type="button" className="btn btn-primary btn-small" onClick={onNew}>{t('New facility')}</button>}
       </div>
 
       <form className="search-bar" role="search" onSubmit={(event) => event.preventDefault()}>
