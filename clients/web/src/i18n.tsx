@@ -116,6 +116,32 @@ const spanish: Record<string, string> = {
   PRIMARY: 'Primario',
   SECONDARY: 'Secundario',
   TERTIARY: 'Terciario',
+  'New facility': 'Nuevo centro',
+  'Edit facility': 'Editar centro',
+  Edit: 'Editar',
+  Activate: 'Activar',
+  Deactivate: 'Desactivar',
+  'Activate {name}?': '¿Activar {name}?',
+  'Deactivate {name}?': '¿Desactivar {name}?',
+  'It leaves the list of active facilities and is no longer offered as a destination of new referrals. Old referrals keep showing its name.':
+    'Sale de la lista de centros activos y ya no se ofrece como destino de nuevas derivaciones. Las derivaciones anteriores siguen mostrando su nombre.',
+  'It returns to the list of active facilities and can be chosen again as a destination.':
+    'Vuelve a la lista de centros activos y se puede elegir otra vez como destino.',
+  'Only the administrator changes the catalog.': 'Solo el administrador cambia el catálogo.',
+  'Facility id': 'Identificador del centro',
+  'The id never changes.': 'El identificador no cambia nunca.',
+  'Lowercase letters, digits and hyphens, for example clinic-e. It cannot be changed later.':
+    'Minúsculas, dígitos y guiones, por ejemplo clinic-e. No se puede cambiar después.',
+  Name: 'Nombre',
+  'Facilities with the same network are in the same network, for example network-north.':
+    'Los centros con la misma red pertenecen a la misma red, por ejemplo network-north.',
+  'Choose a level': 'Elige un nivel',
+  'Only facilities with traumatology can receive referrals.':
+    'Solo los centros con traumatología pueden recibir derivaciones.',
+  'Choose an option': 'Elige una opción',
+  'Save changes': 'Guardar cambios',
+  'Create facility': 'Crear centro',
+  'Nothing changed.': 'No cambiaste ningún dato.',
   Referral: 'Derivación',
   'My referrals': 'Mis derivaciones',
   'Referrals of my facility': 'Derivaciones de mi centro',
