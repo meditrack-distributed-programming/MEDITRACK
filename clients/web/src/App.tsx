@@ -89,7 +89,7 @@ function Screens() {
     if (view === 'referrals' && referralRole(session.roles)) {
       content = <Referrals session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
     } else if (view === 'facilities' && canSeeFacilities(session.roles)) {
-      content = <Facilities session={session} onNavigate={setView} onSignOut={signedOut} />
+      content = <Facilities session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
     } else {
       content = <Inbox session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
     }
