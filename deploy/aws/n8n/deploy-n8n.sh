@@ -3,12 +3,12 @@
 # shared secrets of the environment from Secrets Manager, loads the credentials and the workflows
 # into n8n, and starts it. Nothing secret is written to a file that stays on the disk.
 #
-# Usage: deploy-n8n.sh <qa|prod> <region> <ECR registry> <n8n image tag> <internal load balancer> [mail address for the alerts]
+# Usage: deploy-n8n.sh <qa|prod> <region> <ECR registry> <n8n image tag> <internal load balancer> <mail address for the alerts, may be empty> <broker address>
 set -euo pipefail
 
-readonly ENVIRONMENT="$1" REGION="$2" REGISTRY="$3" N8N_TAG="$4" SERVICES_HOST="$5" MAIL_FROM="${6:-}"
+readonly ENVIRONMENT="$1" REGION="$2" REGISTRY="$3" N8N_TAG="$4" SERVICES_HOST="$5" MAIL_FROM="${6:-}" BROKER_ADDRESS="$7"
 readonly NAME="meditrack-$ENVIRONMENT"
-readonly SECRET_ID="$NAME/automation"
+readonly SECRET_ID="$NAME/automation" BROKER_SECRET_ID="$NAME/broker"
 readonly DIR=/opt/meditrack
 export REGISTRY N8N_TAG AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION"
 
@@ -20,8 +20,11 @@ healthy() { curl -s -f -m 10 --retry 30 --retry-delay 4 --retry-all-errors -o /d
 say "1/5 Reading the shared secrets"
 # Written by the pipeline (infra/scripts/seed-secrets.sh): MS-01 and n8n hold the same two values
 secret="$(aws secretsmanager get-secret-value --secret-id "$SECRET_ID" --query SecretString --output text)"
-# Both services are reached through the internal load balancer, which routes by path
+# User and password of RabbitMQ, the same secret the broker host reads
+broker_secret="$(aws secretsmanager get-secret-value --secret-id "$BROKER_SECRET_ID" --query SecretString --output text)"
+# The services are reached through the internal load balancer, which routes by path
 export MEDITRACK_MS01_URL="http://$SERVICES_HOST" MEDITRACK_MS06_URL="http://$SERVICES_HOST"
+export MEDITRACK_MS02_URL="http://$SERVICES_HOST"
 export MEDITRACK_MAIL_FROM="$MAIL_FROM"
 
 say "2/5 Pulling n8n $N8N_TAG"
@@ -32,21 +35,26 @@ say "3/5 Starting n8n"
 compose up -d --wait n8n
 healthy http://localhost:5678/healthz
 
-say "4/5 Loading the credentials of MS-01"
+say "4/5 Loading the credentials of MS-01, Kafka and RabbitMQ"
 # Sent through the standard input, so the values never appear in a process list
-printf '%s' "$secret" |
+printf '{"automation":%s,"broker":%s,"address":"%s"}' "$secret" "$broker_secret" "$BROKER_ADDRESS" |
     n8n_exec sh -c 'umask 077 && node -e "$0" && n8n import:credentials --input=/tmp/credentials.json
         status=$?; : > /tmp/credentials.json; exit $status' '
 const fs = require("fs");
-const s = JSON.parse(fs.readFileSync(0, "utf8"));
+const { automation: s, broker: b, address } = JSON.parse(fs.readFileSync(0, "utf8"));
 fs.writeFileSync("/tmp/credentials.json", JSON.stringify([
   { id: "meditrackHook001", name: "MediTrack webhook token", type: "httpHeaderAuth",
     data: { name: "X-MediTrack-Webhook-Token", value: s.webhook_token } },
   { id: "meditrackClient1", name: "MediTrack n8n client", type: "httpBasicAuth",
     data: { user: "n8n", password: s.client_secret } },
+  { id: "meditrackKafka01", name: "MediTrack Kafka", type: "kafka",
+    data: { clientId: "meditrack-n8n", brokers: address + ":9092", ssl: false, authentication: false } },
+  { id: "meditrackRabbit1", name: "MediTrack RabbitMQ", type: "rabbitmq",
+    data: { hostname: address, port: 5672, username: b.username, password: b.password,
+            vhost: "meditrack", ssl: false } },
 ]));
 ' >/dev/null
-unset secret
+unset secret broker_secret
 
 say "5/5 Loading the workflows"
 gmail_id="$(n8n_exec node -e '
@@ -74,6 +82,8 @@ done
 n8n_exec n8n import:workflow --separate --input=/tmp/meditrack-workflows
 n8n_exec n8n publish:workflow --id=meditrackErrors1
 n8n_exec n8n publish:workflow --id=meditrackPatient
+n8n_exec n8n publish:workflow --id=meditrackRefEvts
+n8n_exec n8n publish:workflow --id=meditrackRefDlvr
 compose restart n8n
 healthy http://localhost:5678/healthz
 compose ps --format 'table {{.Service}}\t{{.Status}}'

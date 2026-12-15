@@ -237,7 +237,7 @@ jobs:
           cp automation/n8n/workflows/*.json "$RUNNER_TEMP/n8n/workflows/"
           bash infra/scripts/run-on-host.sh "$N8N_HOST" "$ARTIFACTS_BUCKET" "$RUNNER_TEMP/n8n" \
             deploy-n8n.sh "$ENVIRONMENT" "$AWS_REGION" "${{ steps.ecr.outputs.registry }}" \
-            "$N8N_VERSION" "$SERVICES_HOST" "${{ vars.ALERT_EMAIL }}"
+            "$N8N_VERSION" "$SERVICES_HOST" "${{ vars.ALERT_EMAIL }}" "$BROKER_ADDRESS"
 
       - name: The services run the new version
         run: |

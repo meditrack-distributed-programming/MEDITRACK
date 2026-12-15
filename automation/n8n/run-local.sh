@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Runs the patient email flow on this computer: loads the workflows into n8n with new secrets,
-# starts the directory, the databases, MS-06, MS-01, MS-02 and MS-03, and stays running until Ctrl+C.
+# Runs the patient emails and the referral notices on this computer: loads the workflows into n8n
+# with new secrets, starts the directory, the databases, MS-06, MS-01, MS-02 and MS-03, and stays
+# running until Ctrl+C.
 #
 # Before the first run: n8n is up (see automation/n8n/README.md) and has the Google credential
-# "MediTrack Gmail API". The secrets of this run are kept in memory and in n8n, never in a file.
+# "MediTrack Gmail API", and RABBITMQ_PASSWORD holds the password RabbitMQ was started with.
+# The secrets of this run are kept in memory and in n8n, never in a file.
 # EXIT_WHEN_READY=1 stops as soon as everything is healthy, to check the setup.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -34,12 +36,13 @@ cleanup() {
     [[ -n "$ms03_pid" ]] && kill "$ms03_pid" 2>/dev/null || true
     # Started with --rm, so stopping it also deletes its data
     docker stop "$PG" "$PG_MS02" "$PG_MS03" >/dev/null 2>&1 || true
-    compose stop samba-ad dynamodb-local >/dev/null 2>&1 || true
+    compose stop samba-ad dynamodb-local >/dev/null 2>&1 || true   # the brokers stay with n8n
 }
 trap cleanup EXIT
 
 # Waits for n8n, which can still be starting after "docker start"
 healthy http://localhost:5678/healthz || fail "n8n is not running: docker start meditrack-n8n-1"
+[[ -n "${RABBITMQ_PASSWORD:-}" ]] || fail "export RABBITMQ_PASSWORD, the password RabbitMQ was started with"
 
 say "1/5 Loading the workflows into n8n"
 gmail_id="$(n8n_exec node -e '
@@ -55,17 +58,23 @@ db.get("select id from credentials_entity where type = ? and name = ?",
 N8N_WEBHOOK_TOKEN="$(openssl rand -hex 32)"
 N8N_CLIENT_SECRET="$(openssl rand -hex 32)"
 export N8N_WEBHOOK_TOKEN N8N_CLIENT_SECRET
-# Sent through the standard input, so the values never appear in a process list
-printf '%s\n' "$N8N_WEBHOOK_TOKEN" "$N8N_CLIENT_SECRET" |
+# Sent through the standard input, so the values never appear in a process list. Kafka and
+# RabbitMQ are reached by their names inside the network of Compose
+printf '%s\n' "$N8N_WEBHOOK_TOKEN" "$N8N_CLIENT_SECRET" "${RABBITMQ_USER:-meditrack}" "$RABBITMQ_PASSWORD" |
     n8n_exec sh -c 'umask 077 && node -e "$0" && n8n import:credentials --input=/tmp/credentials.json
         status=$?; : > /tmp/credentials.json; exit $status' '
 const fs = require("fs");
-const [token, secret] = fs.readFileSync(0, "utf8").split("\n");
+const [token, secret, brokerUser, brokerPassword] = fs.readFileSync(0, "utf8").split("\n");
 fs.writeFileSync("/tmp/credentials.json", JSON.stringify([
   { id: "meditrackHook001", name: "MediTrack webhook token", type: "httpHeaderAuth",
     data: { name: "X-MediTrack-Webhook-Token", value: token } },
   { id: "meditrackClient1", name: "MediTrack n8n client", type: "httpBasicAuth",
     data: { user: "n8n", password: secret } },
+  { id: "meditrackKafka01", name: "MediTrack Kafka", type: "kafka",
+    data: { clientId: "meditrack-n8n", brokers: "kafka:19092", ssl: false, authentication: false } },
+  { id: "meditrackRabbit1", name: "MediTrack RabbitMQ", type: "rabbitmq",
+    data: { hostname: "rabbitmq", port: 5672, username: brokerUser, password: brokerPassword,
+            vhost: "meditrack", ssl: false } },
 ]));
 ' >"$OUT/n8n-setup.log" 2>&1 || fail "could not create the credentials, see $OUT/n8n-setup.log"
 
@@ -79,13 +88,16 @@ done
     n8n_exec n8n import:workflow --separate --input=/tmp/meditrack-workflows
     n8n_exec n8n publish:workflow --id=meditrackErrors1
     n8n_exec n8n publish:workflow --id=meditrackPatient
+    n8n_exec n8n publish:workflow --id=meditrackRefEvts
+    n8n_exec n8n publish:workflow --id=meditrackRefDlvr
     compose restart n8n
 } >>"$OUT/n8n-setup.log" 2>&1 || fail "could not load the workflows, see $OUT/n8n-setup.log"
 healthy http://localhost:5678/healthz || fail "n8n did not come back"
 echo "Workflows published"
 
-say "2/5 Starting the directory and the databases"
-compose up -d --wait samba-ad dynamodb-local >"$OUT/compose.log" 2>&1 || fail "see $OUT/compose.log"
+say "2/5 Starting the directory, the databases and the brokers"
+# Kafka and RabbitMQ carry the referral events and the delivery jobs (US-44)
+compose up -d --wait samba-ad dynamodb-local kafka rabbitmq >"$OUT/compose.log" 2>&1 || fail "see $OUT/compose.log"
 compose cp samba-ad:/var/lib/samba/private/tls/ca.crt "$OUT/ca.crt" >>"$OUT/compose.log" 2>&1
 registrar_password="$(compose exec -T samba-ad cat /var/lib/samba/meditrack-secrets/registrar-password | tr -d '\r\n')"
 # The first answer of DynamoDB Local is slow; asked here so that MS-06 does not time out
@@ -152,9 +164,10 @@ ms02_pid=$!
 healthy http://localhost:8082/actuator/health || fail "MS-02 did not start, see $OUT/ms02.log"
 echo "MS-02 healthy"
 
-# Both services download the public keys of MS-01 (localhost:8081), already running
+# Both services download the public keys of MS-01 (localhost:8081), already running. MS-03
+# publishes its events to Kafka, where the workflow referral-events of n8n reads them
 DB_URL=jdbc:postgresql://localhost:5497/ms03 DB_USERNAME=ms03 DB_PASSWORD="$ms03_password" \
-    MS02_BASE_URL=http://localhost:8082 \
+    MS02_BASE_URL=http://localhost:8082 KAFKA_BOOTSTRAP_SERVERS=localhost:9092 \
     java -Xmx256m -jar "$(jar_of ms03-referrals)" >"$OUT/ms03.log" 2>&1 &
 ms03_pid=$!
 healthy http://localhost:8083/actuator/health || fail "MS-03 did not start, see $OUT/ms03.log"
