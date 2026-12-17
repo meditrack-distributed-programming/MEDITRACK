@@ -4,7 +4,13 @@
  *
  * Internet -> API Gateway -> VPC Link -> internal load balancer -> ECS Fargate (private)
  *                                                                 -> RDS / DynamoDB
+ * The four microservices (MS-01, MS-02, MS-03 and MS-06) run as ECS services. MS-01, MS-02 and
+ * MS-03 share one RDS instance with one database and one user for each service (see
+ * infra/scripts/create-service-databases.sh); MS-06 uses DynamoDB. MS-03 asks MS-02 for the
+ * facilities through the internal load balancer.
  * Web client: Amazon S3. Directory (Samba AD) and n8n: private hosts. SSH: only the bastion.
+ * Kafka, RabbitMQ and OpenSearch: containers on one private host (the Learner Lab does not allow
+ * Amazon MSK or Amazon OpenSearch Service).
  */
 data "aws_caller_identity" "current" {}
 
@@ -34,6 +40,18 @@ locals {
       # /internal is used by n8n inside the network; API Gateway does not publish it
       paths = ["/api/v1/notifications", "/api/v1/notifications/*", "/internal/v1/notices"]
     }
+    ms02 = {
+      repository = "ms02-facilities"
+      port       = 8082
+      priority   = 30
+      paths      = ["/api/v1/facilities", "/api/v1/facilities/*"]
+    }
+    ms03 = {
+      repository = "ms03-referrals"
+      port       = 8083
+      priority   = 40
+      paths      = ["/api/v1/referrals", "/api/v1/referrals/*"]
+    }
   }
 
   public_routes = [
@@ -41,6 +59,10 @@ locals {
     "GET /.well-known/jwks.json",
     "ANY /api/v1/notifications",
     "ANY /api/v1/notifications/{proxy+}",
+    "ANY /api/v1/facilities",
+    "ANY /api/v1/facilities/{proxy+}",
+    "ANY /api/v1/referrals",
+    "ANY /api/v1/referrals/{proxy+}",
   ]
 
   settings = {
@@ -79,6 +101,40 @@ locals {
       secrets     = {}
       entry_point = null
     }
+    ms02 = {
+      environment = {
+        DB_URL = "jdbc:postgresql://${module.database.address}:${module.database.port}/ms02"
+        # The synthetic facilities, like the synthetic accounts of MS-01
+        FLYWAY_LOCATIONS = "classpath:db/migration,classpath:db/seed"
+        MS01_JWKS_URI    = "http://${module.load_balancer.dns_name}/.well-known/jwks.json"
+        # The web client reads the catalog from the browser to show the names of the facilities
+        MEDITRACK_CORS_ALLOWED_ORIGINS = local.cors_origins
+      }
+      secrets = {
+        DB_USERNAME = "${aws_secretsmanager_secret.this["ms02-database"].arn}:username::"
+        DB_PASSWORD = "${aws_secretsmanager_secret.this["ms02-database"].arn}:password::"
+      }
+      entry_point = null
+    }
+    ms03 = {
+      environment = {
+        DB_URL        = "jdbc:postgresql://${module.database.address}:${module.database.port}/ms03"
+        MS01_JWKS_URI = "http://${module.load_balancer.dns_name}/.well-known/jwks.json"
+        # MS-03 asks MS-02 for the facility of every referral through the internal load balancer
+        MS02_BASE_URL                  = "http://${module.load_balancer.dns_name}"
+        MEDITRACK_CORS_ALLOWED_ORIGINS = local.cors_origins
+        # The outbox relay publishes the events to Kafka on the private broker host
+        KAFKA_BOOTSTRAP_SERVERS = "broker.${local.zone}:9092"
+        RECEIPT_WINDOW          = var.receipt_overdue_window
+        # The read model of the queries: OpenSearch on the same private host
+        OPENSEARCH_URL = "http://broker.${local.zone}:9200"
+      }
+      secrets = {
+        DB_USERNAME = "${aws_secretsmanager_secret.this["ms03-database"].arn}:username::"
+        DB_PASSWORD = "${aws_secretsmanager_secret.this["ms03-database"].arn}:password::"
+      }
+      entry_point = null
+    }
   }
 }
 
@@ -110,9 +166,11 @@ module "ecr" {
 }
 
 # Secrets are created empty; the pipeline and the directory host write their values, so no
-# secret is ever in Git or in the Terraform state
+# secret is ever in Git or in the Terraform state. ms02-database and ms03-database hold the
+# user name and the password that each of those services uses on the shared RDS instance, and
+# broker the user and the password of RabbitMQ
 resource "aws_secretsmanager_secret" "this" {
-  for_each = toset(["signing-key", "automation", "directory"])
+  for_each = toset(["signing-key", "automation", "directory", "ms02-database", "ms03-database", "broker"])
 
   name                    = "${local.name}/${each.value}"
   recovery_window_in_days = 0
@@ -166,8 +224,12 @@ module "database" {
   name       = local.name
   vpc_id     = module.network.vpc_id
   subnet_ids = module.network.private_subnet_ids
+  # Each service reaches the database server; what each one may open inside it is decided by its
+  # own user (create-service-databases.sh). The bastion creates the databases and diagnoses
   client_security_group_ids = {
     ms01    = aws_security_group.task["ms01"].id
+    ms02    = aws_security_group.task["ms02"].id
+    ms03    = aws_security_group.task["ms03"].id
     bastion = module.bastion.security_group_id
   }
 
@@ -213,6 +275,39 @@ module "automation_host" {
   client_security_group_ids = { ms01 = aws_security_group.task["ms01"].id }
 }
 
+# Kafka (events of MS-03), RabbitMQ (work queue of n8n) and OpenSearch (read model of MS-03). One
+# host, no high availability: the size is chosen for the budget of the lab. The port of the module
+# is Kafka; the rules below open the other two only to the service that uses each one
+module "broker_host" {
+  source = "../docker-host"
+
+  name                      = "${local.name}-broker"
+  vpc_id                    = module.network.vpc_id
+  subnet_id                 = module.network.private_subnet_ids[0]
+  instance_type             = var.broker_instance_type
+  key_name                  = module.bastion.key_name
+  bastion_security_group_id = module.bastion.security_group_id
+  service_port              = 9092
+  client_security_group_ids = {
+    ms03 = aws_security_group.task["ms03"].id
+    n8n  = module.automation_host.security_group_id
+  }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "broker" {
+  for_each = {
+    rabbitmq   = { port = 5672, client = module.automation_host.security_group_id, from = "n8n" }
+    opensearch = { port = 9200, client = aws_security_group.task["ms03"].id, from = "ms03" }
+  }
+
+  security_group_id            = module.broker_host.security_group_id
+  description                  = "${each.key} from ${each.value.from}."
+  referenced_security_group_id = each.value.client
+  ip_protocol                  = "tcp"
+  from_port                    = each.value.port
+  to_port                      = each.value.port
+}
+
 # Names inside the network. The certificate of the directory is issued for dc1.meditrack.local
 resource "aws_route53_zone" "internal" {
   name          = local.zone
@@ -225,8 +320,9 @@ resource "aws_route53_zone" "internal" {
 
 resource "aws_route53_record" "host" {
   for_each = {
-    dc1 = module.directory_host.private_ip
-    n8n = module.automation_host.private_ip
+    dc1    = module.directory_host.private_ip
+    n8n    = module.automation_host.private_ip
+    broker = module.broker_host.private_ip
   }
 
   zone_id = aws_route53_zone.internal.zone_id

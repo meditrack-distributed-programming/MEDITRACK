@@ -67,6 +67,17 @@ variable "automation_instance_type" {
   type        = string
 }
 
+variable "broker_instance_type" {
+  description = "Size of the host of the message brokers (Kafka, RabbitMQ) and OpenSearch."
+  type        = string
+}
+
+variable "receipt_overdue_window" {
+  description = "Time a referral can wait to be received before MS-03 raises the overdue alert (24h in production; QA shortens it so the alert can be shown)."
+  type        = string
+  default     = "24h"
+}
+
 variable "database" {
   description = "Size and resilience of the database."
   type = object({
