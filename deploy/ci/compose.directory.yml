@@ -1,0 +1,37 @@
+# Added to compose.yml for the end-to-end tests: the same system with its
+# real directory (Samba AD) and the synthetic accounts. tests/system/run.sh drives it.
+services:
+  samba-ad:
+    build: ../samba-ad
+    hostname: dc1
+    volumes:
+      - samba-config:/etc/samba
+      - samba-data:/var/lib/samba
+
+  ms01:
+    environment:
+      FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/seed
+      LDAP_URL: ldaps://samba-ad:636
+      # The directory answers slowly on a busy test machine
+      MEDITRACK_DIRECTORY_CONNECTTIMEOUT: 20s
+      MEDITRACK_DIRECTORY_READTIMEOUT: 20s
+      LDAP_CA_CERTIFICATE: /run/ci/ca.crt
+      LDAP_REGISTRAR_PASSWORD: ${CI_REGISTRAR_PASSWORD:-}
+    volumes:
+      - ${CI_CA_FILE:-./ca.crt}:/run/ci/ca.crt:ro
+    depends_on:
+      samba-ad:
+        condition: service_healthy
+
+  ms06:
+    # Only for the test, which creates notices as n8n does; the web client never publishes this route
+    ports:
+      - "127.0.0.1:18086:8086"
+
+  web:
+    ports:
+      - "127.0.0.1:18080:80"
+
+volumes:
+  samba-config:
+  samba-data:

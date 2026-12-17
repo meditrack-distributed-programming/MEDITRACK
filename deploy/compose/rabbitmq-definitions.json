@@ -1,0 +1,25 @@
+{
+  "vhosts": [
+    { "name": "meditrack" }
+  ],
+  "exchanges": [
+    { "name": "meditrack.referrals.delivery", "vhost": "meditrack", "type": "direct", "durable": true, "auto_delete": false, "internal": false, "arguments": {} }
+  ],
+  "queues": [
+    { "name": "meditrack.referrals.delivery.work", "vhost": "meditrack", "durable": true, "auto_delete": false, "arguments": {} },
+    { "name": "meditrack.referrals.delivery.retry.10s", "vhost": "meditrack", "durable": true, "auto_delete": false,
+      "arguments": { "x-message-ttl": 10000, "x-dead-letter-exchange": "meditrack.referrals.delivery", "x-dead-letter-routing-key": "deliver" } },
+    { "name": "meditrack.referrals.delivery.retry.30s", "vhost": "meditrack", "durable": true, "auto_delete": false,
+      "arguments": { "x-message-ttl": 30000, "x-dead-letter-exchange": "meditrack.referrals.delivery", "x-dead-letter-routing-key": "deliver" } },
+    { "name": "meditrack.referrals.delivery.retry.90s", "vhost": "meditrack", "durable": true, "auto_delete": false,
+      "arguments": { "x-message-ttl": 90000, "x-dead-letter-exchange": "meditrack.referrals.delivery", "x-dead-letter-routing-key": "deliver" } },
+    { "name": "meditrack.referrals.delivery.dlq", "vhost": "meditrack", "durable": true, "auto_delete": false, "arguments": {} }
+  ],
+  "bindings": [
+    { "source": "meditrack.referrals.delivery", "vhost": "meditrack", "destination": "meditrack.referrals.delivery.work", "destination_type": "queue", "routing_key": "deliver", "arguments": {} },
+    { "source": "meditrack.referrals.delivery", "vhost": "meditrack", "destination": "meditrack.referrals.delivery.retry.10s", "destination_type": "queue", "routing_key": "retry.10s", "arguments": {} },
+    { "source": "meditrack.referrals.delivery", "vhost": "meditrack", "destination": "meditrack.referrals.delivery.retry.30s", "destination_type": "queue", "routing_key": "retry.30s", "arguments": {} },
+    { "source": "meditrack.referrals.delivery", "vhost": "meditrack", "destination": "meditrack.referrals.delivery.retry.90s", "destination_type": "queue", "routing_key": "retry.90s", "arguments": {} },
+    { "source": "meditrack.referrals.delivery", "vhost": "meditrack", "destination": "meditrack.referrals.delivery.dlq", "destination_type": "queue", "routing_key": "dead", "arguments": {} }
+  ]
+}
