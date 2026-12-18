@@ -1,0 +1,46 @@
+name: load-test
+
+# Run by hand against a deployed environment: 200 users x 250 loops x 2 requests = 100 000
+# requests through API Gateway. It is meant to find the limit of QA and to show that production,
+# with more tasks and a higher throttling limit, holds it.
+on:
+  workflow_dispatch:
+    inputs:
+      api_endpoint:
+        description: API address (Terraform output api_endpoint)
+        required: true
+      threads:
+        description: Concurrent users
+        default: '200'
+      loops:
+        description: Loops per user (2 requests each)
+        default: '250'
+
+permissions:
+  contents: read
+
+jobs:
+  load-100k:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: JMeter
+        env:
+          API: ${{ inputs.api_endpoint }}
+          THREADS: ${{ inputs.threads }}
+          LOOPS: ${{ inputs.loops }}
+        run: |
+          host="${API#https://}"; host="${host%/}"
+          [[ "$host" =~ ^[a-z0-9]+\.execute-api\.[a-z0-9-]+\.amazonaws\.com$ ]] || { echo "::error::Not an API Gateway address"; exit 1; }
+          mkdir -p tests/load/results
+          docker run --rm -v "$PWD/tests/load:/load" alpine/jmeter:5.6.3 -n -t /load/public-load.jmx \
+            -Japi_host="$host" -Jthreads="$THREADS" -Jloops="$LOOPS" \
+            -l /load/results/results.csv -e -o /load/results/report
+      - name: Results (at most 5 % errors, 95th percentile under 3 s)
+        run: python3 tests/load/check-thresholds.py tests/load/results/report 5 3000
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: load-100k-report
+          path: tests/load/results/

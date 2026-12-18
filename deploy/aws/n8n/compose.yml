@@ -1,0 +1,36 @@
+# n8n of one AWS environment, on its own host. Started by deploy-n8n.sh with REGISTRY (the ECR
+# address), N8N_TAG, and the addresses of MS-01 and MS-06 on the application host. The
+# credentials are loaded into n8n by the script and never written in Git.
+name: meditrack-n8n
+
+services:
+  n8n:
+    image: ${REGISTRY}/meditrack/n8n:${N8N_TAG}
+    environment:
+      GENERIC_TIMEZONE: America/Guayaquil
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_TEMPLATES_ENABLED: "false"
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      # Lets the workflows read the three MEDITRACK_ settings below
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      MEDITRACK_MAIL_FROM: ${MEDITRACK_MAIL_FROM:-}
+      MEDITRACK_MS01_URL: ${MEDITRACK_MS01_URL}
+      MEDITRACK_MS06_URL: ${MEDITRACK_MS06_URL}
+    ports:
+      # Reachable from the application host (security group) and, for the editor, from the
+      # owner through a Session Manager tunnel to localhost
+      - "5678:5678"
+    volumes:
+      # Account, credentials (encrypted with a key kept here), workflows and executions
+      - n8n-data:/home/node/.n8n
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:5678/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+    restart: unless-stopped
+
+volumes:
+  n8n-data:

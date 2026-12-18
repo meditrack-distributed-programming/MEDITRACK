@@ -1,0 +1,92 @@
+# Docker Compose
+
+Compose files for the local environment.
+
+| Service | Purpose | Address on this computer |
+| --- | --- | --- |
+| `samba-ad` | Active Directory compatible domain controller | `ldaps://localhost:636` |
+| `postgres-ms01` | PostgreSQL database of MS-01 | `localhost:5433` |
+| `dynamodb-local` | DynamoDB database of MS-06, in memory | `http://localhost:8000` |
+| `postgres-ms02` | PostgreSQL database of MS-02, own user | `localhost:5434` |
+| `postgres-ms03` | PostgreSQL database of MS-03, own user | `localhost:5435` |
+| `ms02` | MS-02 Healthcare Facilities (catalog of facilities), container | `http://localhost:8082` |
+| `ms03` | MS-03 Referral Management, container | `http://localhost:8083` |
+| `kafka` | Kafka 3.9 in KRaft mode, one node. Events of MS-03 | `localhost:9092` |
+| `kafka-init` | One-shot job: creates the topic `meditrack.referrals.v1` (3 partitions) and exits | none |
+| `rabbitmq` | RabbitMQ 4 with the management plugin, vhost `meditrack` | AMQP `localhost:5672`, console `http://localhost:15672` |
+| `rabbitmq-init` | One-shot job: imports the queues of [`rabbitmq-definitions.json`](rabbitmq-definitions.json) and exits | none |
+| `opensearch` | OpenSearch 2.17, one node, security plugin off (local only): read model of the referrals | `http://localhost:9200` |
+| `n8n` | Patient emails, see [automation/n8n](../../automation/n8n/README.md) | `http://localhost:5678` |
+
+MS-01 and MS-06 run on this computer as jars, started by [`run-local.sh`](../../automation/n8n/run-local.sh). MS-02 and MS-03 run here as containers: they are the same images that later run on ECS in AWS. MS-03 asks MS-02 for the facilities at `http://ms02:8082`, and both download the public keys of MS-01 from `host.docker.internal:8081`, so they start even if MS-01 is not running yet (a request with a token then needs MS-01).
+
+## Commands
+
+Run them from the repository root. Each database needs a local password, which you choose and
+export before the first start. Ports 5433, 5434 and 5435 avoid a PostgreSQL installed on the
+computer.
+
+```bash
+export MS01_DB_PASSWORD='choose-a-local-password'
+export MS02_DB_PASSWORD='choose-another-local-password'
+export MS03_DB_PASSWORD='choose-another-local-password'
+# Password of the RabbitMQ user `meditrack`; required, there is no default
+export RABBITMQ_PASSWORD='choose-another-local-password'
+# Receives the warnings of n8n; needed whenever the n8n container is created
+export MEDITRACK_MAIL_FROM='you@gmail.com'
+
+# The images of MS-02 and MS-03 copy a jar: build it first
+./gradlew :services:ms02-facilities:bootJar :services:ms03-referrals:bootJar
+
+# Build and start, and wait until the services are healthy
+docker compose -f deploy/compose/compose.yml up -d --build --wait
+
+# State and logs
+docker compose -f deploy/compose/compose.yml ps
+docker compose -f deploy/compose/compose.yml logs samba-ad
+
+# Stop, keeping the data
+docker compose -f deploy/compose/compose.yml down
+
+# Stop and delete the data: the next start creates a new domain and new passwords
+docker compose -f deploy/compose/compose.yml down -v
+```
+
+No `.env` file is needed. To change a default, copy `.env.example` to `.env`. The password of each database is set when its volume is created; to change it, delete the volume.
+
+## Message brokers and OpenSearch
+
+Kafka carries the events of MS-03 (outbox relay, topic `meditrack.referrals.v1`, key = referral id). RabbitMQ is the work queue between the two n8n workflows: the queue `meditrack.referrals.delivery.work`, retry queues of 10, 30 and 90 seconds that send the job back to the work queue when their time ends, and a dead-letter queue `.dlq`. The alert of an overdue referral is one more event on the same Kafka topic. OpenSearch holds the read model of the referrals.
+
+The topic and the queues are created by the one-shot jobs `kafka-init` and `rabbitmq-init`, which `ms03` and `n8n` wait for. Both jobs are safe to run again.
+
+Memory: Kafka uses about 300 MB, OpenSearch about 850 MB and RabbitMQ about 90 MB. With MS-02, MS-03, n8n and the databases, Docker needs about 5 GB. On Docker Desktop with WSL 2 the limit is set in `%UserProfile%\.wslconfig` (`[wsl2]`, `memory=5GB`).
+
+To start only the brokers:
+
+```bash
+docker compose -f deploy/compose/compose.yml up -d --wait kafka rabbitmq opensearch
+```
+
+Check that they work (publishes and reads back an event, a job through the retry and dead-letter queues, and the cluster health of OpenSearch):
+
+```bash
+RABBITMQ_PASSWORD="$RABBITMQ_PASSWORD" bash deploy/compose/check-brokers.sh
+```
+
+Set `COMPOSE_PROJECT=<name>` if the project has another name than `meditrack`. The script prints one `OK` line per check and ends with `All the checks passed`.
+
+## The four services with one command
+
+`bash automation/n8n/run-local.sh` starts the directory, MS-06, MS-01, MS-02 and MS-03 (each database is deleted when the script stops) and waits until all of them are healthy. It needs n8n running, see [automation/n8n](../../automation/n8n/README.md). MS-02 and MS-03 start there as jars on ports 8082 and 8083, like MS-01 and MS-06, with databases on ports 5498 and 5497; do not start the `ms02` and `ms03` containers of this file at the same time.
+
+## Check MS-02 and MS-03
+
+```bash
+curl http://localhost:8082/actuator/health
+curl http://localhost:8083/actuator/health
+# State of the circuit breaker of MS-03 towards MS-02: facility-catalog, CLOSED
+curl http://localhost:8083/actuator/health/resilience
+```
+
+Every other endpoint answers 401 without the token of MS-01.

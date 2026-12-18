@@ -1,0 +1,2 @@
+# Only for a local plan: copy to backend.hcl (ignored by Git); ensure-buckets.sh prints the name
+bucket = "meditrack-tfstate-prod-ACCOUNT_ID"

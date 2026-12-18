@@ -1,0 +1,49 @@
+# Build output
+build/
+.gradle/
+bin/
+
+# IDE settings
+.idea/
+.vscode/
+
+# Dependencies
+node_modules/
+
+# Turborepo local cache
+.turbo/
+
+# Environment files (only the example is versioned)
+.env
+.env.*
+!.env.example
+
+# Terraform state and working directory
+*.tfstate
+*.tfstate.*
+.terraform/
+
+# Terraform local values, saved plans and crash logs (examples are versioned)
+*.tfvars
+*.tfvars.json
+backend.hcl
+*_override.tf
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+
+# Keys and certificates
+*.pem
+*.key
+*.crt
+*.csr
+*.p12
+
+# n8n credential exports
+automation/n8n/credentials/
+*credentials*.json
+
+# Load test results
+tests/load/results/
+tests/stress/results/

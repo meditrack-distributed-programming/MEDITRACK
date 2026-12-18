@@ -1,0 +1,405 @@
+/*
+ * One complete MediTrack environment. QA and production call this module with different
+ * sizes, zones, addresses and protections (see envs/qa and envs/prod).
+ *
+ * Internet -> API Gateway -> VPC Link -> internal load balancer -> ECS Fargate (private)
+ *                                                                 -> RDS / DynamoDB
+ * The four microservices (MS-01, MS-02, MS-03 and MS-06) run as ECS services. MS-01, MS-02 and
+ * MS-03 share one RDS instance with one database and one user for each service (see
+ * infra/scripts/create-service-databases.sh); MS-06 uses DynamoDB. MS-03 asks MS-02 for the
+ * facilities through the internal load balancer.
+ * Web client: Amazon S3. Directory (Samba AD) and n8n: private hosts. SSH: only the bastion.
+ * Kafka, RabbitMQ and OpenSearch: containers on one private host (the Learner Lab does not allow
+ * Amazon MSK or Amazon OpenSearch Service).
+ */
+data "aws_caller_identity" "current" {}
+
+locals {
+  name     = "meditrack-${var.environment}"
+  lab_role = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/LabRole"
+  zone     = "meditrack.local"
+
+  # Origins from which a browser may call the API: the website, its domain and the desktop client
+  cors_origins = join(",", concat(
+    ["http://${module.web.website_endpoint}", "app://meditrack"],
+    var.web_domain == "" ? [] : ["https://${var.web_domain}", "http://${var.web_domain}"],
+  ))
+
+  # The microservices of the environment. A new one is one more entry here and in `settings`
+  services = {
+    ms01 = {
+      repository = "ms01-identity"
+      port       = 8081
+      priority   = 10
+      paths      = ["/api/v1/auth/*", "/.well-known/jwks.json"]
+    }
+    ms06 = {
+      repository = "ms06-notifications"
+      port       = 8086
+      priority   = 20
+      # /internal is used by n8n inside the network; API Gateway does not publish it
+      paths = ["/api/v1/notifications", "/api/v1/notifications/*", "/internal/v1/notices"]
+    }
+    ms02 = {
+      repository = "ms02-facilities"
+      port       = 8082
+      priority   = 30
+      paths      = ["/api/v1/facilities", "/api/v1/facilities/*"]
+    }
+    ms03 = {
+      repository = "ms03-referrals"
+      port       = 8083
+      priority   = 40
+      paths      = ["/api/v1/referrals", "/api/v1/referrals/*"]
+    }
+  }
+
+  public_routes = [
+    "ANY /api/v1/auth/{proxy+}",
+    "GET /.well-known/jwks.json",
+    "ANY /api/v1/notifications",
+    "ANY /api/v1/notifications/{proxy+}",
+    "ANY /api/v1/facilities",
+    "ANY /api/v1/facilities/{proxy+}",
+    "ANY /api/v1/referrals",
+    "ANY /api/v1/referrals/{proxy+}",
+  ]
+
+  settings = {
+    ms01 = {
+      environment = {
+        DB_URL           = "jdbc:postgresql://${module.database.address}:${module.database.port}/${module.database.database_name}"
+        FLYWAY_LOCATIONS = "classpath:db/migration,classpath:db/seed"
+        LDAP_URL         = "ldaps://dc1.${local.zone}:636"
+        # Written by the entry point from the secret of the directory
+        LDAP_CA_CERTIFICATE                   = "/tmp/ldap-ca.crt"
+        REGISTRATION_VERIFICATION_URL         = "${module.api_gateway.endpoint}/api/v1/auth/verify"
+        N8N_WEBHOOK_URL                       = "http://n8n.${local.zone}:5678/webhook/meditrack"
+        MEDITRACK_OUTBOX_WEBHOOK_READ_TIMEOUT = "90s"
+        MEDITRACK_CORS_ALLOWED_ORIGINS        = local.cors_origins
+        # The website and the API are different sites, so the session cookie must travel across them
+        MEDITRACK_SESSION_COOKIE_SAME_SITE = "None"
+      }
+      secrets = {
+        DB_USERNAME             = "${module.database.master_secret_arn}:username::"
+        DB_PASSWORD             = "${module.database.master_secret_arn}:password::"
+        JWT_PRIVATE_KEY         = aws_secretsmanager_secret.this["signing-key"].arn
+        LDAP_CA_PEM             = "${aws_secretsmanager_secret.this["directory"].arn}:ca_certificate::"
+        LDAP_REGISTRAR_PASSWORD = "${aws_secretsmanager_secret.this["directory"].arn}:registrar_password::"
+        N8N_WEBHOOK_TOKEN       = "${aws_secretsmanager_secret.this["automation"].arn}:webhook_token::"
+        N8N_CLIENT_SECRET       = "${aws_secretsmanager_secret.this["automation"].arn}:client_secret::"
+      }
+      entry_point = ["sh", "-c", "printf '%s\\n' \"$LDAP_CA_PEM\" > /tmp/ldap-ca.crt && exec java -jar /app/app.jar"]
+    }
+    ms06 = {
+      environment = {
+        AWS_REGION                     = var.region
+        NOTICES_TABLE                  = module.notifications_table.table_name
+        MS01_JWKS_URI                  = "http://${module.load_balancer.dns_name}/.well-known/jwks.json"
+        MEDITRACK_CORS_ALLOWED_ORIGINS = local.cors_origins
+      }
+      secrets     = {}
+      entry_point = null
+    }
+    ms02 = {
+      environment = {
+        DB_URL = "jdbc:postgresql://${module.database.address}:${module.database.port}/ms02"
+        # The synthetic facilities, like the synthetic accounts of MS-01
+        FLYWAY_LOCATIONS = "classpath:db/migration,classpath:db/seed"
+        MS01_JWKS_URI    = "http://${module.load_balancer.dns_name}/.well-known/jwks.json"
+        # The web client reads the catalog from the browser to show the names of the facilities
+        MEDITRACK_CORS_ALLOWED_ORIGINS = local.cors_origins
+      }
+      secrets = {
+        DB_USERNAME = "${aws_secretsmanager_secret.this["ms02-database"].arn}:username::"
+        DB_PASSWORD = "${aws_secretsmanager_secret.this["ms02-database"].arn}:password::"
+      }
+      entry_point = null
+    }
+    ms03 = {
+      environment = {
+        DB_URL        = "jdbc:postgresql://${module.database.address}:${module.database.port}/ms03"
+        MS01_JWKS_URI = "http://${module.load_balancer.dns_name}/.well-known/jwks.json"
+        # MS-03 asks MS-02 for the facility of every referral through the internal load balancer
+        MS02_BASE_URL                  = "http://${module.load_balancer.dns_name}"
+        MEDITRACK_CORS_ALLOWED_ORIGINS = local.cors_origins
+        # The outbox relay publishes the events to Kafka on the private broker host
+        KAFKA_BOOTSTRAP_SERVERS = "broker.${local.zone}:9092"
+        RECEIPT_WINDOW          = var.receipt_overdue_window
+        # The read model of the queries: OpenSearch on the same private host
+        OPENSEARCH_URL = "http://broker.${local.zone}:9200"
+      }
+      secrets = {
+        DB_USERNAME = "${aws_secretsmanager_secret.this["ms03-database"].arn}:username::"
+        DB_PASSWORD = "${aws_secretsmanager_secret.this["ms03-database"].arn}:password::"
+      }
+      entry_point = null
+    }
+  }
+}
+
+module "network" {
+  source = "../network"
+
+  name                    = local.name
+  vpc_cidr                = var.vpc_cidr
+  availability_zone_count = var.availability_zone_count
+  nat_gateway_count       = var.nat_gateway_count
+}
+
+module "bastion" {
+  source = "../bastion"
+
+  name              = local.name
+  vpc_id            = module.network.vpc_id
+  public_subnet_ids = module.network.public_subnet_ids
+  admin_cidr_blocks = var.admin_cidr_blocks
+  ssh_public_key    = var.ssh_public_key
+  elastic_ip        = var.bastion_elastic_ip
+  instance_count    = var.bastion_instance_count
+}
+
+module "ecr" {
+  source = "../ecr"
+
+  force_delete = !var.protect_data
+}
+
+# Secrets are created empty; the pipeline and the directory host write their values, so no
+# secret is ever in Git or in the Terraform state. ms02-database and ms03-database hold the
+# user name and the password that each of those services uses on the shared RDS instance, and
+# broker the user and the password of RabbitMQ
+resource "aws_secretsmanager_secret" "this" {
+  for_each = toset(["signing-key", "automation", "directory", "ms02-database", "ms03-database", "broker"])
+
+  name                    = "${local.name}/${each.value}"
+  recovery_window_in_days = 0
+}
+
+# One security group per microservice, so the databases and hosts can admit each one by name
+resource "aws_security_group" "task" {
+  for_each = local.services
+
+  name        = "${local.name}-${each.key}-task"
+  description = "Tasks of ${each.key}."
+  vpc_id      = module.network.vpc_id
+
+  tags = { Name = "${local.name}-${each.key}-task" }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "task_from_alb" {
+  for_each = local.services
+
+  security_group_id            = aws_security_group.task[each.key].id
+  description                  = "Requests of the load balancer."
+  referenced_security_group_id = module.load_balancer.security_group_id
+  ip_protocol                  = "tcp"
+  from_port                    = each.value.port
+  to_port                      = each.value.port
+}
+
+resource "aws_vpc_security_group_ingress_rule" "task_from_bastion" {
+  for_each = local.services
+
+  security_group_id            = aws_security_group.task[each.key].id
+  description                  = "Diagnosis through the bastion."
+  referenced_security_group_id = module.bastion.security_group_id
+  ip_protocol                  = "tcp"
+  from_port                    = each.value.port
+  to_port                      = each.value.port
+}
+
+resource "aws_vpc_security_group_egress_rule" "task" {
+  for_each = local.services
+
+  security_group_id = aws_security_group.task[each.key].id
+  description       = "Images, secrets, databases and the other services."
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "-1"
+}
+
+module "database" {
+  source = "../database"
+
+  name       = local.name
+  vpc_id     = module.network.vpc_id
+  subnet_ids = module.network.private_subnet_ids
+  # Each service reaches the database server; what each one may open inside it is decided by its
+  # own user (create-service-databases.sh). The bastion creates the databases and diagnoses
+  client_security_group_ids = {
+    ms01    = aws_security_group.task["ms01"].id
+    ms02    = aws_security_group.task["ms02"].id
+    ms03    = aws_security_group.task["ms03"].id
+    bastion = module.bastion.security_group_id
+  }
+
+  instance_class        = var.database.instance_class
+  allocated_storage     = var.database.allocated_storage
+  multi_az              = var.database.multi_az
+  backup_retention_days = var.database.backup_retention_days
+  skip_final_snapshot   = !var.protect_data
+  deletion_protection   = var.protect_data
+}
+
+module "notifications_table" {
+  source = "../notifications-table"
+
+  table_name             = "${local.name}-notifications"
+  point_in_time_recovery = var.protect_data
+  deletion_protection    = var.protect_data
+}
+
+module "directory_host" {
+  source = "../docker-host"
+
+  name                      = "${local.name}-directory"
+  vpc_id                    = module.network.vpc_id
+  subnet_id                 = module.network.private_subnet_ids[0]
+  instance_type             = var.directory_instance_type
+  key_name                  = module.bastion.key_name
+  bastion_security_group_id = module.bastion.security_group_id
+  service_port              = 636
+  client_security_group_ids = { ms01 = aws_security_group.task["ms01"].id }
+}
+
+module "automation_host" {
+  source = "../docker-host"
+
+  name                      = "${local.name}-n8n"
+  vpc_id                    = module.network.vpc_id
+  subnet_id                 = module.network.private_subnet_ids[1]
+  instance_type             = var.automation_instance_type
+  key_name                  = module.bastion.key_name
+  bastion_security_group_id = module.bastion.security_group_id
+  service_port              = 5678
+  client_security_group_ids = { ms01 = aws_security_group.task["ms01"].id }
+}
+
+# Kafka (events of MS-03), RabbitMQ (work queue of n8n) and OpenSearch (read model of MS-03). One
+# host, no high availability: the size is chosen for the budget of the lab. The port of the module
+# is Kafka; the rules below open the other two only to the service that uses each one
+module "broker_host" {
+  source = "../docker-host"
+
+  name                      = "${local.name}-broker"
+  vpc_id                    = module.network.vpc_id
+  subnet_id                 = module.network.private_subnet_ids[0]
+  instance_type             = var.broker_instance_type
+  key_name                  = module.bastion.key_name
+  bastion_security_group_id = module.bastion.security_group_id
+  service_port              = 9092
+  client_security_group_ids = {
+    ms03 = aws_security_group.task["ms03"].id
+    n8n  = module.automation_host.security_group_id
+  }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "broker" {
+  for_each = {
+    rabbitmq   = { port = 5672, client = module.automation_host.security_group_id, from = "n8n" }
+    opensearch = { port = 9200, client = aws_security_group.task["ms03"].id, from = "ms03" }
+  }
+
+  security_group_id            = module.broker_host.security_group_id
+  description                  = "${each.key} from ${each.value.from}."
+  referenced_security_group_id = each.value.client
+  ip_protocol                  = "tcp"
+  from_port                    = each.value.port
+  to_port                      = each.value.port
+}
+
+# Names inside the network. The certificate of the directory is issued for dc1.meditrack.local
+resource "aws_route53_zone" "internal" {
+  name          = local.zone
+  force_destroy = true
+
+  vpc {
+    vpc_id = module.network.vpc_id
+  }
+}
+
+resource "aws_route53_record" "host" {
+  for_each = {
+    dc1    = module.directory_host.private_ip
+    n8n    = module.automation_host.private_ip
+    broker = module.broker_host.private_ip
+  }
+
+  zone_id = aws_route53_zone.internal.zone_id
+  name    = "${each.key}.${local.zone}"
+  type    = "A"
+  ttl     = 60
+  records = [each.value]
+}
+
+module "load_balancer" {
+  source = "../load-balancer"
+
+  name       = local.name
+  vpc_id     = module.network.vpc_id
+  vpc_cidr   = module.network.vpc_cidr
+  subnet_ids = module.network.private_subnet_ids
+  services   = { for name, service in local.services : name => { port = service.port, priority = service.priority, paths = service.paths } }
+}
+
+module "api_gateway" {
+  source = "../api-gateway"
+
+  name                            = local.name
+  vpc_id                          = module.network.vpc_id
+  subnet_ids                      = module.network.private_subnet_ids
+  listener_arn                    = module.load_balancer.listener_arn
+  load_balancer_security_group_id = module.load_balancer.security_group_id
+  routes                          = toset(local.public_routes)
+  throttling_rate_limit           = var.api_throttling.rate
+  throttling_burst_limit          = var.api_throttling.burst
+  log_retention_days              = var.log_retention_days
+}
+
+module "web" {
+  source = "../static-web"
+
+  bucket_name = var.web_bucket_name
+}
+
+resource "aws_ecs_cluster" "this" {
+  name = local.name
+
+  setting {
+    name  = "containerInsights"
+    value = var.container_insights ? "enabled" : "disabled"
+  }
+}
+
+module "service" {
+  source   = "../ecs-service"
+  for_each = var.deploy_services ? local.services : {}
+
+  name              = "${local.name}-${each.key}"
+  region            = var.region
+  cluster_arn       = aws_ecs_cluster.this.arn
+  cluster_name      = aws_ecs_cluster.this.name
+  role_arn          = local.lab_role
+  subnet_ids        = module.network.private_subnet_ids
+  security_group_id = aws_security_group.task[each.key].id
+
+  container_name = each.value.repository
+  image          = "${module.ecr.repository_urls[each.value.repository]}:${lookup(var.image_tags, each.key, "bootstrap")}"
+  port           = each.value.port
+
+  cpu                  = var.task.cpu
+  memory               = var.task.memory
+  min_count            = var.task.min_count
+  max_count            = var.task.max_count
+  requests_per_task    = var.task.requests_per_minute
+  target_group_arn     = module.load_balancer.target_group_arns[each.key]
+  request_metric_label = "${module.load_balancer.arn_suffix}/${module.load_balancer.target_group_arn_suffixes[each.key]}"
+
+  environment        = local.settings[each.key].environment
+  secrets            = local.settings[each.key].secrets
+  entry_point        = local.settings[each.key].entry_point
+  log_retention_days = var.log_retention_days
+
+  # The target group must be attached to the load balancer before the service uses it
+  depends_on = [module.load_balancer, aws_vpc_security_group_egress_rule.task, aws_route53_record.host]
+}

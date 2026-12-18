@@ -1,0 +1,118 @@
+# Added to compose.yml when MS-02 and MS-03 are in the branch: the same system with the two services
+# of the referral flow, each with its own PostgreSQL, and the Kafka and OpenSearch nodes of MS-03 (one database and one user each; the password is
+# the random one of the run). MS-02 loads the synthetic facilities and MS-03 asks it for them. Both
+# check the tokens of MS-01.
+services:
+  postgres-ms02:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ms02
+      POSTGRES_USER: ms02
+      POSTGRES_PASSWORD: ${CI_DB_PASSWORD:?set CI_DB_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ms02 -d ms02"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  postgres-ms03:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ms03
+      POSTGRES_USER: ms03
+      POSTGRES_PASSWORD: ${CI_DB_PASSWORD:?set CI_DB_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ms03 -d ms03"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  ms02:
+    build: ../../services/ms02-facilities
+    environment:
+      DB_URL: jdbc:postgresql://postgres-ms02:5432/ms02
+      DB_USERNAME: ms02
+      DB_PASSWORD: ${CI_DB_PASSWORD}
+      FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/seed
+      MS01_JWKS_URI: http://ms01:8081/.well-known/jwks.json
+    depends_on:
+      postgres-ms02:
+        condition: service_healthy
+      ms01:
+        condition: service_healthy
+
+  ms03:
+    build: ../../services/ms03-referrals
+    environment:
+      DB_URL: jdbc:postgresql://postgres-ms03:5432/ms03
+      DB_USERNAME: ms03
+      DB_PASSWORD: ${CI_DB_PASSWORD}
+      MS01_JWKS_URI: http://ms01:8081/.well-known/jwks.json
+      MS02_BASE_URL: http://ms02:8082
+      # The relay publishes the events to Kafka and the projector fills OpenSearch: without them every
+      # query of MS-03 answers 503
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      OPENSEARCH_URL: http://opensearch:9200
+    depends_on:
+      postgres-ms03:
+        condition: service_healthy
+      ms01:
+        condition: service_healthy
+      ms02:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      opensearch:
+        condition: service_healthy
+
+  kafka:
+    # One broker in KRaft mode: the events of MS-03 (topic meditrack.referrals.v1) as in deploy/compose
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:19092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:19092 >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 24
+
+  kafka-init:
+    image: apache/kafka:3.9.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists
+        --topic meditrack.referrals.v1 --partitions 3 --replication-factor 1
+        --config retention.ms=604800000
+    restart: "no"
+
+  opensearch:
+    # The read model of MS-03. One node; the security plugin is off because the node is only reachable
+    # inside this test network
+    image: opensearchproject/opensearch:2.17.1
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: -Xms384m -Xmx384m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
