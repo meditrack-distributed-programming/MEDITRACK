@@ -41,6 +41,7 @@ note "web client" "$web"
 system=false
 [[ ${delivered[ms01-identity]} == true && ${delivered[ms06-notifications]} == true && $web == true ]] &&
     has deploy/samba-ad/Dockerfile deploy/ci/compose.yml deploy/ci/compose.directory.yml \
+        deploy/keycloak/realm/meditrack-realm.json deploy/keycloak/verify-realm.sh \
         tests/system/run.sh tests/load/run-load-test.sh \
         tests/stress/run-stress-test.sh && system=true
 note "running system (end-to-end, load and stress tests)" "$system"
