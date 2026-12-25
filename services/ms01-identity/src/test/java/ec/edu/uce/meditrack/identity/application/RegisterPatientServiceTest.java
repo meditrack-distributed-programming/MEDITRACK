@@ -40,6 +40,9 @@ class RegisterPatientServiceTest {
         assertThat(pending.patientId()).matches("PAT-REG-[0-9A-F]{10}");
         assertThat(pending.expiresAt()).isEqualTo(NOW.plus(Duration.ofHours(24)));
         assertThat(directory.passwords).containsEntry("patient.ana", "Synthetic-Pass-2026");
+        // The directory holds the same patient id, and the account waits for the email
+        assertThat(directory.patientIds).containsEntry("patient.ana", pending.patientId());
+        assertThat(directory.enabled).isEmpty();
 
         OutboxEvent event = registrations.events.getFirst();
         assertThat(event.type()).isEqualTo(OutboxEvent.PATIENT_REGISTERED);

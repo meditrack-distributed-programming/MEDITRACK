@@ -69,8 +69,9 @@ class UseCaseConfiguration {
     }
 
     @Bean
-    VerifyEmailUseCase verifyEmailUseCase(RegistrationRepositoryPort registrations) {
-        return new VerifyEmailService(registrations, Clock.systemUTC());
+    VerifyEmailUseCase verifyEmailUseCase(DirectoryProvisioningPort directory,
+            RegistrationRepositoryPort registrations) {
+        return new VerifyEmailService(directory, registrations, Clock.systemUTC());
     }
 
     @Bean

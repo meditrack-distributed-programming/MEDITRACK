@@ -48,14 +48,15 @@ public class RegisterPatientService implements RegisterPatientUseCase {
         if (registrations.usernameExists(registration.username())) {
             throw new UsernameTakenException();
         }
-        UUID directoryId = directory.createPatient(registration.username(), registration.password(),
-                registration.givenName(), registration.surname());
+        // The patient id is written in the directory, which is the source the tokens are built from
+        String patientId = newPatientId();
+        UUID directoryId = directory.createPatient(registration, patientId);
 
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         String token = tokens.newToken();
         Instant expiresAt = now.plus(linkLifetime);
         PendingPatient patient = new PendingPatient(
-                UUID.randomUUID(), registration.username(), directoryId, newPatientId(),
+                UUID.randomUUID(), registration.username(), directoryId, patientId,
                 registration.email(), VerificationTokens.hash(token), expiresAt);
         OutboxEvent registered = OutboxEvent.create(OutboxEvent.PATIENT_REGISTERED,
                 patient.accountId(),

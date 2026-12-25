@@ -3,6 +3,7 @@ package ec.edu.uce.meditrack.identity.adapters.ldap;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ec.edu.uce.meditrack.identity.domain.DirectoryUnavailableException;
+import ec.edu.uce.meditrack.identity.domain.PatientRegistration;
 import ec.edu.uce.meditrack.identity.domain.UsernameTakenException;
 import ec.edu.uce.meditrack.identity.domain.WeakPasswordException;
 import ec.edu.uce.meditrack.identity.ports.out.DirectoryProvisioningPort;
@@ -54,7 +55,8 @@ class ResilientProvisioningPortTest {
         directory.outcome = outcome;
         for (int i = 0; i < times; i++) {
             try {
-                port.createPatient("patient." + i, "Secret-123");
+                port.createPatient(new PatientRegistration(
+                        "patient." + i, "Secret-123", "patient" + i + "@example.com"), "PAT-" + i);
             } catch (DirectoryUnavailableException | UsernameTakenException
                     | WeakPasswordException expected) {
                 // The test checks the state of the breaker, not each answer
@@ -73,17 +75,11 @@ class ResilientProvisioningPortTest {
         private final List<String> deleted = new ArrayList<>();
 
         @Override
-        public UUID createPatient(String username, String password) {
-            return createPatient(username, password, "", "");
-        }
-
-        @Override
-        public UUID createPatient(String username, String password, String givenName,
-                String surname) {
+        public UUID createPatient(PatientRegistration registration, String patientId) {
             calls++;
             return switch (outcome) {
                 case SUCCESS -> {
-                    created.add(username + " " + givenName + " " + surname);
+                    created.add(registration.username() + " " + patientId);
                     yield UUID.randomUUID();
                 }
                 case NAME_TAKEN -> throw new UsernameTakenException();
@@ -91,6 +87,11 @@ class ResilientProvisioningPortTest {
                 case UNAVAILABLE -> throw new DirectoryUnavailableException(
                         new IllegalStateException("connection refused"));
             };
+        }
+
+        @Override
+        public void enablePatient(String username) {
+            // Not used by these tests
         }
 
         @Override

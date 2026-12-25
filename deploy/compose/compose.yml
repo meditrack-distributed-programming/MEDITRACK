@@ -13,6 +13,8 @@ services:
       SAMBA_DOMAIN: ${SAMBA_DOMAIN:-MEDITRACK}
       # Left empty, a random password is generated on the first start
       SAMBA_ADMIN_PASSWORD: ${SAMBA_ADMIN_PASSWORD:-}
+      # Each synthetic user gets its own fixed password derived from it; left empty, they keep random ones
+      SYNTHETIC_USERS_SECRET: ${SYNTHETIC_USERS_SECRET:-}
     ports:
       # LDAPS only, reachable from this computer and not from the network
       - "127.0.0.1:${LDAPS_PORT:-636}:636"
