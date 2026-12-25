@@ -4,11 +4,22 @@ set -euo pipefail
 source /opt/meditrack/lib.sh
 
 readonly PASSWORDS_FILE="$SECRETS_DIR/synthetic-users.csv"
+readonly KEYCLOAK_PASSWORD_FILE="$SECRETS_DIR/keycloak-reader-password"
 readonly BASE_DN="OU=MediTrack,DC=${DNS_DOMAIN//./,DC=}"
+readonly GROUPS_DN="OU=Groups,$BASE_DN"
 failures=0
 
 password_of() {
     awk -F, -v user="$1" '$1 == user { print $2 }' "$PASSWORDS_FILE"
+}
+
+# change_description <bind user> <password>: tries to change the description of physician01
+change_description() {
+    local dn
+    dn="$(ldaps ldapsearch -LLL -D "$1" -w "$2" -b "$BASE_DN" "(sAMAccountName=physician01)" dn \
+        | sed -n 's/^dn: //p')"
+    printf 'dn: %s\nchangetype: modify\nreplace: description\ndescription: changed\n' "$dn" \
+        | ldaps ldapmodify -D "$1" -w "$2"
 }
 
 # check <expected: accepted|rejected> <description> <command...>
@@ -49,10 +60,26 @@ check rejected "Password sent without TLS" \
     ldapwhoami -x -o nettimeout=3 -H ldap://localhost:389 \
     -D "physician01@$DNS_DOMAIN" -w "$(password_of physician01)"
 
-count 6 "Role organizational units" "(&(objectClass=organizationalUnit)(!(ou=MediTrack)))"
+count 6 "Role organizational units" \
+    "(&(objectClass=organizationalUnit)(!(ou=MediTrack))(!(ou=Groups)))"
 count 24 "Synthetic users" "(objectClass=user)"
 count 3 "Disabled users" \
     "(&(objectClass=user)(userAccountControl:1.2.840.113556.1.4.803:=2))"
+
+# The directory is the only source of the people (US-55)
+count 6 "Role groups" "(objectClass=group)"
+count 1 "Physician in its role group with its facility" \
+    "(&(sAMAccountName=physician01)(department=center-a)(memberOf=CN=ORIGINATING_PHYSICIAN,$GROUPS_DN))"
+count 1 "Patient in its role group with its patient id" \
+    "(&(sAMAccountName=patient01)(employeeNumber=PAT-SYN-0001)(memberOf=CN=PATIENT,$GROUPS_DN))"
+count 23 "Synthetic users with a role" "(&(objectClass=user)(memberOf=*))"
+
+# The account of Keycloak reads the directory and cannot change it
+check accepted "Keycloak account reads the directory" \
+    ldaps ldapsearch -LLL -D "svc-keycloak@$DNS_DOMAIN" -w "$(cat "$KEYCLOAK_PASSWORD_FILE")" \
+    -b "$BASE_DN" "(sAMAccountName=physician01)" dn
+check rejected "Keycloak account changes a user" \
+    change_description "svc-keycloak@$DNS_DOMAIN" "$(cat "$KEYCLOAK_PASSWORD_FILE")"
 
 if ((failures > 0)); then
     echo "$failures check(s) failed"
