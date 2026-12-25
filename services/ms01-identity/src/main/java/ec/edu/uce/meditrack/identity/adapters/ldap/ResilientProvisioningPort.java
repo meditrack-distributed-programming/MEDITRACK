@@ -1,6 +1,7 @@
 package ec.edu.uce.meditrack.identity.adapters.ldap;
 
 import ec.edu.uce.meditrack.identity.domain.DirectoryUnavailableException;
+import ec.edu.uce.meditrack.identity.domain.PatientRegistration;
 import ec.edu.uce.meditrack.identity.domain.UsernameTakenException;
 import ec.edu.uce.meditrack.identity.domain.WeakPasswordException;
 import ec.edu.uce.meditrack.identity.ports.out.DirectoryProvisioningPort;
@@ -44,13 +45,16 @@ final class ResilientProvisioningPort implements DirectoryProvisioningPort {
     }
 
     @Override
-    public UUID createPatient(String username, String password) {
-        return guarded(() -> directory.createPatient(username, password));
+    public UUID createPatient(PatientRegistration registration, String patientId) {
+        return guarded(() -> directory.createPatient(registration, patientId));
     }
 
     @Override
-    public UUID createPatient(String username, String password, String givenName, String surname) {
-        return guarded(() -> directory.createPatient(username, password, givenName, surname));
+    public void enablePatient(String username) {
+        guarded(() -> {
+            directory.enablePatient(username);
+            return null;
+        });
     }
 
     @Override
@@ -58,9 +62,9 @@ final class ResilientProvisioningPort implements DirectoryProvisioningPort {
         directory.deletePatient(username);
     }
 
-    private UUID guarded(Supplier<UUID> creation) {
+    private <T> T guarded(Supplier<T> call) {
         try {
-            return breaker.executeSupplier(creation);
+            return breaker.executeSupplier(call);
         } catch (CallNotPermittedException e) {
             throw new DirectoryUnavailableException(e);
         }

@@ -27,7 +27,9 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.naming.Context;
+import javax.naming.NamingException;
 import javax.naming.NoPermissionException;
+import javax.naming.directory.Attributes;
 import javax.naming.directory.BasicAttribute;
 import javax.naming.directory.BasicAttributes;
 import javax.naming.directory.InitialDirContext;
@@ -68,6 +70,12 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 class RegistrationFlowIntegrationTest {
 
     private static final String PASSWORD = "Synthetic-Pass-2026";
+    private static final String PATIENTS_OU = "OU=Patients,OU=MediTrack,DC=meditrack,DC=local";
+    private static final String PATIENT_GROUP =
+            "CN=PATIENT,OU=Groups,OU=MediTrack,DC=meditrack,DC=local";
+    // userAccountControl of a normal account, and of the same account disabled
+    private static final String NORMAL_ACCOUNT = "512";
+    private static final String DISABLED_ACCOUNT = "514";
     private static final String WEBHOOK_TOKEN = "test-" + UUID.randomUUID();
 
     @Container
@@ -130,8 +138,15 @@ class RegistrationFlowIntegrationTest {
                 .andExpect(jsonPath("$.username").value(username))
                 .andExpect(jsonPath("$.status").value("PENDING_VERIFICATION"));
 
-        // Pending: the directory accepts the password, MediTrack does not let the account in yet
+        // Pending: the directory keeps the account disabled, so it cannot sign in yet
         signIn(username, PASSWORD).andExpect(status().isUnauthorized());
+
+        // The directory holds the whole patient (US-55): email, patient id and the patient group
+        Attributes pending = directoryAccount(username);
+        assertThat(pending.get("userAccountControl").get()).isEqualTo(DISABLED_ACCOUNT);
+        assertThat(pending.get("mail").get()).isEqualTo(username + "@example.com");
+        assertThat((String) pending.get("employeeNumber").get()).startsWith("PAT-REG-");
+        assertThat(pending.get("memberOf").get()).isEqualTo(PATIENT_GROUP);
 
         assertThat(relay.relayDue()).isEqualTo(1);
         String registered = RECEIVED.getFirst();
@@ -155,6 +170,11 @@ class RegistrationFlowIntegrationTest {
         assertThat(claims.getStringListClaim("roles")).containsExactly("PATIENT");
         assertThat(claims.getStringClaim("patient_id")).startsWith("PAT-REG-");
         assertThat(claims.getClaim("facility_id")).isNull();
+
+        // The verification enabled the directory account, which keeps the same patient id
+        Attributes active = directoryAccount(username);
+        assertThat(active.get("userAccountControl").get()).isEqualTo(NORMAL_ACCOUNT);
+        assertThat(active.get("employeeNumber").get()).isEqualTo(claims.getStringClaim("patient_id"));
 
         // The activation event reaches n8n, with the subject of the tokens of the patient
         assertThat(relay.relayDue()).isEqualTo(1);
@@ -230,6 +250,17 @@ class RegistrationFlowIntegrationTest {
         return mockMvc.perform(post("/api/v1/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"));
+    }
+
+    /** The directory account of a patient, read with the registration account. */
+    private static Attributes directoryAccount(String username) throws NamingException {
+        InitialDirContext registrar = new InitialDirContext(registrarEnvironment());
+        try {
+            return registrar.getAttributes("CN=" + username + "," + PATIENTS_OU,
+                    new String[] {"userAccountControl", "mail", "employeeNumber", "memberOf"});
+        } finally {
+            registrar.close();
+        }
     }
 
     private static String newUsername() {

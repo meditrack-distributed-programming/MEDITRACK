@@ -172,14 +172,17 @@ role can be obtained this way: staff accounts are created by an administrator in
 
 ```text
 POST /api/v1/auth/register  {"username", "password", "email"}
-  1. MS-01 creates the user in OU=Patients over LDAPS, signed in as svc-register
-     (created disabled, password set, then enabled; a refused password leaves nothing)
+  1. MS-01 creates the user in OU=Patients over LDAPS, signed in as svc-register:
+     disabled, with its email, its patient_id (employeeNumber) and membership of
+     the PATIENT group; a refused password or a failed step leaves nothing
   2. One PostgreSQL transaction: PENDING account + PATIENT role + patient_id
      + SHA-256 of the verification token + outbox event PatientRegistered
      (if it fails, the directory user is deleted again)
   3. The outbox relay sends PatientRegistered to the n8n webhook, which emails the link
 GET /api/v1/auth/verify?token=...
-  4. The account becomes ACTIVE and the event PatientActivated is stored in the outbox
+  4. The directory user is enabled, then the account becomes ACTIVE and the event
+     PatientActivated is stored in the outbox (if the directory fails, the link
+     stays valid and can be opened again)
   5. n8n sends the welcome email and creates the welcome notice in MS-06
 POST /api/v1/auth/login  works from now on; before step 4 it answers 401
 ```
