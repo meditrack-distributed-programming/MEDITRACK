@@ -9,6 +9,8 @@
 #   VERIFY_PHYSICIAN_PASSWORD password of physician01; by default read from the local Samba AD
 #   VERIFY_N8N_SECRET         secret of meditrack-n8n; by default read from build/keycloak
 #   VERIFY_PHYSICIAN_GUID     objectGUID of physician01; by default read from the local Samba AD
+#   VERIFY_API_URL            optional; when given, the token of physician01 is also sent to
+#                             MS-02, MS-03 and MS-06 behind this address (the web client)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export MSYS_NO_PATHCONV=1
@@ -77,6 +79,7 @@ if [[ -n "$code" ]]; then
     token="$(access_token "$(curl -s "$OIDC/token" -d grant_type=authorization_code \
         -d client_id=meditrack-web -d "code=$code" -d "redirect_uri=$REDIRECT" -d "code_verifier=$verifier")")"
 fi
+person_token="$token"
 if [[ -n "$token" ]]; then
     c="$(claims "$token")"
     echo "claims: $(claim "$c" '({iss: c.iss, aud: c.aud, sub: c.sub, preferred_username: c.preferred_username,
@@ -115,6 +118,14 @@ if [[ -z "$(authorization_code physician01 "wrong-$(openssl rand -hex 8)")" ]]; 
     result PASS "no authorization code for a wrong password"
 else
     result FAIL "a wrong password received an authorization code"
+fi
+
+if [[ -n "${VERIFY_API_URL:-}" ]]; then
+    echo "== 4. The services accept the token of Keycloak"
+    for path in /api/v1/facilities /api/v1/referrals /api/v1/notifications; do
+        status="$(curl -s -o /dev/null -w '%{http_code}' -m 20 -H "Authorization: Bearer $person_token" "$VERIFY_API_URL$path")"
+        [[ "$status" == 200 ]] && result PASS "GET $path answers 200" || result FAIL "GET $path answers $status"
+    done
 fi
 
 echo

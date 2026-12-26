@@ -60,6 +60,8 @@ No `.env` file is needed. To change a default, copy `.env.example` to `.env`. Th
 
 Keycloak and its database belong to the profile `keycloak`, so the command above does not start them. Start them with `bash deploy/keycloak/start-local.sh`, which passes them the certificate of the directory and the password of `svc-keycloak`, and check them with `bash deploy/keycloak/verify-realm.sh`. See [deploy/keycloak](../keycloak/README.md).
 
+MS-02 and MS-03 accept the tokens of Keycloak next to those of MS-01 (US-58): they download its keys from `http://keycloak:8080` and expect the issuer `http://localhost:8180/realms/meditrack` (`KEYCLOAK_URL` changes it). Without Keycloak running they keep accepting the tokens of MS-01.
+
 ## Message brokers and OpenSearch
 
 Kafka carries the events of MS-03 (outbox relay, topic `meditrack.referrals.v1`, key = referral id). RabbitMQ is the work queue between the two n8n workflows: the queue `meditrack.referrals.delivery.work`, retry queues of 10, 30 and 90 seconds that send the job back to the work queue when their time ends, and a dead-letter queue `.dlq`. The alert of an overdue referral is one more event on the same Kafka topic. OpenSearch holds the read model of the referrals.

@@ -68,5 +68,6 @@ bash deploy/keycloak/verify-realm.sh
 1. `physician01` signs in like a browser (authorization code + PKCE) and its token has `roles`, `facility_id`, `aud=meditrack-api` and lasts 15 minutes; its `sub` is the `objectGUID` of `physician01` in the directory.
 2. `meditrack-n8n` gets a token with `sub=service:n8n` and its three scopes that lasts 5 minutes.
 3. A wrong password receives no authorization code.
+4. Only when `VERIFY_API_URL` is given (the address of the web client): the token of `physician01` is sent to MS-02 (`/api/v1/facilities`), MS-03 (`/api/v1/referrals`) and MS-06 (`/api/v1/notifications`), and each answers 200.
 
-It ends with `All checks passed`. In the pipeline, [`tests/system/run.sh`](../../tests/system/run.sh) runs it against Keycloak of [deploy/ci](../ci/compose.directory.yml) on port 18180.
+It ends with `All checks passed`. In the pipeline, [`tests/system/run.sh`](../../tests/system/run.sh) runs it against Keycloak of [deploy/ci](../ci/compose.directory.yml) on port 18180, with check 4 through the web client on port 18080.
