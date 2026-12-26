@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectAccessible, expectNoSidewaysScroll } from './accessibility.ts'
+import { fakeKeycloak } from './keycloak.ts'
 
 // Usability of the screens reachable without an account, on a computer and on a phone
 
@@ -23,15 +24,12 @@ for (const [name, open] of Object.entries(screens)) {
   })
 }
 
-test('the sign-in form works with the keyboard only', async ({ page }) => {
+test('the sign-in works with the keyboard only', async ({ page }) => {
+  await fakeKeycloak(page, 'no-token-needed')
   await page.goto('/')
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await page.getByLabel('Username').focus()
-  await page.keyboard.type('patient01')
-  await page.keyboard.press('Tab')
-  await expect(page.getByLabel('Password', { exact: true })).toBeFocused()
-  // Submitting empty fields explains what is missing instead of failing silently
-  await page.getByLabel('Username').fill('')
-  await page.getByLabel('Username').press('Enter')
-  await expect(page.getByText('This field is required').first()).toBeVisible()
+  // The only control of the screen is the button that opens the page of Keycloak
+  await page.getByRole('button', { name: 'Sign in' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/realms\/meditrack\/protocol\/openid-connect\/auth\?/)
 })

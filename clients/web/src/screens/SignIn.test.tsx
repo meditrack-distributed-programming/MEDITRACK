@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIn, stubFetch, tokenWith } from '../test/helpers'
 import { SignIn } from './SignIn'
 
@@ -16,7 +16,14 @@ async function signInAs(username: string, password: string) {
   await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 }
 
-describe('sign-in screen', () => {
+// The form is used by desktop and mobile until they move to Keycloak (MED-332, MED-333); the browser
+// leaves for the Keycloak page instead (oidc.test.ts)
+describe('sign-in screen of the desktop and mobile apps', () => {
+  beforeEach(() => {
+    const store = { save: vi.fn(async () => {}), load: vi.fn(async () => null), clear: vi.fn(async () => {}) }
+    vi.stubGlobal('meditrackSession', store)
+  })
+
   it('asks for both fields without calling the service', async () => {
     const fetch = stubFetch()
     renderSignIn()

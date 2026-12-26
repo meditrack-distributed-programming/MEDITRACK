@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { fillKeycloakForm } from '../ui/keycloak.ts'
 
 // The administrator changes the catalog of MS-02 with the real system, and a physician sees the
 // change among the destinations of a new referral. Nothing is faked. tests/system/run.sh gives the
@@ -14,16 +15,17 @@ const passwords = {
 async function signIn(page: Page, username: keyof typeof passwords, firstHeading: string) {
   await page.goto('/')
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await page.getByLabel('Username').fill(username)
-  await page.getByLabel('Password', { exact: true }).fill(passwords[username])
+  // The web client sends the person to the sign-in page of Keycloak, which checks the directory
   await page.getByRole('button', { name: 'Sign in' }).click()
+  await fillKeycloakForm(page, username, passwords[username])
   await expect(page.getByRole('heading', { level: 1, name: firstHeading })).toBeVisible()
 }
 
 async function signOut(page: Page) {
   await page.getByRole('button', { name: 'Sign out' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Sign out' }).click()
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  // Keycloak closes its session too and sends the person back to the home screen
+  await expect(page.getByRole('heading', { name: 'Track medical referrals with confidence' })).toBeVisible()
 }
 
 async function openFacility(page: Page, name: string) {

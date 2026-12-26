@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { refreshSession, signOut } from './api'
+import { refreshSession, restoreSession, signOut } from './api'
 import { LanguageProvider } from './i18n'
 import { canSeeFacilities } from './facilities/permissions'
 import { CheckEmail } from './screens/CheckEmail'
@@ -31,7 +31,7 @@ const RENEW_BEFORE_MS = 60_000
 
 function Screens() {
   const [screen, setScreen] = useState<Screen>('home')
-  // The access token stays in memory; after a reload the session cookie of MS-01 brings it back
+  // The access token stays in memory; after a reload the open Keycloak session brings it back
   const [session, setSession] = useState<Session | null>(null)
   const [restoring, setRestoring] = useState(true)
   const [expired, setExpired] = useState(false)
@@ -44,17 +44,19 @@ function Screens() {
     setScreen('signin')
   }, [])
 
-  // A new token from the session cookie; without a valid session the person signs in again
+  // A new token from the refresh token; without a valid session the person signs in again
   const renew = useCallback(() => {
     refreshSession()
       .then(({ token, username, expiresIn }) => setSession(createSession(token, username, expiresIn)))
       .catch(expire)
   }, [expire])
 
+  // Finishes a sign-in coming back from Keycloak, or restores the session after a reload
   useEffect(() => {
-    refreshSession()
-      .then(({ token, username, expiresIn }) => {
-        const restored = createSession(token, username, expiresIn)
+    restoreSession()
+      .then((found) => {
+        if (!found) return
+        const restored = createSession(found.token, found.username, found.expiresIn)
         setSession(restored)
         setView(firstView(restored))
         setScreen('app')

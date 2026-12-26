@@ -1,4 +1,4 @@
-/** The signed-in person. It lives in memory only: never in storage, the address or the logs; after a reload the HttpOnly session cookie of MS-01 (or, in the desktop and mobile apps, the token in the secure storage of the device) restores it. */
+/** The signed-in person. It lives in memory only: never in storage, the address or the logs; after a reload the open Keycloak session (or, in the desktop and mobile apps, the token in the secure storage of the device) restores it. */
 export interface Session {
   token: string
   username: string
@@ -12,7 +12,10 @@ export interface Session {
   expiresAt: number
 }
 
-/** Reads the roles and the name from the token. The signature is checked by the services. */
+/**
+ * Reads the roles and the name from the token. The signature is checked by the services.
+ * A Keycloak token carries the username (preferred_username); it wins over the given one.
+ */
 export function createSession(token: string, username: string, expiresIn: number): Session {
   let roles: string[] = []
   let name: string | null = null
@@ -27,11 +30,13 @@ export function createSession(token: string, username: string, expiresIn: number
       name?: unknown
       facility_id?: unknown
       patient_id?: unknown
+      preferred_username?: unknown
     }
     if (Array.isArray(claims.roles)) roles = claims.roles.map(String)
     if (typeof claims.name === 'string' && claims.name.trim()) name = claims.name.trim()
     if (typeof claims.facility_id === 'string') facilityId = claims.facility_id
     if (typeof claims.patient_id === 'string') patientId = claims.patient_id
+    if (typeof claims.preferred_username === 'string') username = claims.preferred_username
   } catch {
     // A token that cannot be read still works against the services
   }

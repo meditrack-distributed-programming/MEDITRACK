@@ -1,8 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectAccessible, expectNoSidewaysScroll } from './accessibility.ts'
+import { fakeKeycloak, signIn } from './keycloak.ts'
 
 // The referral screens of a physician, answered by the test itself: the whole flow with the real
-// services is in e2e-system. Here the page is checked for accessibility and for fitting the window.
+// services is an end-to-end test in e2e/. Here the page is checked for accessibility and for
+// fitting the window.
 
 test.use({ contextOptions: { reducedMotion: 'reduce' } })
 
@@ -54,8 +56,7 @@ const activeFacilities = [
 ]
 
 async function signInAsPhysician(page: Page) {
-  await page.route('**/api/v1/auth/login', (route) =>
-    route.fulfill({ status: 200, json: { access_token: token, token_type: 'Bearer', expires_in: 900 } }))
+  await fakeKeycloak(page, token)
   await page.route('**/api/v1/facilities**', (route) =>
     route.fulfill({ status: 200, json: { items: route.request().url().includes('active=true') ? activeFacilities : [] } }))
   await page.route('**/api/v1/referrals/search**', (route) =>
@@ -63,10 +64,7 @@ async function signInAsPhysician(page: Page) {
   await page.route(`**/api/v1/referrals/${referral.id}`, (route) => route.fulfill({ status: 200, json: detail }))
 
   await page.goto('/')
-  await page.getByRole('button', { name: 'Sign in' }).click()
-  await page.getByLabel('Username').fill('physician01')
-  await page.getByLabel('Password', { exact: true }).fill('Synthetic-Pass-2026')
-  await page.getByRole('button', { name: 'Sign in' }).click()
+  await signIn(page, 'physician01')
   await expect(page.getByRole('heading', { name: 'My referrals' })).toBeVisible()
 }
 

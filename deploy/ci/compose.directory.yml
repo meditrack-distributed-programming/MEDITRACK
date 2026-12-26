@@ -51,11 +51,15 @@ services:
       KC_HTTP_ENABLED: "true"
       KC_LDAP_BIND_PASSWORD: ${CI_KEYCLOAK_READER_PASSWORD:-}
       KC_N8N_CLIENT_SECRET: ${CI_CLIENT_SECRET:-}
+      # The web client of this system: the realm accepts its return addresses (US-59)
+      KC_WEB_URL: http://localhost:18080
       JAVA_OPTS_KC_HEAP: -Xms256m -Xmx512m
     ports:
       - "127.0.0.1:18180:8080"
     volumes:
       - ../keycloak/realm:/opt/keycloak/data/import:ro
+      # The MediTrack design of the sign-in page (T59.6)
+      - ../keycloak/themes/meditrack:/opt/keycloak/themes/meditrack:ro
       - ${CI_CA_FILE:-./ca.crt}:/opt/keycloak/conf/truststores/directory-ca.crt:ro
     healthcheck:
       # Healthy only when the realm answers: /health/ready is UP before the import has finished
@@ -80,6 +84,10 @@ services:
       - "127.0.0.1:18086:8086"
 
   web:
+    build:
+      args:
+        # The browser of the tests opens the sign-in page of Keycloak at this address
+        VITE_KEYCLOAK_URL: http://localhost:18180
     ports:
       - "127.0.0.1:18080:80"
 

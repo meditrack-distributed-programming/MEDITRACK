@@ -1,5 +1,6 @@
 import { identityUrl, notificationsUrl } from './config'
 import { secureSession } from './nativeSession'
+import { CLIENT_ID, readAnswer, realmUrl, redirectUri, signInUrl, signOutUrl } from './oidc'
 
 /** A failed call. Status 0 means the service could not be reached. */
 export class ApiError extends Error {
@@ -57,72 +58,146 @@ export const bearer = (token: string) => ({ Authorization: `Bearer ${token}` })
 interface TokenBody {
   access_token: string
   expires_in: number
-  username: string
-  // Only for desktop and mobile apps; the browser gets the session in a cookie
+  // MS-01 sends the username; Keycloak puts it in the token (claim preferred_username)
+  username?: string
+  // The browser gets it from Keycloak; desktop and mobile from MS-01
   refresh_token?: string
+  // Only Keycloak: needed to close its session
+  id_token?: string
 }
 
-// The session cookie is HttpOnly: the browser keeps and sends it, this code never sees it. The
-// body is an empty JSON object because through AWS a request without a content type reaches MS-01
-// as a form, which it refuses (415) before reading the cookie
-const withSessionCookie: RequestInit = { credentials: 'include', headers: json, body: '{}' }
+export interface Renewed {
+  token: string
+  expiresIn: number
+  username: string
+}
+
+const renewed = (body: TokenBody): Renewed => ({
+  token: body.access_token,
+  expiresIn: body.expires_in,
+  username: body.username ?? '',
+})
+
+/** The browser signs in on the Keycloak page; desktop and mobile still use MS-01 (MED-332, MED-333). */
+export const signsInWithKeycloak = () => secureSession() === null
+
+// ---- Browser: Keycloak ----------------------------------------------------------------------
+
+// The Keycloak tokens of the browser stay in memory only. After a reload the open session of
+// Keycloak brings them back without asking for the password again (silent sign-in).
+let keycloak: { refreshToken: string | null; idToken: string | null } | null = null
+
+// Tells a reload that the person was signed in, so a silent sign-in is worth trying. No token here.
+const SIGNED_IN_KEY = 'meditrack.signed_in'
+
+/** Leaves for the Keycloak sign-in page. With silent, Keycloak returns at once without a page. */
+export async function startSignIn(silent = false, language?: string) {
+  window.location.assign(await signInUrl(silent, language))
+}
+
+async function keycloakTokens(fields: Record<string, string>) {
+  const body = await call<TokenBody>(`${realmUrl}/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: CLIENT_ID, ...fields }),
+  })
+  keycloak = { refreshToken: body.refresh_token ?? null, idToken: body.id_token ?? keycloak?.idToken ?? null }
+  return renewed(body)
+}
+
+/**
+ * Called when the web client opens. It finishes a sign-in that comes back from Keycloak, or tries
+ * a silent one after a reload. Null means there is no session and the home screen is shown.
+ */
+async function restoreInBrowser(): Promise<Renewed | null> {
+  const answer = readAnswer(new URL(window.location.href))
+  if (answer.kind !== 'none') {
+    // The code works once and must not stay in the address or in the history
+    window.history.replaceState(null, '', redirectUri())
+  }
+  if (answer.kind === 'code') {
+    const session = await keycloakTokens({
+      grant_type: 'authorization_code',
+      code: answer.code,
+      redirect_uri: redirectUri(),
+      code_verifier: answer.verifier,
+    })
+    sessionStorage.setItem(SIGNED_IN_KEY, 'yes')
+    return session
+  }
+  if (answer.kind === 'refused') {
+    // For example login_required after a silent try: the Keycloak session is over
+    sessionStorage.removeItem(SIGNED_IN_KEY)
+    return null
+  }
+  if (sessionStorage.getItem(SIGNED_IN_KEY)) {
+    await startSignIn(true)
+    // The page is leaving for Keycloak: nothing is shown until it comes back
+    return new Promise<never>(() => {})
+  }
+  return null
+}
+
+// ---- Desktop and mobile: MS-01 ----------------------------------------------------------------
 
 // Desktop and mobile cannot use the cookie: MS-01 answers them with the session token in the body,
 // and they keep it in the secure storage of the device
 const nativeClient = { 'X-MediTrack-Client': 'native' }
 const sessionBody = (refreshToken: string) => JSON.stringify({ refresh_token: refreshToken })
 
+/** Desktop and mobile only: the password goes to MS-01 until they move to Keycloak. */
 export async function signIn(username: string, password: string) {
   const store = secureSession()
+  if (!store) throw new Error('The browser signs in on the Keycloak page')
   const body = await call<TokenBody>(`${identityUrl}/api/v1/auth/login`, {
-    ...(store ? {} : withSessionCookie),
     method: 'POST',
-    headers: store ? { ...json, ...nativeClient } : json,
+    headers: { ...json, ...nativeClient },
     body: JSON.stringify({ username, password }),
   })
-  if (store && body.refresh_token) await store.save(body.refresh_token)
+  if (body.refresh_token) await store.save(body.refresh_token)
   return { token: body.access_token, expiresIn: body.expires_in }
 }
 
-interface Renewed {
-  token: string
-  expiresIn: number
-  username: string
+async function renewOnDevice(): Promise<Renewed> {
+  const store = secureSession()
+  const refreshToken = await store?.load()
+  // Nothing saved on this device: the person has to sign in
+  if (!store || !refreshToken) throw new ApiError(401)
+  let body: TokenBody
+  try {
+    body = await call<TokenBody>(`${identityUrl}/api/v1/auth/refresh`, {
+      method: 'POST',
+      headers: { ...json, ...nativeClient },
+      body: sessionBody(refreshToken),
+    })
+  } catch (error) {
+    // A token that MS-01 refuses is of no use any more
+    if (error instanceof ApiError && error.status === 401) await store.clear()
+    throw error
+  }
+  // Each session token works once: the new one replaces the old one
+  if (body.refresh_token) await store.save(body.refresh_token)
+  return renewed(body)
 }
 
+// ---- Both -------------------------------------------------------------------------------------
+
 async function renew(): Promise<Renewed> {
-  const store = secureSession()
-  let body: TokenBody
-  if (!store) {
-    body = await call<TokenBody>(`${identityUrl}/api/v1/auth/refresh`, {
-      ...withSessionCookie,
-      method: 'POST',
-    })
-  } else {
-    const refreshToken = await store.load()
-    // Nothing saved on this device: the person has to sign in
-    if (!refreshToken) throw new ApiError(401)
-    try {
-      body = await call<TokenBody>(`${identityUrl}/api/v1/auth/refresh`, {
-        method: 'POST',
-        headers: { ...json, ...nativeClient },
-        body: sessionBody(refreshToken),
-      })
-    } catch (error) {
-      // A token that MS-01 refuses is of no use any more
-      if (error instanceof ApiError && error.status === 401) await store.clear()
-      throw error
-    }
-    // Each session token works once: the new one replaces the old one
-    if (body.refresh_token) await store.save(body.refresh_token)
+  if (!signsInWithKeycloak()) return renewOnDevice()
+  if (!keycloak?.refreshToken) throw new ApiError(401)
+  try {
+    return await keycloakTokens({ grant_type: 'refresh_token', refresh_token: keycloak.refreshToken })
+  } catch (error) {
+    // Keycloak answers 400 invalid_grant when its session is over
+    if (error instanceof ApiError && error.status === 400) throw new ApiError(401)
+    throw error
   }
-  return { token: body.access_token, expiresIn: body.expires_in, username: body.username }
 }
 
 // One renewal at a time: a session token sent twice looks like a stolen one and closes the session
 let renewing: Promise<Renewed> | null = null
 
-/** A new access token from the saved session, after a reload or before the token expires. */
+/** A new access token before the current one expires. */
 export function refreshSession() {
   renewing ??= renew().finally(() => {
     renewing = null
@@ -130,17 +205,31 @@ export function refreshSession() {
   return renewing
 }
 
-/** Closes the session in MS-01; the person is signed out here even if MS-01 cannot be reached. */
+// Once per page load: the code of Keycloak works only once, and React may run the start-up twice
+let restoring: Promise<Renewed | null> | null = null
+
+/** The session after the app opens: from Keycloak in the browser, from the device storage otherwise. */
+export function restoreSession(): Promise<Renewed | null> {
+  if (!signsInWithKeycloak()) return refreshSession()
+  restoring ??= restoreInBrowser()
+  return restoring
+}
+
+/** Ends the session; the person is signed out here even if the server cannot be reached. */
 export async function signOut() {
+  if (signsInWithKeycloak()) {
+    const idToken = keycloak?.idToken ?? null
+    keycloak = null
+    sessionStorage.removeItem(SIGNED_IN_KEY)
+    // Keycloak closes its own session and sends the person back to the home screen
+    window.location.assign(signOutUrl(idToken))
+    return
+  }
   const store = secureSession()
   try {
-    if (!store) {
-      await fetch(`${identityUrl}/api/v1/auth/logout`, { ...withSessionCookie, method: 'POST' })
-      return
-    }
-    const refreshToken = await store.load()
+    const refreshToken = await store?.load()
     // Forgotten on this device first, so a failed call to MS-01 cannot leave the session open here
-    await store.clear()
+    await store?.clear()
     if (refreshToken) {
       await fetch(`${identityUrl}/api/v1/auth/logout`, {
         method: 'POST',

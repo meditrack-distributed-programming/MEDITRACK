@@ -1,9 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectAccessible, expectNoSidewaysScroll } from './accessibility.ts'
+import { fakeKeycloak, signIn } from './keycloak.ts'
 
 // The facility screens of the administrator, answered by the test itself: the whole flow with the
-// real MS-02 is in e2e-system. Here the pages are checked for accessibility and for fitting the window,
-// on a computer and on a phone.
+// real MS-02 is an end-to-end test in e2e/. Here the pages are checked for accessibility and for
+// fitting the window, on a computer and on a phone.
 
 test.use({ contextOptions: { reducedMotion: 'reduce' } })
 
@@ -16,17 +17,13 @@ const catalog = [
 ]
 
 async function openFacilitiesAsAdmin(page: Page) {
-  await page.route('**/api/v1/auth/login', (route) =>
-    route.fulfill({ status: 200, json: { access_token: token, token_type: 'Bearer', expires_in: 900 } }))
+  await fakeKeycloak(page, token)
   await page.route('**/api/v1/notifications**', (route) => route.fulfill({ status: 200, json: { items: [] } }))
   await page.route('**/api/v1/facilities**', (route) =>
     route.fulfill({ status: 200, json: { items: route.request().url().includes('active=true') ? catalog : [] } }))
 
   await page.goto('/')
-  await page.getByRole('button', { name: 'Sign in' }).click()
-  await page.getByLabel('Username').fill('mtadmin01')
-  await page.getByLabel('Password', { exact: true }).fill('Synthetic-Pass-2026')
-  await page.getByRole('button', { name: 'Sign in' }).click()
+  await signIn(page, 'mtadmin01')
   await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible()
   // On a phone the menu is behind its button
   const menu = page.getByRole('button', { name: 'Menu' })

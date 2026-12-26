@@ -54,7 +54,7 @@ in a local cache (`.turbo/`, not versioned). The Java services stay Gradle proje
 
 | Workspace | Type | Tasks |
 | --- | --- | --- |
-| `meditrack-web` | npm | `dev`, `build`, `lint`, `typecheck`, `test`, `test:e2e` |
+| `meditrack-web` | npm | `dev`, `build`, `lint`, `typecheck`, `test`, `test:ui`, `test:e2e` |
 | `meditrack-desktop` | npm | `build` (copies the web build), `start`, `package`; depends on the web build |
 | `meditrack-mobile` | npm | `sync`; depends on the web build |
 | `meditrack-ms01-identity`, `meditrack-ms06-notifications` | Gradle | `build` (`bootJar`), `test` (no cache: it needs Docker) |
@@ -67,7 +67,8 @@ Run these from the root of the repository (Node.js 22 or later, `npm ci` once):
 | `npm run build` | Builds the web client, the desktop renderer and the service JARs |
 | `npm run lint` · `npm run typecheck` | Static checks and types of the web client |
 | `npm test` | Vitest of the web client and JUnit of both services (JUnit needs Docker) |
-| `npm run test:e2e` | Playwright tests of the web client |
+| `npm run test:ui` | Playwright UI and usability tests of the web client (services answered by the test) |
+| `npm run test:e2e` | Playwright end-to-end tests: whole business flows; needs the system of `tests/system/run.sh` |
 | `npm run dev:web` | Web client at <http://localhost:5173> |
 | `npm run desktop` · `npm run desktop:package` | Opens the desktop client · writes the Windows program |
 | `npm run mobile:sync` | Builds the web client and copies it into the Android project |
@@ -95,7 +96,8 @@ Tests:
 ```bash
 ./gradlew :services:ms01-identity:test :services:ms06-notifications:test   # JUnit (needs Docker)
 npx turbo run test --filter=meditrack-web                                    # Vitest
-npm run test:e2e                                                             # Playwright
+npm run test:ui                                                              # Playwright, UI and usability
+bash tests/system/run.sh                                                     # Playwright, end-to-end flows
 bash tests/load/run-load-test.sh                                             # JMeter (needs Docker)
 bash tests/stress/run-stress-test.sh                                         # k6 (needs Docker)
 bash tests/system/run.sh                                                     # Playwright, running system

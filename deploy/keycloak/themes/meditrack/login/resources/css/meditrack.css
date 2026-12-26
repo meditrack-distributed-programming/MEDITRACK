@@ -1,0 +1,166 @@
+/* MediTrack design on the Keycloak sign-in page: the same colours, fonts and layout as the
+   sign-in screen of the web client (clients/web/src/index.css). Only style: no markup changes. */
+:root {
+  --mt-primary: #0b6e6e;
+  --mt-primary-hover: #095757;
+  --mt-primary-soft: #e8f3f2;
+  --mt-bg: #f6f8f9;
+  --mt-text: #14232b;
+  --mt-muted: #4a5d66;
+  --mt-border: #d3dce0;
+  --mt-error: #b42318;
+}
+
+html, body, .login-pf body {
+  background: var(--mt-bg);
+  font-family: Inter, 'Segoe UI', Roboto, system-ui, sans-serif;
+  color: var(--mt-text);
+}
+
+/* Two columns: brand panel on the left, the form card on the right */
+.login-pf-page {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 0;
+}
+
+/* Brand panel: logo, title and text, as in the web client */
+.login-pf-page .login-pf-page-header {
+  margin: 0;
+  padding: 56px 48px;
+  background: linear-gradient(160deg, var(--mt-primary-soft), #d5ece9);
+  display: flex;
+  align-items: center;
+  text-align: left;
+}
+#kc-header-wrapper {
+  padding: 0;
+  font-size: 16px;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--mt-muted);
+  white-space: normal;
+  max-width: 420px;
+  line-height: 1.5;
+}
+#kc-header-wrapper::before {
+  content: '';
+  display: block;
+  width: 180px;
+  height: 43px;
+  background: url(../img/logo.svg) left center / contain no-repeat;
+}
+#kc-header-wrapper .mt-title { font-size: 30px; line-height: 1.25; color: var(--mt-text); font-weight: 700; margin: 24px 0 12px; }
+#kc-header-wrapper .mt-text,
+#kc-header-wrapper .mt-foot { color: var(--mt-muted); }
+#kc-header-wrapper .mt-foot { margin-top: 56px; font-size: 14px; }
+
+/* Form card */
+.login-pf-page .card-pf {
+  align-self: center;
+  justify-self: center;
+  width: calc(100% - 64px);
+  max-width: 460px;
+  margin: 32px;
+  padding: 32px;
+  background: #fff;
+  border: 1px solid #e5eaec;
+  border-top: 1px solid #e5eaec;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(20, 35, 43, 0.06);
+}
+/* The logo of the card is a link to the home screen of the web client (template.ftl) */
+.login-pf-page .mt-home {
+  display: block;
+  width: 150px;
+  height: 36px;
+  margin-bottom: 16px;
+  overflow: hidden;
+  text-indent: -9999px;
+  background: url(../img/logo.svg) left center / contain no-repeat;
+}
+.login-pf-page .login-pf-header { margin-bottom: 16px; padding: 0; }
+#kc-page-title { font-size: 24px; font-weight: 700; text-align: left; color: var(--mt-text); margin: 0; }
+
+/* Fields */
+.login-pf-page .pf-c-form__label-text,
+.login-pf-page label { font-size: 14px; font-weight: 600; color: var(--mt-text); }
+.login-pf-page .pf-c-form-control {
+  height: 46px;
+  border: 1px solid var(--mt-border);
+  border-radius: 8px;
+  padding: 0 12px;
+  font-size: 16px;
+  color: var(--mt-text);
+  background: #fff;
+}
+.login-pf-page .pf-c-form-control:focus {
+  border-color: var(--mt-primary);
+  outline: none;
+  box-shadow: 0 0 0 3px #d9eeec;
+}
+.login-pf-page .pf-c-form-control[aria-invalid='true'] { border-color: var(--mt-error); }
+.login-pf-page .pf-c-input-group .pf-c-form-control { border-radius: 8px 0 0 8px; }
+.login-pf-page .pf-c-button.pf-m-control {
+  border: 1px solid var(--mt-border);
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+  color: var(--mt-muted);
+  background: #fff;
+}
+.login-pf-page .pf-c-button.pf-m-control::after { border: 0; }
+.login-pf-page .pf-c-input-group:has([aria-invalid='true']) .pf-m-control { border-color: var(--mt-error); }
+
+/* Main button */
+.login-pf-page .pf-c-button.pf-m-primary {
+  min-height: 44px;
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  background: var(--mt-primary);
+  border: 1px solid transparent;
+}
+.login-pf-page .pf-c-button.pf-m-primary:hover,
+.login-pf-page .pf-c-button.pf-m-primary:focus {
+  background: var(--mt-primary-hover);
+  box-shadow: 0 4px 12px rgba(11, 110, 110, 0.25);
+}
+.login-pf-page :focus-visible { outline: 3px solid #8ac8c4; outline-offset: 2px; }
+
+/* Messages, for example wrong credentials */
+.login-pf-page .alert,
+.login-pf-page .pf-c-alert {
+  border-radius: 8px;
+  font-size: 14px;
+  padding: 12px;
+}
+.login-pf-page .alert-error,
+.login-pf-page .pf-c-alert.pf-m-danger {
+  background: #fef3f2;
+  color: var(--mt-error);
+  border: 1px solid #fecdca;
+}
+.login-pf-page .alert-error .pf-c-alert__title,
+.login-pf-page .alert-error .kc-feedback-text { color: var(--mt-error); }
+.login-pf-page .pf-c-form__helper-text.pf-m-error,
+.login-pf-page #input-error { color: var(--mt-error); }
+
+/* Language switch at the top right of the card */
+#kc-locale { position: absolute; top: 32px; right: 32px; }
+.login-pf-page .card-pf { position: relative; }
+#kc-current-locale-link {
+  border: 1px solid var(--mt-border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--mt-muted);
+  background: #fff;
+}
+
+/* Narrow windows and phones: only the card, as in the web client */
+@media (max-width: 900px) {
+  .login-pf-page { grid-template-columns: 1fr; }
+  .login-pf-page .login-pf-page-header { display: none; }
+}

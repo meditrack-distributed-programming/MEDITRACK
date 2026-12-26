@@ -18,6 +18,9 @@ RUN npm ci
 COPY --from=prune /repo/out/full/ .
 # "/" makes the client call the API on its own origin (an empty value would fall back to localhost)
 ENV VITE_API_BASE_URL=/
+# Address of Keycloak as the browser sees it: its sign-in page is opened there, not through Nginx
+ARG VITE_KEYCLOAK_URL=http://localhost:8180
+ENV VITE_KEYCLOAK_URL=${VITE_KEYCLOAK_URL}
 RUN npm run build --workspace=meditrack-web
 
 FROM nginx:1.28-alpine

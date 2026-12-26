@@ -90,6 +90,8 @@ services:
       - "127.0.0.1:${KEYCLOAK_PORT:-8180}:8080"
     volumes:
       - ../keycloak/realm:/opt/keycloak/data/import:ro
+      # The MediTrack design of the sign-in page (T59.6)
+      - ../keycloak/themes/meditrack:/opt/keycloak/themes/meditrack:ro
       # The certificate authority of the directory, for LDAPS (copied by start-local.sh)
       - ../../build/keycloak/directory-ca.crt:/opt/keycloak/conf/truststores/directory-ca.crt:ro
     healthcheck:

@@ -262,7 +262,7 @@ jobs:
         working-directory: clients/web
       - name: Accessibility, keyboard and phone screens (Playwright + axe)
         if: steps.gate.outputs.run == 'true'
-        run: npx turbo run test:e2e --filter=meditrack-web
+        run: npx turbo run test:ui --filter=meditrack-web
       - uses: actions/upload-artifact@v4
         if: steps.gate.outputs.run == 'true' && always()
         with:
