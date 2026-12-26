@@ -52,15 +52,17 @@ compose ps --format 'table {{.Service}}\t{{.Status}}'
 
 echo "== Checking the realm of Keycloak"
 # The subject of a person in the tokens of Keycloak is its objectGUID in the directory
-physician_guid="$(compose exec -T samba-ad \
-    ldbsearch -H /var/lib/samba/private/sam.ldb '(sAMAccountName=physician01)' objectGUID |
-    tr -d '\r' | awk '$1 == "objectGUID:" { print $2 }')"
+guid_of() {
+    compose exec -T samba-ad ldbsearch -H /var/lib/samba/private/sam.ldb "(sAMAccountName=$1)" objectGUID |
+        tr -d '\r' | awk '$1 == "objectGUID:" { print $2 }'
+}
+physician_guid="$(guid_of physician01)"
 # With MS-02 and MS-03 in the branch, the token of Keycloak is also sent to the three services
 api_url=""; (( ${#referrals[@]} )) && api_url=http://localhost:18080
 KEYCLOAK_URL=http://localhost:18180 VERIFY_WEB_URL=http://localhost:18080 VERIFY_N8N_SECRET="$CI_CLIENT_SECRET" VERIFY_PHYSICIAN_GUID="$physician_guid" \
     VERIFY_API_URL="$api_url" VERIFY_PHYSICIAN_PASSWORD="$(password_of physician01)" bash deploy/keycloak/verify-realm.sh
 
-E2E_PATIENT_PASSWORD="$patient_password" E2E_CLIENT_SECRET="$CI_CLIENT_SECRET" \
+E2E_PATIENT_PASSWORD="$patient_password" E2E_PATIENT_ID="$(guid_of patient01)" E2E_CLIENT_SECRET="$CI_CLIENT_SECRET" \
     E2E_PHYSICIAN_PASSWORD="$(password_of physician01)" E2E_ORIGIN_COORDINATOR_PASSWORD="$(password_of origcoord01)" \
     E2E_RECEIVING_COORDINATOR_PASSWORD="$(password_of recvcoord01)" E2E_ADMIN_PASSWORD="$(password_of mtadmin01)" \
     E2E_REFERRALS="${#referrals[@]}" \

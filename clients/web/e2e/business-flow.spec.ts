@@ -2,18 +2,14 @@ import { expect, test, type APIRequestContext } from '@playwright/test'
 import { fillKeycloakForm } from '../ui/keycloak.ts'
 
 const patientPassword = process.env.E2E_PATIENT_PASSWORD!
+// The subject of patient01 in the tokens of Keycloak, which MS-06 uses as the owner of the inbox
+const patientId = process.env.E2E_PATIENT_ID!
 const clientSecret = process.env.E2E_CLIENT_SECRET!
 const notificationsDirect = 'http://localhost:18086'
 
 /** Creates a notice for patient01 exactly as n8n does: service token, then MS-06. */
 async function createNoticeAsAutomation(request: APIRequestContext, title: string) {
-  const login = await request.post('/api/v1/auth/login', {
-    data: { username: 'patient01', password: patientPassword },
-  })
-  expect(login.status()).toBe(200)
-  const patientToken = (await login.json()).access_token as string
-  const accountId = JSON.parse(Buffer.from(patientToken.split('.')[1], 'base64url').toString()).sub
-
+  expect(patientId).toBeTruthy()
   const service = await request.post('/api/v1/auth/token', {
     headers: { Authorization: `Basic ${Buffer.from(`n8n:${clientSecret}`).toString('base64')}` },
     form: { grant_type: 'client_credentials' },
@@ -25,7 +21,7 @@ async function createNoticeAsAutomation(request: APIRequestContext, title: strin
       Authorization: `Bearer ${(await service.json()).access_token}`,
       'Idempotency-Key': `e2e:${Date.now()}`,
     },
-    data: { recipient_id: accountId, type: 'E2E_TEST', title, message: 'Notice of the end-to-end test.' },
+    data: { recipient_id: patientId, type: 'E2E_TEST', title, message: 'Notice of the end-to-end test.' },
   })
   expect(created.status()).toBe(201)
 }
