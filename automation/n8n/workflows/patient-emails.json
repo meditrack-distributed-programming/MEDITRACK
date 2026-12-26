@@ -139,7 +139,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.MEDITRACK_MS01_URL }}/api/v1/auth/token",
+        "url": "={{ $env.MEDITRACK_KEYCLOAK_URL }}/realms/meditrack/protocol/openid-connect/token",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpBasicAuth",
         "sendBody": true,

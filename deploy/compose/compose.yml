@@ -173,6 +173,10 @@ services:
       FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/seed
       # MS-01 runs on this computer, outside Compose: only its public keys are downloaded
       MS01_JWKS_URI: ${MS01_JWKS_URI:-http://host.docker.internal:8081/.well-known/jwks.json}
+      # Keycloak is trusted next to MS-01 while the sign-in moves there (US-58); start it with the
+      # profile keycloak
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: ${KEYCLOAK_URL:-http://localhost:8180}/realms/meditrack
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -194,6 +198,10 @@ services:
       # The catalog is another container of this file; in AWS it is the internal load balancer
       MS02_BASE_URL: http://ms02:8082
       MS01_JWKS_URI: ${MS01_JWKS_URI:-http://host.docker.internal:8081/.well-known/jwks.json}
+      # Keycloak is trusted next to MS-01 while the sign-in moves there (US-58); start it with the
+      # profile keycloak
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: ${KEYCLOAK_URL:-http://localhost:8180}/realms/meditrack
       # The outbox relay publishes to Kafka; the projector reads the topic and fills OpenSearch
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       OPENSEARCH_URL: http://opensearch:9200
@@ -355,8 +363,9 @@ services:
       # Receives the automation warnings: export it before starting n8n. The emails are sent
       # by the Google account connected in the n8n credential
       MEDITRACK_MAIL_FROM: ${MEDITRACK_MAIL_FROM:-}
+      # The service token comes from Keycloak, inside Compose (start it with the profile keycloak)
+      MEDITRACK_KEYCLOAK_URL: ${MEDITRACK_KEYCLOAK_URL:-http://keycloak:8080}
       # The services run on this computer, outside Compose
-      MEDITRACK_MS01_URL: ${MEDITRACK_MS01_URL:-http://host.docker.internal:8081}
       MEDITRACK_MS06_URL: ${MEDITRACK_MS06_URL:-http://host.docker.internal:8086}
       MEDITRACK_MS02_URL: ${MEDITRACK_MS02_URL:-http://host.docker.internal:8082}
     extra_hosts:

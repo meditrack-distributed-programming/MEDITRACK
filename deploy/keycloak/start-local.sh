@@ -5,6 +5,7 @@
 # The directory certificate and the password of svc-keycloak are read from Samba AD. The database
 # password, the administrator password and the n8n client secret are new on every start, because
 # Keycloak keeps nothing of its own: the realm is in this folder and the people in the directory.
+# KEYCLOAK_N8N_CLIENT_SECRET, when given, is used instead of a new one (run-local.sh of n8n does it).
 # The secrets of this run are written to build/keycloak (ignored by Git), readable only by you.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -30,7 +31,7 @@ KEYCLOAK_LDAP_BIND_PASSWORD="$(compose exec -T samba-ad cat /var/lib/samba/medit
 
 KEYCLOAK_DB_PASSWORD="$(new_secret)"
 KEYCLOAK_ADMIN_PASSWORD="$(new_secret)"
-KEYCLOAK_N8N_CLIENT_SECRET="$(new_secret)"
+KEYCLOAK_N8N_CLIENT_SECRET="${KEYCLOAK_N8N_CLIENT_SECRET:-$(new_secret)}"
 export KEYCLOAK_LDAP_BIND_PASSWORD KEYCLOAK_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_N8N_CLIENT_SECRET
 (umask 077
  printf '%s\n' "$KEYCLOAK_ADMIN_PASSWORD" > "$OUT/admin-password"

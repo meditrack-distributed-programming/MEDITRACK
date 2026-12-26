@@ -50,6 +50,10 @@ class TokenValidationTest {
 
     private static final RSAKey MS01_KEY = newKey();
     private static final RSAKey OTHER_KEY = newKey();
+    // Plays the realm of Keycloak, served by the same small HTTP server
+    private static final RSAKey KEYCLOAK_KEY = newKey();
+    private static final String KEYCLOAK_ISSUER = "http://localhost:8180/realms/meditrack";
+    private static final String KEYCLOAK_CERTS = "/realms/meditrack/protocol/openid-connect/certs";
     private static final AtomicInteger KEY_DOWNLOADS = new AtomicInteger();
     private static final HttpServer MS01 = startKeyServer();
 
@@ -60,6 +64,9 @@ class TokenValidationTest {
     static void useTheKeyServer(DynamicPropertyRegistry registry) {
         registry.add("meditrack.tokens.jwks-uri", () -> "http://localhost:"
                 + MS01.getAddress().getPort() + "/.well-known/jwks.json");
+        registry.add("meditrack.tokens.keycloak-jwks-uri", () -> "http://localhost:"
+                + MS01.getAddress().getPort() + KEYCLOAK_CERTS);
+        registry.add("meditrack.tokens.keycloak-issuer", () -> KEYCLOAK_ISSUER);
     }
 
     @AfterAll
@@ -108,6 +115,23 @@ class TokenValidationTest {
     @Test
     void refusesATokenSignedWithAnotherKey() throws Exception {
         call(token(OTHER_KEY, claims())).andExpect(status().isUnauthorized());
+    }
+
+    // --- tokens of Keycloak, trusted next to MS-01 while the sign-in moves there (US-58)
+
+    @Test
+    void acceptsTheTokensOfKeycloakAndRefusesAnUnknownIssuer() throws Exception {
+        call(token(KEYCLOAK_KEY, issuedBy(KEYCLOAK_ISSUER))).andExpect(status().isOk());
+        // Naming Keycloak is not enough: the token must be signed with the key of Keycloak
+        call(token(MS01_KEY, issuedBy(KEYCLOAK_ISSUER)))
+                .andExpect(status().isUnauthorized());
+        // Any other issuer is refused, even when the key is one that MS-01 publishes
+        call(token(MS01_KEY, issuedBy("http://localhost:9999/realms/other")))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private static JWTClaimsSet issuedBy(String issuer) {
+        return new JWTClaimsSet.Builder(claims()).issuer(issuer).build();
     }
 
     private ResultActions createNotice(String token) throws Exception {
@@ -171,6 +195,14 @@ class TokenValidationTest {
                 exchange.getResponseHeaders().add("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, body.length);
                 exchange.getResponseBody().write(body);
+                exchange.close();
+            });
+            byte[] keycloakBody = new JWKSet(KEYCLOAK_KEY.toPublicJWK()).toString()
+                    .getBytes(StandardCharsets.UTF_8);
+            server.createContext(KEYCLOAK_CERTS, exchange -> {
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, keycloakBody.length);
+                exchange.getResponseBody().write(keycloakBody);
                 exchange.close();
             });
             server.start();

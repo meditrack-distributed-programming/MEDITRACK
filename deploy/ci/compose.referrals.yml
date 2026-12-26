@@ -1,7 +1,7 @@
 # Added to compose.yml when MS-02 and MS-03 are in the branch: the same system with the two services
 # of the referral flow, each with its own PostgreSQL, and the Kafka and OpenSearch nodes of MS-03 (one database and one user each; the password is
 # the random one of the run). MS-02 loads the synthetic facilities and MS-03 asks it for them. Both
-# check the tokens of MS-01.
+# check the tokens of MS-01 and of Keycloak.
 services:
   postgres-ms02:
     image: postgres:17-alpine
@@ -35,6 +35,9 @@ services:
       DB_PASSWORD: ${CI_DB_PASSWORD}
       FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/seed
       MS01_JWKS_URI: http://ms01:8081/.well-known/jwks.json
+      # Keycloak is trusted next to MS-01 while the sign-in moves there (US-58)
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: http://localhost:18180/realms/meditrack
     depends_on:
       postgres-ms02:
         condition: service_healthy
@@ -48,6 +51,9 @@ services:
       DB_USERNAME: ms03
       DB_PASSWORD: ${CI_DB_PASSWORD}
       MS01_JWKS_URI: http://ms01:8081/.well-known/jwks.json
+      # Keycloak is trusted next to MS-01 while the sign-in moves there (US-58)
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: http://localhost:18180/realms/meditrack
       MS02_BASE_URL: http://ms02:8082
       # The relay publishes the events to Kafka and the projector fills OpenSearch: without them every
       # query of MS-03 answers 503

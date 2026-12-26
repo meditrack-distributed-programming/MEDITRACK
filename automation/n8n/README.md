@@ -8,7 +8,7 @@ It also turns the referral events of MS-03 into notices for the physician who se
 
 ```text
 patient ──register──▶ MS-01 ──PatientRegistered──▶ n8n ──▶ verification email (Gmail API)
-patient ──opens link─▶ MS-01 ──PatientActivated───▶ n8n ──▶ service token from MS-01
+patient ──opens link─▶ MS-01 ──PatientActivated───▶ n8n ──▶ service token from Keycloak
                                                        ──▶ welcome notice in MS-06
                                                        ──▶ welcome email (Gmail API)
 ```
@@ -25,9 +25,9 @@ patient ──opens link─▶ MS-01 ──PatientActivated───▶ n8n ─�
 
 ```text
 MS-03 ──outbox──▶ Kafka meditrack.referrals.v1 ──▶ referral-events ──▶ RabbitMQ work queue
-                                                     │ token (MS-01)
+                                                     │ token (Keycloak)
                                                      │ facility name (MS-02)
-RabbitMQ work queue ──▶ referral-delivery ──▶ token (MS-01) ──▶ POST /internal/v1/notices (MS-06)
+RabbitMQ work queue ──▶ referral-delivery ──▶ token (Keycloak) ──▶ POST /internal/v1/notices (MS-06)
                               │ failure
                               ▼
                  retry.10s ─▶ retry.30s ─▶ retry.90s ─▶ dlq
@@ -88,8 +88,13 @@ bash automation/n8n/run-local.sh
 ```
 
 The script creates the other four credentials (two with new random secrets), imports and publishes
-the workflows, starts Samba AD, DynamoDB Local, a temporary PostgreSQL, MS-06 and MS-01, and shows the
-events until `Ctrl+C`. In a second terminal, register a patient with an address you own:
+the workflows, starts Samba AD, DynamoDB Local, Keycloak (with the same n8n client secret), the
+temporary databases, MS-06, MS-01, MS-02 and MS-03, and shows the events until `Ctrl+C`.
+
+Since US-58 n8n asks Keycloak for its service token. A n8n container created before that has no
+`MEDITRACK_KEYCLOAK_URL`; the script then stops and asks you to create the container again with
+`docker compose -f deploy/compose/compose.yml up -d n8n` (the volume `n8n-data` is kept; export
+`MEDITRACK_MAIL_FROM` first). In a second terminal, register a patient with an address you own:
 
 ```bash
 curl -s http://localhost:8081/api/v1/auth/register -H 'Content-Type: application/json' \
@@ -104,20 +109,20 @@ Open the email **on the same computer** (the link points to `localhost`) and pre
 | --- | --- | --- | --- |
 | `MediTrack Gmail API` | Gmail OAuth2 | Sending the emails | The owner, in n8n |
 | `MediTrack webhook token` | Header auth, `X-MediTrack-Webhook-Token` | Only MS-01 can call the webhook | `run-local.sh` |
-| `MediTrack n8n client` | Basic auth, user `n8n` | Service token of MS-01 (scopes `notifications:create` and `facilities:read`) | `run-local.sh` |
+| `MediTrack n8n client` | Basic auth, user `meditrack-n8n` | Service token of Keycloak, client `meditrack-n8n` (scopes `notifications:create`, `notifications:escalate` and `facilities:read`, `sub=service:n8n`) | `run-local.sh` |
 | `MediTrack Kafka` | Kafka, broker `kafka:19092` | Reading the referral events | `run-local.sh` |
 | `MediTrack RabbitMQ` | RabbitMQ, vhost `meditrack` | The delivery jobs | `run-local.sh` |
 
 To import by hand instead: import the JSON files in the editor, select the credential in each step
 that asks for one, choose the error workflow in the settings of the other workflows, and publish
-them. n8n and MS-01 must share the same token and client secret.
+them. n8n and MS-01 must share the same webhook token, and n8n and Keycloak the same client secret.
 
 ## Settings of n8n (Docker Compose)
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `MEDITRACK_MAIL_FROM` | empty | Receives the error warnings |
-| `MEDITRACK_MS01_URL` | `http://host.docker.internal:8081` | MS-01 as seen from the container |
+| `MEDITRACK_KEYCLOAK_URL` | `http://keycloak:8080` | Keycloak inside Compose, for the service token |
 | `MEDITRACK_MS06_URL` | `http://host.docker.internal:8086` | MS-06 as seen from the container |
 | `MEDITRACK_MS02_URL` | `http://host.docker.internal:8082` | MS-02 as seen from the container |
 | `N8N_PORT` | `5678` | Port of the editor, on this computer only |

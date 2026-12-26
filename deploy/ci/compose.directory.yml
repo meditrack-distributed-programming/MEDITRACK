@@ -71,6 +71,10 @@ services:
         condition: service_healthy
 
   ms06:
+    environment:
+      # Keycloak is trusted next to MS-01 while the sign-in moves there (US-58)
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: http://localhost:18180/realms/meditrack
     # Only for the test, which creates notices as n8n does; the web client never publishes this route
     ports:
       - "127.0.0.1:18086:8086"

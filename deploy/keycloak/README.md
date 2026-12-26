@@ -16,7 +16,7 @@ Image: `quay.io/keycloak/keycloak:26.8.4`, in production mode with its own Postg
 
 | Token claim | Comes from |
 | --- | --- |
-| `sub` | Id of the user in Keycloak |
+| `sub` | `objectGUID` of the person in the directory. Keycloak gives a person a new id on every start (its database is in memory), so the services, which store who did what by `sub`, read the id of the directory, which never changes. The ID token keeps the id of Keycloak, which only Keycloak reads |
 | `preferred_username` | `sAMAccountName` |
 | `roles` | Groups of the user in `OU=Groups,OU=MediTrack` (flat list, for example `["ORIGINATING_PHYSICIAN"]`) |
 | `facility_id` | `department` |
@@ -30,7 +30,7 @@ Image: `quay.io/keycloak/keycloak:26.8.4`, in production mode with its own Postg
 | `meditrack-web` | Public | Authorization code + PKCE S256 | 15 minutes |
 | `meditrack-desktop` | Public | Authorization code + PKCE S256, loopback redirect | 15 minutes |
 | `meditrack-android` | Public | Authorization code + PKCE S256, redirect `ec.edu.uce.meditrack:/` | 15 minutes |
-| `meditrack-n8n` | Confidential | `client_credentials`, scopes `notifications:create`, `notifications:escalate`, `facilities:read` | 5 minutes |
+| `meditrack-n8n` | Confidential | `client_credentials`, scopes `notifications:create`, `notifications:escalate`, `facilities:read`, `sub=service:n8n` | 5 minutes |
 
 The public clients cannot keep a secret, so they use PKCE and never receive the password grant. Their redirect addresses are completed when the clients move to Keycloak (US-59).
 
@@ -65,8 +65,9 @@ bash deploy/keycloak/verify-realm.sh
 
 `verify-realm.sh` prints only the claims, never a password or a token:
 
-1. `physician01` signs in like a browser (authorization code + PKCE) and its token has `roles`, `facility_id`, `aud=meditrack-api` and lasts 15 minutes.
-2. `meditrack-n8n` gets a token with its three scopes that lasts 5 minutes.
+1. `physician01` signs in like a browser (authorization code + PKCE) and its token has `roles`, `facility_id`, `aud=meditrack-api` and lasts 15 minutes; its `sub` is the `objectGUID` of `physician01` in the directory.
+2. `meditrack-n8n` gets a token with `sub=service:n8n` and its three scopes that lasts 5 minutes.
 3. A wrong password receives no authorization code.
+4. Only when `VERIFY_API_URL` is given (the address of the web client): the token of `physician01` is sent to MS-02 (`/api/v1/facilities`), MS-03 (`/api/v1/referrals`) and MS-06 (`/api/v1/notifications`), and each answers 200.
 
-It ends with `All checks passed`. In the pipeline, [`tests/system/run.sh`](../../tests/system/run.sh) runs it against Keycloak of [deploy/ci](../ci/compose.directory.yml) on port 18180.
+It ends with `All checks passed`. In the pipeline, [`tests/system/run.sh`](../../tests/system/run.sh) runs it against Keycloak of [deploy/ci](../ci/compose.directory.yml) on port 18180, with check 4 through the web client on port 18080.
