@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext } from '@playwright/test'
+import { fillKeycloakForm } from '../e2e/keycloak.ts'
 
 const patientPassword = process.env.E2E_PATIENT_PASSWORD!
 const clientSecret = process.env.E2E_CLIENT_SECRET!
@@ -35,9 +36,8 @@ test('a patient reads a notice created by the automation and keeps the session',
 
   await page.goto('/')
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await page.getByLabel('Username').fill('patient01')
-  await page.getByLabel('Password', { exact: true }).fill(patientPassword)
   await page.getByRole('button', { name: 'Sign in' }).click()
+  await fillKeycloakForm(page, 'patient01', patientPassword)
   // A patient opens on the referrals; the notice is in the inbox
   await expect(page.getByRole('heading', { name: 'My referrals' })).toBeVisible()
   await page.getByRole('complementary', { name: 'Main navigation' }).getByRole('button', { name: 'Inbox' }).click()
@@ -48,7 +48,7 @@ test('a patient reads a notice created by the automation and keeps the session',
   await expect(page.getByRole('heading', { level: 2, name: title })).toBeVisible()
   expect((await read).status()).toBe(200)
 
-  // The session survives a reload thanks to the cookie of MS-01
+  // The session survives a reload: the open session of Keycloak signs the person in again silently
   await page.reload()
   await expect(page.getByRole('heading', { name: 'My referrals' })).toBeVisible()
 })
@@ -69,9 +69,11 @@ test('a new patient is registered in the directory but cannot sign in before ver
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Go to sign in' }).click()
-  await page.getByLabel('Username').fill(username)
-  await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByRole('alert')).toBeVisible()
+  await fillKeycloakForm(page, username, password)
+  // The account is disabled in the directory until the email is verified: Keycloak refuses it and
+  // the person stays on its sign-in page
+  await expect(page.locator('#input-error, .alert-error').first()).toBeVisible()
+  await expect(page).toHaveURL(/\/realms\/meditrack\//)
   await expect(page.getByRole('heading', { name: 'Inbox' })).toHaveCount(0)
 })

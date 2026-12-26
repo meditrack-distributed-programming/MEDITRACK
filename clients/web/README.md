@@ -1,8 +1,8 @@
 # Web client
 
 React 19 + TypeScript + Vite. Home, sign-in, patient registration, the referral screens and the
-notification inbox, in English and Spanish. It calls MS-01 (`/api/v1/auth/login`,
-`/api/v1/auth/register`), MS-02 (`/api/v1/facilities`), MS-03 (`/api/v1/referrals`) and MS-06
+notification inbox, in English and Spanish. People sign in on the page of Keycloak (realm
+`meditrack`, client `meditrack-web`). It calls MS-01 (`/api/v1/auth/register`), MS-02 (`/api/v1/facilities`), MS-03 (`/api/v1/referrals`) and MS-06
 (`/api/v1/notifications`). The same build is wrapped by the mobile and desktop clients.
 
 ## Referral screens
@@ -61,15 +61,33 @@ Fixed at build time; no secrets are involved. Without settings the local ports a
 | `VITE_FACILITIES_URL` | `http://localhost:8082` | MS-02 |
 | `VITE_REFERRALS_URL` | `http://localhost:8083` | MS-03 |
 | `VITE_NOTIFICATIONS_URL` | `http://localhost:8086` | MS-06 |
+| `VITE_KEYCLOAK_URL` | `http://localhost:8180` | Keycloak, as the browser reaches it (never through the gateway) |
 
 The services must allow the origin of the page (`MEDITRACK_CORS_ALLOWED_ORIGINS`); by default they
 allow `http://localhost:5173`, `http://localhost:4173` and the desktop client.
 
+## Sign-in with Keycloak
+
+The browser uses the authorization code flow with PKCE S256 (`src/oidc.ts`, `src/api.ts`):
+
+1. "Sign in" creates a random verifier and state, keeps them in `sessionStorage` of the tab and opens
+   the Keycloak page with only the SHA-256 of the verifier and the chosen language (`ui_locales`).
+2. Keycloak checks the password against the directory and sends the person back with a code.
+3. The client accepts the code only with the same state, removes it from the address and exchanges
+   it, with the verifier, for the tokens.
+4. Before the access token expires it is renewed with the refresh token. "Sign out" closes the
+   Keycloak session too and comes back to the home screen.
+
+The sign-in page has the MediTrack design (`deploy/keycloak/themes/meditrack`). The desktop and mobile
+apps still sign in through MS-01 until they move to Keycloak (MED-332, MED-333).
+
 ## Security
 
-- The access token is kept in memory only: never in storage, the address or the logs. Reloading the
-  page signs the person out, and the session ends when the token expires (15 minutes).
-- Every refused sign-in shows the same message, as the API does.
+- The password is typed only on the Keycloak page, never in this client.
+- The tokens are kept in memory only: never in storage, the address or the logs. After a reload the
+  open Keycloak session signs the person in again silently (`prompt=none`); `sessionStorage` keeps
+  only a flag saying that a session was open, never a token.
+- Every refused sign-in shows the same message.
 - Only the chosen language is stored in `localStorage`.
 
 ## Tests
@@ -85,6 +103,9 @@ They run in GitHub Actions (`.github/workflows/ci.yml`) on every pull request in
 `main`, as the jobs `web-unit-tests`, `web-e2e-tests` and `load-tests`. Each job uploads its report
 as an artifact. The load test is described in `tests/load/README.md`.
 
-The end-to-end tests answer the service calls themselves, so they run in CI without MS-01 or MS-06.
+The end-to-end tests answer the service calls themselves, so they run in CI without the services. A
+stand-in for Keycloak (`e2e/keycloak.ts`) serves a sign-in page, sends the browser back with a code
+and answers the token call, so the whole PKCE round trip is exercised. The tests in `e2e-system/` fill
+the real Keycloak page.
 To try the real flow, start the services with `bash automation/n8n/run-local.sh` from the repository
 root and then `npm run dev:web` there (or `npm run dev` here).

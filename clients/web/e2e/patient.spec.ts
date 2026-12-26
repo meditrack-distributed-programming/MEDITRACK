@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { fakeKeycloak, fillKeycloakForm, PASSWORD } from './keycloak.ts'
 
 const welcome = {
   id: '01a22efa-2956-7730-bfa5-4b5adfaccffb',
@@ -26,22 +27,14 @@ const referral = {
   receiptDeadline: '2026-12-14T10:00:00Z',
 }
 
-/** Answers MS-01, MS-02, MS-03 and MS-06 like the real services do for a synthetic patient. */
+/** Answers Keycloak, MS-01, MS-02, MS-03 and MS-06 like the real ones do for a synthetic patient. */
 async function fakeServices(page: Page) {
   const calls: string[] = []
   let read = false
+  await fakeKeycloak(page, token, calls)
   await page.route('**/api/v1/auth/register', async (route) => {
     calls.push('register')
     await route.fulfill({ status: 201, json: { username: 'paciente9', status: 'PENDING_VERIFICATION' } })
-  })
-  await page.route('**/api/v1/auth/login', async (route) => {
-    const { password } = route.request().postDataJSON()
-    calls.push('login')
-    if (password !== 'Synthetic-Pass-2026') {
-      await route.fulfill({ status: 401, json: { status: 401, detail: 'Invalid credentials' } })
-      return
-    }
-    await route.fulfill({ status: 200, json: { access_token: token, token_type: 'Bearer', expires_in: 900 } })
   })
   await page.route('**/api/v1/facilities**', async (route) => {
     const active = route.request().url().includes('active=true')
@@ -87,14 +80,12 @@ test('a patient registers, signs in and reads the welcome notice', async ({ page
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
   await expect(page.getByText('someone+paciente9@example.com')).toBeVisible()
 
+  // The password is typed on the page of Keycloak, never in the web client
   await page.getByRole('button', { name: 'Go to sign in' }).click()
-  await page.getByLabel('Username').fill('paciente9')
-  await page.getByLabel('Password', { exact: true }).fill('wrong-password')
   await page.getByRole('button', { name: 'Sign in' }).click()
+  await fillKeycloakForm(page, 'paciente9', 'wrong-password')
   await expect(page.getByRole('alert')).toHaveText(/Invalid credentials/)
-
-  await page.getByLabel('Password', { exact: true }).fill('Synthetic-Pass-2026')
-  await page.getByRole('button', { name: 'Sign in' }).click()
+  await fillKeycloakForm(page, 'paciente9', PASSWORD)
   // A patient opens on the referrals; the notices are one click away in the menu
   await expect(page.getByRole('heading', { name: 'My referrals' })).toBeVisible()
   await expect(page.getByRole('button', { name: /center-a → Hospital B|Hospital B/ })).toBeVisible()
@@ -107,10 +98,11 @@ test('a patient registers, signs in and reads the welcome notice', async ({ page
   await expect(page.getByRole('heading', { level: 2, name: 'Welcome to MediTrack' })).toBeVisible()
   await expect.poll(() => calls).toContain('read')
 
-  // The token is never kept by the browser
+  // The token is never kept by the browser, and the code of Keycloak leaves the address at once
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))
   expect(stored).not.toContain(token)
-  expect(page.url()).not.toContain(token)
+  expect(stored).not.toContain('refresh-of-the-test')
+  expect(page.url()).not.toContain('code=')
 
   // On a phone the profile and the sign-out are in the side menu
   const menu = page.getByRole('button', { name: 'Menu' })
@@ -123,7 +115,8 @@ test('a patient registers, signs in and reads the welcome notice', async ({ page
   await page.getByRole('button', { name: 'Sign out' }).click()
   // The sign-out asks first; the session stays open until it is confirmed
   await page.getByRole('alertdialog').getByRole('button', { name: 'Sign out' }).click()
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  // Keycloak closes its session and sends the person back to the home screen
+  await expect(page.getByRole('heading', { name: 'Track medical referrals with confidence' })).toBeVisible()
   expect(calls).toEqual(['register', 'login', 'login', 'list', 'read'])
 })
 
@@ -132,6 +125,5 @@ test('the interface switches to Spanish', async ({ page }) => {
   await page.getByRole('button', { name: 'ES', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Seguimiento confiable de derivaciones médicas' })).toBeVisible()
   await page.getByRole('button', { name: 'Iniciar sesión' }).click()
-  await page.getByRole('button', { name: 'Iniciar sesión' }).click()
-  await expect(page.getByText('Este campo es obligatorio')).toHaveCount(2)
+  await expect(page.getByText('Inicia sesión con tu cuenta de MediTrack.')).toBeVisible()
 })
