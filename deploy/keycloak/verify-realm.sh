@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Checks the realm meditrack of a running Keycloak: the sign-in of a person with authorization
 # code + PKCE, the token of n8n and the refusal of a wrong password. Passwords and tokens are
-# never printed, only the claims that the services read.
+# never printed, only the claims that the services read. The subject (sub) of a person is the
+# objectGUID of the directory, which stays the same when Keycloak starts again.
 #
 # Usage: deploy/keycloak/verify-realm.sh
 #   KEYCLOAK_URL              default http://localhost:8180
 #   VERIFY_PHYSICIAN_PASSWORD password of physician01; by default read from the local Samba AD
 #   VERIFY_N8N_SECRET         secret of meditrack-n8n; by default read from build/keycloak
+#   VERIFY_PHYSICIAN_GUID     objectGUID of physician01; by default read from the local Samba AD
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export MSYS_NO_PATHCONV=1
@@ -17,11 +19,16 @@ readonly OIDC="$ISSUER/protocol/openid-connect"
 readonly REDIRECT=http://localhost:5173/callback
 failures=0
 
+export COMPOSE_FILE="${COMPOSE_FILE:-deploy/compose/compose.yml}"
 if [[ -z "${VERIFY_PHYSICIAN_PASSWORD:-}" ]]; then
-    export COMPOSE_FILE="${COMPOSE_FILE:-deploy/compose/compose.yml}"
     VERIFY_PHYSICIAN_PASSWORD="$(docker compose exec -T samba-ad \
         cat /var/lib/samba/meditrack-secrets/synthetic-users.csv | tr -d '\r' |
         awk -F, '$1 == "physician01" { print $2 }')"
+fi
+if [[ -z "${VERIFY_PHYSICIAN_GUID:-}" ]]; then
+    VERIFY_PHYSICIAN_GUID="$(docker compose exec -T samba-ad \
+        ldbsearch -H /var/lib/samba/private/sam.ldb '(sAMAccountName=physician01)' objectGUID |
+        tr -d '\r' | awk '$1 == "objectGUID:" { print $2 }')"
 fi
 if [[ -z "${VERIFY_N8N_SECRET:-}" ]]; then
     VERIFY_N8N_SECRET="$(tr -d '\r\n' < build/keycloak/n8n-client-secret)"
@@ -72,13 +79,16 @@ if [[ -n "$code" ]]; then
 fi
 if [[ -n "$token" ]]; then
     c="$(claims "$token")"
-    echo "claims: $(claim "$c" '({iss: c.iss, aud: c.aud, preferred_username: c.preferred_username,
+    echo "claims: $(claim "$c" '({iss: c.iss, aud: c.aud, sub: c.sub, preferred_username: c.preferred_username,
         roles: c.roles, facility_id: c.facility_id, lifetime_s: c.exp - c.iat})')"
     [[ "$(claim "$c" 'c.iss')" == "$ISSUER" && "$(claim "$c" '[].concat(c.aud).includes("meditrack-api")')" == true &&
        "$(claim "$c" 'c.roles.includes("ORIGINATING_PHYSICIAN")')" == true &&
        "$(claim "$c" 'c.facility_id')" == center-a && "$(claim "$c" 'c.exp - c.iat')" == 900 ]] &&
         result PASS "person token with roles, facility_id and audience, 15 minutes" ||
         result FAIL "person token does not have the expected claims"
+    [[ -n "$VERIFY_PHYSICIAN_GUID" && "$(claim "$c" 'c.sub')" == "$VERIFY_PHYSICIAN_GUID" ]] &&
+        result PASS "sub of the person is its objectGUID in the directory" ||
+        result FAIL "sub of the person is not its objectGUID ($VERIFY_PHYSICIAN_GUID)"
 else
     result FAIL "physician01 could not sign in"
 fi
@@ -88,12 +98,13 @@ token="$(access_token "$(curl -s "$OIDC/token" -d grant_type=client_credentials 
     -d client_id=meditrack-n8n --data-urlencode "client_secret=$VERIFY_N8N_SECRET")")"
 if [[ -n "$token" ]]; then
     c="$(claims "$token")"
-    echo "claims: $(claim "$c" '({iss: c.iss, aud: c.aud, scope: c.scope, lifetime_s: c.exp - c.iat})')"
-    [[ "$(claim "$c" '["notifications:create", "notifications:escalate", "facilities:read"]
+    echo "claims: $(claim "$c" '({iss: c.iss, aud: c.aud, sub: c.sub, scope: c.scope, lifetime_s: c.exp - c.iat})')"
+    [[ "$(claim "$c" 'c.sub')" == service:n8n &&
+       "$(claim "$c" '["notifications:create", "notifications:escalate", "facilities:read"]
            .every(s => c.scope.split(" ").includes(s))')" == true &&
        "$(claim "$c" '[].concat(c.aud).includes("meditrack-api")')" == true &&
        "$(claim "$c" 'c.exp - c.iat')" == 300 ]] &&
-        result PASS "service token with the three scopes and audience, 5 minutes" ||
+        result PASS "service token with sub service:n8n, the three scopes and audience, 5 minutes" ||
         result FAIL "service token does not have the expected claims"
 else
     result FAIL "n8n got no token"
