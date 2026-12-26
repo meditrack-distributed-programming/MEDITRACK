@@ -1,6 +1,10 @@
 {
   "realm": "meditrack",
   "displayName": "MediTrack",
+  "loginTheme": "meditrack",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["en", "es"],
+  "defaultLocale": "en",
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,
@@ -112,6 +116,17 @@
             "userinfo.token.claim": "true",
             "introspection.token.claim": "true"
           }
+        },
+        {
+          "name": "full name",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-full-name-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
         }
       ]
     },
@@ -162,6 +177,7 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
+      "baseUrl": "${KC_WEB_URL:http://localhost:5173}/",
       "redirectUris": ["${KC_WEB_URL:http://localhost:5173}/*"],
       "webOrigins": ["${KC_WEB_URL:http://localhost:5173}"],
       "attributes": {

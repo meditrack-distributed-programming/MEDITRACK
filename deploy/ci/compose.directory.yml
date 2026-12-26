@@ -56,6 +56,8 @@ services:
       - "127.0.0.1:18180:8080"
     volumes:
       - ../keycloak/realm:/opt/keycloak/data/import:ro
+      # The MediTrack design of the sign-in page (T59.6)
+      - ../keycloak/themes/meditrack:/opt/keycloak/themes/meditrack:ro
       - ${CI_CA_FILE:-./ca.crt}:/opt/keycloak/conf/truststores/directory-ca.crt:ro
     healthcheck:
       # Healthy only when the realm answers: /health/ready is UP before the import has finished

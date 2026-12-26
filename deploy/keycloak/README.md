@@ -7,6 +7,7 @@ Keycloak signs people in and issues the tokens of MediTrack. It does not store p
 | [`realm/meditrack-realm.json`](realm/meditrack-realm.json) | The realm `meditrack`, imported on every first start (`start --import-realm`). Nobody configures Keycloak by hand |
 | [`start-local.sh`](start-local.sh) | Starts Keycloak and its database on this computer, next to the local Samba AD |
 | [`verify-realm.sh`](verify-realm.sh) | Three checks of a running Keycloak, also run by the end-to-end job of the pipeline |
+| [`themes/meditrack`](themes/meditrack/login) | The MediTrack design of the sign-in page (style and texts in English and Spanish) |
 
 Image: `quay.io/keycloak/keycloak:26.8.4`, in production mode with its own PostgreSQL.
 
@@ -21,6 +22,7 @@ Image: `quay.io/keycloak/keycloak:26.8.4`, in production mode with its own Postg
 | `roles` | Groups of the user in `OU=Groups,OU=MediTrack` (flat list, for example `["ORIGINATING_PHYSICIAN"]`) |
 | `facility_id` | `department` |
 | `patient_id` | `employeeNumber` (patients only) |
+| `name` | Given name and surname of the person, shown in the menu of the clients |
 | `aud` | `meditrack-api`, required by the four services |
 
 **Clients.**
@@ -33,6 +35,8 @@ Image: `quay.io/keycloak/keycloak:26.8.4`, in production mode with its own Postg
 | `meditrack-n8n` | Confidential | `client_credentials`, scopes `notifications:create`, `notifications:escalate`, `facilities:read`, `sub=service:n8n` | 5 minutes |
 
 The public clients cannot keep a secret, so they use PKCE and never receive the password grant. Their redirect addresses are completed when the clients move to Keycloak (US-59).
+
+**Sign-in page.** The realm uses the login theme `meditrack` (`loginTheme`). It extends the base theme `keycloak` and changes only the style and some texts, so the pages and their security stay those of Keycloak: the page looks like the sign-in screen of the web client (brand panel, card, colours) and speaks English or Spanish. The clients pass the language chosen by the person (`ui_locales`). The folder is mounted read-only in `/opt/keycloak/themes/meditrack`.
 
 **Brute-force protection.** After 5 wrong passwords the account waits 1 minute, then longer, up to 15 minutes. The password rules themselves stay in the directory.
 
