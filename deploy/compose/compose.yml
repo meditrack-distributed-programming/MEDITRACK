@@ -355,8 +355,9 @@ services:
       # Receives the automation warnings: export it before starting n8n. The emails are sent
       # by the Google account connected in the n8n credential
       MEDITRACK_MAIL_FROM: ${MEDITRACK_MAIL_FROM:-}
+      # The service token comes from Keycloak, inside Compose (start it with the profile keycloak)
+      MEDITRACK_KEYCLOAK_URL: ${MEDITRACK_KEYCLOAK_URL:-http://keycloak:8080}
       # The services run on this computer, outside Compose
-      MEDITRACK_MS01_URL: ${MEDITRACK_MS01_URL:-http://host.docker.internal:8081}
       MEDITRACK_MS06_URL: ${MEDITRACK_MS06_URL:-http://host.docker.internal:8086}
       MEDITRACK_MS02_URL: ${MEDITRACK_MS02_URL:-http://host.docker.internal:8082}
     extra_hosts:
