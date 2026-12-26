@@ -57,7 +57,7 @@ physician_guid="$(compose exec -T samba-ad \
     tr -d '\r' | awk '$1 == "objectGUID:" { print $2 }')"
 # With MS-02 and MS-03 in the branch, the token of Keycloak is also sent to the three services
 api_url=""; (( ${#referrals[@]} )) && api_url=http://localhost:18080
-KEYCLOAK_URL=http://localhost:18180 VERIFY_N8N_SECRET="$CI_CLIENT_SECRET" VERIFY_PHYSICIAN_GUID="$physician_guid" \
+KEYCLOAK_URL=http://localhost:18180 VERIFY_WEB_URL=http://localhost:18080 VERIFY_N8N_SECRET="$CI_CLIENT_SECRET" VERIFY_PHYSICIAN_GUID="$physician_guid" \
     VERIFY_API_URL="$api_url" VERIFY_PHYSICIAN_PASSWORD="$(password_of physician01)" bash deploy/keycloak/verify-realm.sh
 
 E2E_PATIENT_PASSWORD="$patient_password" E2E_CLIENT_SECRET="$CI_CLIENT_SECRET" \

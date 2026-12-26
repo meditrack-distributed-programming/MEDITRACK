@@ -6,6 +6,8 @@
 #
 # Usage: deploy/keycloak/verify-realm.sh
 #   KEYCLOAK_URL              default http://localhost:8180
+#   VERIFY_WEB_URL            address of the web client that the realm accepts (KC_WEB_URL);
+#                             default http://localhost:5173
 #   VERIFY_PHYSICIAN_PASSWORD password of physician01; by default read from the local Samba AD
 #   VERIFY_N8N_SECRET         secret of meditrack-n8n; by default read from build/keycloak
 #   VERIFY_PHYSICIAN_GUID     objectGUID of physician01; by default read from the local Samba AD
@@ -18,7 +20,7 @@ export MSYS_NO_PATHCONV=1
 readonly KEYCLOAK_URL="${KEYCLOAK_URL:-http://localhost:8180}"
 readonly ISSUER="$KEYCLOAK_URL/realms/meditrack"
 readonly OIDC="$ISSUER/protocol/openid-connect"
-readonly REDIRECT=http://localhost:5173/callback
+readonly REDIRECT="${VERIFY_WEB_URL:-http://localhost:5173}/callback"
 failures=0
 
 export COMPOSE_FILE="${COMPOSE_FILE:-deploy/compose/compose.yml}"
