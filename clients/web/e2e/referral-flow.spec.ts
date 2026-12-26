@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { fillKeycloakForm } from '../e2e/keycloak.ts'
+import { fillKeycloakForm } from '../ui/keycloak.ts'
 
 // The whole referral flow with the real system: Keycloak and the directory (sign-in of four roles),
 // MS-02 (facilities), MS-03 (commands, Kafka, the projector and the OpenSearch read model) and the
@@ -75,6 +75,12 @@ test('a referral goes from the physician to the receiving coordinator, the origi
   // 1. The physician sends it to Hospital B (same network, so no authorization code)
   await signIn(page, 'physician01', 'My referrals')
   await page.getByRole('button', { name: 'New referral' }).click()
+  // MS-02 offers only facilities that can take the case: Clinic D has no traumatology and Health
+  // Center A is the origin, so neither is a destination
+  const destinations = await page.getByLabel('Destination').locator('option').allTextContents()
+  expect(destinations).toContain('Hospital B')
+  expect(destinations).not.toContain('Clinic D')
+  expect(destinations).not.toContain('Health Center A')
   await page.getByLabel('Patient code').fill('PAT-SYN-0001')
   await page.getByLabel('Destination').selectOption({ label: 'Hospital B' })
   await page.getByLabel('Summary').fill(summary)
@@ -115,14 +121,4 @@ test('a referral goes from the physician to the receiving coordinator, the origi
   await expect(statusInDetail(page, 'Closed')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Timeline' })).toBeVisible()
   await expect(page.getByText(summary)).toHaveCount(0)
-})
-
-test('a physician cannot send a referral to a facility without traumatology', async ({ page }) => {
-  await signIn(page, 'physician01', 'My referrals')
-  await page.getByRole('button', { name: 'New referral' }).click()
-  // Clinic D has no traumatology and Health Center A is the origin: neither is offered
-  const options = await page.getByLabel('Destination').locator('option').allTextContents()
-  expect(options).toContain('Hospital B')
-  expect(options).not.toContain('Clinic D')
-  expect(options).not.toContain('Health Center A')
 })

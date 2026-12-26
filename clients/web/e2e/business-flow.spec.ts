@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from '@playwright/test'
-import { fillKeycloakForm } from '../e2e/keycloak.ts'
+import { fillKeycloakForm } from '../ui/keycloak.ts'
 
 const patientPassword = process.env.E2E_PATIENT_PASSWORD!
 const clientSecret = process.env.E2E_CLIENT_SECRET!

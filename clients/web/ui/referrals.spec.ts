@@ -3,7 +3,8 @@ import { expectAccessible, expectNoSidewaysScroll } from './accessibility.ts'
 import { fakeKeycloak, signIn } from './keycloak.ts'
 
 // The referral screens of a physician, answered by the test itself: the whole flow with the real
-// services is in e2e-system. Here the page is checked for accessibility and for fitting the window.
+// services is an end-to-end test in e2e/. Here the page is checked for accessibility and for
+// fitting the window.
 
 test.use({ contextOptions: { reducedMotion: 'reduce' } })
 

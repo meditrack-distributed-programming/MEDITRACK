@@ -1,9 +1,9 @@
 import { defineConfig, devices } from '@playwright/test'
 
-// End-to-end tests of the built web client. The services are answered by the test itself, so the
-// tests run in CI without MS-01 or MS-06; the real flow is verified by hand (see the README).
+// UI and usability tests of the built web client. The services are answered by the test itself, so
+// they run without the system. They are not end-to-end tests: the whole business flows are in ./e2e.
 export default defineConfig({
-  testDir: './e2e',
+  testDir: './ui',
   timeout: 30_000,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',

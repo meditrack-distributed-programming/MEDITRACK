@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test'
 
 // A stand-in for the Keycloak of the realm meditrack: its sign-in page, the exchange of the code for
 // the tokens and the sign-out. The browser really leaves for it and comes back with a code, as with
-// the real one; the real Keycloak is used by the tests in e2e-system.
+// the real one; the real Keycloak is used by the end-to-end tests in e2e/.
 
 export const PASSWORD = 'Synthetic-Pass-2026'
 

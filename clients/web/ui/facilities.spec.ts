@@ -3,8 +3,8 @@ import { expectAccessible, expectNoSidewaysScroll } from './accessibility.ts'
 import { fakeKeycloak, signIn } from './keycloak.ts'
 
 // The facility screens of the administrator, answered by the test itself: the whole flow with the
-// real MS-02 is in e2e-system. Here the pages are checked for accessibility and for fitting the window,
-// on a computer and on a phone.
+// real MS-02 is an end-to-end test in e2e/. Here the pages are checked for accessibility and for
+// fitting the window, on a computer and on a phone.
 
 test.use({ contextOptions: { reducedMotion: 'reduce' } })
 

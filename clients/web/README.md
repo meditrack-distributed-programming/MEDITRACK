@@ -47,7 +47,8 @@ from the root, `npx turbo run <task> --filter=meditrack-web` runs the same task 
 | `npm run build` | Type-checks and writes the static site to `dist/` |
 | `npm test` | Unit and component tests (Vitest, Testing Library) |
 | `npx playwright install chromium` | Downloads the test browser, once |
-| `npm run test:e2e` | End-to-end tests (Playwright), desktop and phone sizes |
+| `npm run test:ui` | UI and usability tests (Playwright, services answered by the test), desktop and phone sizes |
+| `npm run test:e2e` | End-to-end tests: whole business flows; needs the system that `tests/system/run.sh` starts |
 | `npm run lint` | Static checks (Oxlint) |
 
 ## Service addresses
@@ -95,17 +96,22 @@ apps still sign in through MS-01 until they move to Keycloak (MED-332, MED-333).
 | Kind | Tool | Where |
 | --- | --- | --- |
 | Unit and functional (component) | Vitest + Testing Library | `src/**/*.test.ts(x)` |
-| End-to-end and accessibility (axe), desktop and phone sizes, services answered by the test | Playwright | `e2e/` |
-| End-to-end with the whole system (four roles, MS-02, MS-03, Kafka, OpenSearch) | Playwright | `e2e-system/`, started by `tests/system/run.sh` |
+| UI and usability (axe), desktop and phone sizes, services answered by the test | Playwright | `ui/` |
+| End-to-end: whole business flows with the real system (Keycloak, four roles, MS-02, MS-03, Kafka, OpenSearch) | Playwright | `e2e/`, started by `tests/system/run.sh` |
 | Load (whole system) | Apache JMeter 5.6.3, Docker image | `tests/load/` at the repository root |
 
 They run in GitHub Actions (`.github/workflows/ci.yml`) on every pull request into `dev`, `qa` and
-`main`, as the jobs `web-unit-tests`, `web-e2e-tests` and `load-tests`. Each job uploads its report
-as an artifact. The load test is described in `tests/load/README.md`.
+`main`, as the jobs `unit-tests`, `usability-tests` (the UI tests), `e2e-tests` and `load-tests`.
+Each job uploads its report as an artifact. The load test is described in `tests/load/README.md`.
 
-The end-to-end tests answer the service calls themselves, so they run in CI without the services. A
-stand-in for Keycloak (`e2e/keycloak.ts`) serves a sign-in page, sends the browser back with a code
-and answers the token call, so the whole PKCE round trip is exercised. The tests in `e2e-system/` fill
-the real Keycloak page.
+An end-to-end test is one whole business process across several services, from the first screen to
+the last, with nothing faked: for example a referral sent by a physician, accepted by the receiving
+coordinator, closed by the origin and seen by the patient. Checking one screen or only the sign-in is
+not an end-to-end test.
+
+The UI tests in `ui/` answer the service calls themselves, so they run without the services; they
+check the screens, accessibility and the phone size. A stand-in for Keycloak (`ui/keycloak.ts`)
+serves a sign-in page, sends the browser back with a code and answers the token call, so the whole
+PKCE round trip is exercised. The end-to-end tests in `e2e/` fill the real Keycloak page.
 To try the real flow, start the services with `bash automation/n8n/run-local.sh` from the repository
 root and then `npm run dev:web` there (or `npm run dev` here).

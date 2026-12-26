@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { fillKeycloakForm } from '../e2e/keycloak.ts'
+import { fillKeycloakForm } from '../ui/keycloak.ts'
 
 // The administrator changes the catalog of MS-02 with the real system, and a physician sees the
 // change among the destinations of a new referral. Nothing is faked. tests/system/run.sh gives the
