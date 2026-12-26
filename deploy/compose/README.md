@@ -17,6 +17,8 @@ Compose files for the local environment.
 | `rabbitmq-init` | One-shot job: imports the queues of [`rabbitmq-definitions.json`](rabbitmq-definitions.json) and exits | none |
 | `opensearch` | OpenSearch 2.17, one node, security plugin off (local only): read model of the referrals | `http://localhost:9200` |
 | `n8n` | Patient emails, see [automation/n8n](../../automation/n8n/README.md) | `http://localhost:5678` |
+| `keycloak` | Keycloak 26.8.4, realm `meditrack` federated with `samba-ad`. Profile `keycloak`, see [deploy/keycloak](../keycloak/README.md) | `http://localhost:8180` |
+| `postgres-keycloak` | PostgreSQL database of Keycloak, in memory. Profile `keycloak` | none |
 
 MS-01 and MS-06 run on this computer as jars, started by [`run-local.sh`](../../automation/n8n/run-local.sh). MS-02 and MS-03 run here as containers: they are the same images that later run on ECS in AWS. MS-03 asks MS-02 for the facilities at `http://ms02:8082`, and both download the public keys of MS-01 from `host.docker.internal:8081`, so they start even if MS-01 is not running yet (a request with a token then needs MS-01).
 
@@ -54,13 +56,17 @@ docker compose -f deploy/compose/compose.yml down -v
 
 No `.env` file is needed. To change a default, copy `.env.example` to `.env`. The password of each database is set when its volume is created; to change it, delete the volume.
 
+## Keycloak
+
+Keycloak and its database belong to the profile `keycloak`, so the command above does not start them. Start them with `bash deploy/keycloak/start-local.sh`, which passes them the certificate of the directory and the password of `svc-keycloak`, and check them with `bash deploy/keycloak/verify-realm.sh`. See [deploy/keycloak](../keycloak/README.md).
+
 ## Message brokers and OpenSearch
 
 Kafka carries the events of MS-03 (outbox relay, topic `meditrack.referrals.v1`, key = referral id). RabbitMQ is the work queue between the two n8n workflows: the queue `meditrack.referrals.delivery.work`, retry queues of 10, 30 and 90 seconds that send the job back to the work queue when their time ends, and a dead-letter queue `.dlq`. The alert of an overdue referral is one more event on the same Kafka topic. OpenSearch holds the read model of the referrals.
 
 The topic and the queues are created by the one-shot jobs `kafka-init` and `rabbitmq-init`, which `ms03` and `n8n` wait for. Both jobs are safe to run again.
 
-Memory: Kafka uses about 300 MB, OpenSearch about 850 MB and RabbitMQ about 90 MB. With MS-02, MS-03, n8n and the databases, Docker needs about 5 GB. On Docker Desktop with WSL 2 the limit is set in `%UserProfile%\.wslconfig` (`[wsl2]`, `memory=5GB`).
+Memory: Kafka uses about 300 MB, OpenSearch about 850 MB, RabbitMQ about 90 MB and Keycloak about 750 MB. With MS-02, MS-03, n8n and the databases, Docker needs about 5 GB. On Docker Desktop with WSL 2 the limit is set in `%UserProfile%\.wslconfig` (`[wsl2]`, `memory=5GB`).
 
 To start only the brokers:
 

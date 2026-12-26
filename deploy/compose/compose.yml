@@ -44,6 +44,68 @@ services:
       retries: 10
     restart: unless-stopped
 
+  postgres-keycloak:
+    # Database of Keycloak. It holds no data of its own: the realm comes from deploy/keycloak and
+    # the people from the directory, so it lives in memory and is rebuilt on every start
+    image: postgres:17-alpine
+    # Started only with the profile, by deploy/keycloak/start-local.sh
+    profiles: [keycloak]
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      # Set by deploy/keycloak/start-local.sh for this run
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-}
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  keycloak:
+    # Sign-in and tokens of MediTrack, at http://localhost:8180. Start it with
+    # deploy/keycloak/start-local.sh, which passes the secrets of the directory
+    image: quay.io/keycloak/keycloak:26.8.4
+    profiles: [keycloak]
+    command: ["start", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres-keycloak:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-}
+      # Fixed address: it is the issuer (iss) of every token
+      KC_HOSTNAME: ${KEYCLOAK_URL:-http://localhost:8180}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}
+      # Filled into the realm file when it is imported, never written in it
+      KC_LDAP_BIND_PASSWORD: ${KEYCLOAK_LDAP_BIND_PASSWORD:-}
+      KC_N8N_CLIENT_SECRET: ${KEYCLOAK_N8N_CLIENT_SECRET:-}
+      JAVA_OPTS_KC_HEAP: -Xms256m -Xmx512m
+    ports:
+      # Reachable from this computer and not from the network
+      - "127.0.0.1:${KEYCLOAK_PORT:-8180}:8080"
+    volumes:
+      - ../keycloak/realm:/opt/keycloak/data/import:ro
+      # The certificate authority of the directory, for LDAPS (copied by start-local.sh)
+      - ../../build/keycloak/directory-ca.crt:/opt/keycloak/conf/truststores/directory-ca.crt:ro
+    healthcheck:
+      # Healthy only when the realm answers: /health/ready is UP before the import has finished
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /realms/meditrack/.well-known/openid-configuration HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q 'HTTP/1.[01] 200' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    depends_on:
+      samba-ad:
+        condition: service_healthy
+      postgres-keycloak:
+        condition: service_healthy
+    restart: unless-stopped
+
   dynamodb-local:
     # Database of MS-06. The data is kept in memory and lost when the container stops
     image: amazon/dynamodb-local:3.3.0
