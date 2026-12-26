@@ -30,6 +30,9 @@ meditrack:
     audience: ${JWT_AUDIENCE:meditrack-api}
     connect-timeout: 2s
     read-timeout: 3s
+    # Keycloak, trusted next to MS-01 while the sign-in moves there (US-58); empty = not trusted
+    keycloak-jwks-uri: ${KEYCLOAK_JWKS_URI:}
+    keycloak-issuer: ${KEYCLOAK_ISSUER:}
 
 logging:
   structured:
