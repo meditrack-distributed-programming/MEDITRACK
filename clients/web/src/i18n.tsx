@@ -19,6 +19,7 @@ const spanish: Record<string, string> = {
   'Your notices in one place, newest first.': 'Tus avisos en un solo lugar, los más recientes primero.',
   'Academic project - synthetic data only': 'Proyecto académico - solo datos sintéticos',
   'Welcome back. Enter your credentials.': 'Bienvenido de nuevo. Ingresa tus credenciales.',
+  'Sign in with your MediTrack account.': 'Inicia sesión con tu cuenta de MediTrack.',
   'Register as a patient to access MediTrack.': 'Regístrate como paciente para acceder a MediTrack.',
   Username: 'Usuario',
   'Given name': 'Nombre',
