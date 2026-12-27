@@ -1,5 +1,6 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { SecureStorage } from '@aparajita/capacitor-secure-storage'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIn, stubFetch, tokenWith } from '../test/helpers'
 import { SignIn } from './SignIn'
@@ -50,7 +51,7 @@ describe('sign-in screen of the desktop app', () => {
   })
 })
 
-// The mobile app sends the form to MS-01 until it moves to Keycloak (MED-333); the browser leaves
+// The mobile app sends the form to Keycloak itself (client meditrack-android); the browser leaves
 // for the Keycloak page instead (oidc.test.ts)
 describe('sign-in screen of the mobile app', () => {
   beforeEach(() => {
@@ -65,20 +66,29 @@ describe('sign-in screen of the mobile app', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('signs in and keeps the roles of the token, in memory only', async () => {
-    const fetch = stubFetch([200, { access_token: tokenWith(['PATIENT'], 'Ana Pérez'), token_type: 'Bearer', expires_in: 900 }])
+  it('signs in through Keycloak and keeps the refresh token in the Keystore only', async () => {
+    const fetch = stubFetch([
+      200,
+      { access_token: tokenWith(['PATIENT'], 'Ana Pérez'), expires_in: 900, refresh_token: 'refresh-token' },
+    ])
     const onSignedIn = renderSignIn()
     await signInAs('Paciente1', 'Synthetic-Pass-2026')
 
     await waitFor(() => expect(onSignedIn).toHaveBeenCalledOnce())
     expect(onSignedIn.mock.calls[0][0]).toMatchObject({ username: 'paciente1', name: 'Ana Pérez', roles: ['PATIENT'] })
-    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ username: 'Paciente1', password: 'Synthetic-Pass-2026' })
+    expect(fetch.mock.calls[0][0]).toBe('http://localhost:8180/realms/meditrack/protocol/openid-connect/token')
+    expect(Object.fromEntries(fetch.mock.calls[0][1].body)).toEqual({
+      client_id: 'meditrack-android', grant_type: 'password', scope: 'openid',
+      username: 'Paciente1', password: 'Synthetic-Pass-2026',
+    })
+    expect(SecureStorage.set).toHaveBeenCalledWith('meditrack.refresh_token', 'refresh-token')
     expect(localStorage.length).toBeLessThanOrEqual(1)
     expect(JSON.stringify({ ...localStorage })).not.toContain('Synthetic-Pass-2026')
   })
 
   it('shows one generic message for wrong credentials and clears the password', async () => {
-    stubFetch([401, { status: 401, detail: 'Invalid credentials' }])
+    // Keycloak answers 400 invalid_grant, without telling which value was wrong
+    stubFetch([400, { error: 'invalid_grant', error_description: 'Invalid user credentials' }])
     const onSignedIn = renderSignIn()
     await signInAs('paciente1', 'wrong-password')
 

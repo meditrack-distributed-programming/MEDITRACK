@@ -15,8 +15,8 @@ interface Props {
 }
 
 /**
- * The browser signs in on the Keycloak page. Desktop and mobile show the form: the desktop app sends
- * it to Keycloak through its main process, mobile to MS-01 until MED-333.
+ * The browser signs in on the Keycloak page. Desktop and mobile show the form and send it to
+ * Keycloak: the desktop app through its main process, the mobile app directly.
  */
 export function SignIn(props: Props) {
   return signsInOnKeycloakPage() ? <KeycloakSignIn {...props} /> : <PasswordSignIn {...props} />

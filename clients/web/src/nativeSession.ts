@@ -1,6 +1,6 @@
 /**
- * Where the mobile app keeps the session token of MS-01: the Android Keystore. The browser and the
- * desktop app sign in through Keycloak instead, so there this is null.
+ * Where the mobile app keeps the refresh token of Keycloak: the Android Keystore. The browser keeps
+ * it in memory and the desktop app in its main process, so there this is null.
  */
 export interface SecureSession {
   save(token: string): Promise<void>

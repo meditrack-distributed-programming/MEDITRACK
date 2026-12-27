@@ -79,10 +79,10 @@ The browser uses the authorization code flow with PKCE S256 (`src/oidc.ts`, `src
 4. Before the access token expires it is renewed with the refresh token. "Sign out" closes the
    Keycloak session too and comes back to the home screen.
 
-The sign-in page has the MediTrack design (`deploy/keycloak/themes/meditrack`). The desktop app shows
-the form of this client instead and its main process sends it to Keycloak (see
-`clients/desktop/README.md`). The mobile app still signs in through MS-01 until it moves to Keycloak
-(MED-333).
+The sign-in page has the MediTrack design (`deploy/keycloak/themes/meditrack`). The desktop and
+mobile apps show the form of this client instead and send it to Keycloak with the password grant:
+the desktop app through its main process (`clients/desktop/README.md`), the mobile app directly
+with the client `meditrack-android` (`clients/mobile/README.md`).
 
 ## Security
 
