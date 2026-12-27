@@ -30,11 +30,11 @@ Image: `quay.io/keycloak/keycloak:26.8.4`, in production mode with its own Postg
 | Client | Type | Flow | Token lifetime |
 | --- | --- | --- | --- |
 | `meditrack-web` | Public | Authorization code + PKCE S256 | 15 minutes |
-| `meditrack-desktop` | Public | Authorization code + PKCE S256, loopback redirect | 15 minutes |
+| `meditrack-desktop` | Public | Password grant from the form of the app (only this client) | 15 minutes |
 | `meditrack-android` | Public | Authorization code + PKCE S256, redirect `ec.edu.uce.meditrack:/` | 15 minutes |
 | `meditrack-n8n` | Confidential | `client_credentials`, scopes `notifications:create`, `notifications:escalate`, `facilities:read`, `sub=service:n8n` | 5 minutes |
 
-The public clients cannot keep a secret, so they use PKCE and never receive the password grant. Their redirect addresses are completed when the clients move to Keycloak (US-59).
+The public clients cannot keep a secret. The web and Android clients use PKCE and never receive the password grant. The desktop app is the exception (owner decision of 2026-12-27): the person signs in on the form of the app, which sends the username and the password to Keycloak once (`grant_type=password`) from its main process and never stores them. Only `meditrack-desktop` has the grant, and it has no other flow. OAuth 2.1 removes this grant; it is kept here because the desktop app is a first-party client of the same system, Keycloak still checks the password against the directory, and the realm locks an account after 5 failed attempts (`bruteForceProtected`).
 
 **Sign-in page.** The realm uses the login theme `meditrack` (`loginTheme`). It extends the base theme `keycloak` and changes only the style and some texts, so the pages and their security stay those of Keycloak: the page looks like the sign-in screen of the web client (brand panel, card, colours) and speaks English or Spanish. The clients pass the language chosen by the person (`ui_locales`). The folder is mounted read-only in `/opt/keycloak/themes/meditrack`.
 
