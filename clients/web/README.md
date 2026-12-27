@@ -79,12 +79,14 @@ The browser uses the authorization code flow with PKCE S256 (`src/oidc.ts`, `src
 4. Before the access token expires it is renewed with the refresh token. "Sign out" closes the
    Keycloak session too and comes back to the home screen.
 
-The sign-in page has the MediTrack design (`deploy/keycloak/themes/meditrack`). The desktop and mobile
-apps still sign in through MS-01 until they move to Keycloak (MED-332, MED-333).
+The sign-in page has the MediTrack design (`deploy/keycloak/themes/meditrack`). The desktop app shows
+the form of this client instead and its main process sends it to Keycloak (see
+`clients/desktop/README.md`). The mobile app still signs in through MS-01 until it moves to Keycloak
+(MED-333).
 
 ## Security
 
-- The password is typed only on the Keycloak page, never in this client.
+- In the browser the password is typed only on the Keycloak page, never in this client.
 - The tokens are kept in memory only: never in storage, the address or the logs. After a reload the
   open Keycloak session signs the person in again silently (`prompt=none`); `sessionStorage` keeps
   only a flag saying that a session was open, never a token.

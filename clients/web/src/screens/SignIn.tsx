@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { ApiError, signIn, signsInWithKeycloak, startSignIn } from '../api'
+import { ApiError, signIn, signsInOnKeycloakPage, startSignIn } from '../api'
 import { Alert, Field } from '../components'
 import { useLanguage } from '../i18n'
 import { createSession, type Session } from '../session'
@@ -14,9 +14,12 @@ interface Props {
   onHome: () => void
 }
 
-/** The browser signs in on the Keycloak page; desktop and mobile keep the form until MED-332/333. */
+/**
+ * The browser signs in on the Keycloak page. Desktop and mobile show the form: the desktop app sends
+ * it to Keycloak through its main process, mobile to MS-01 until MED-333.
+ */
 export function SignIn(props: Props) {
-  return signsInWithKeycloak() ? <KeycloakSignIn {...props} /> : <PasswordSignIn {...props} />
+  return signsInOnKeycloakPage() ? <KeycloakSignIn {...props} /> : <PasswordSignIn {...props} />
 }
 
 /** The password is typed only on the Keycloak page, never in this web client. */

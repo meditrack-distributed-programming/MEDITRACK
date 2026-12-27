@@ -1,6 +1,6 @@
 /**
- * Where a desktop or mobile app keeps the session token: the secure storage of the device.
- * The browser has none (it uses the HttpOnly cookie of MS-01), so there this is null.
+ * Where the mobile app keeps the session token of MS-01: the Android Keystore. The browser and the
+ * desktop app sign in through Keycloak instead, so there this is null.
  */
 export interface SecureSession {
   save(token: string): Promise<void>
@@ -8,10 +8,26 @@ export interface SecureSession {
   clear(): Promise<void>
 }
 
+/** What the main process of the desktop app answers: never the refresh token, which stays there. */
+export interface DesktopTokens {
+  access_token: string
+  expires_in: number
+}
+
+/**
+ * The sign-in of the desktop app, done by its main process (clients/desktop/keycloak.cjs). Null
+ * means that Keycloak refused or that there is no session to restore.
+ */
+export interface DesktopSignIn {
+  signIn(username: string, password: string): Promise<DesktopTokens | null>
+  renew(): Promise<DesktopTokens | null>
+  signOut(): Promise<void>
+}
+
 declare global {
   interface Window {
-    /** Exposed by the preload script of the desktop app (Electron safeStorage) */
-    meditrackSession?: SecureSession
+    /** Exposed by the preload script of the desktop app */
+    meditrackDesktop?: DesktopSignIn
     /** Injected by Capacitor inside the mobile app; isNativePlatform() is false in a browser */
     Capacitor?: { isNativePlatform?: () => boolean }
   }
@@ -56,8 +72,5 @@ function keystoreSession(): SecureSession {
 }
 
 export function secureSession(): SecureSession | null {
-  if (window.meditrackSession) {
-    return window.meditrackSession
-  }
   return window.Capacitor?.isNativePlatform?.() ? keystoreSession() : null
 }
