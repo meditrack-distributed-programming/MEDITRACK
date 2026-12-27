@@ -134,9 +134,9 @@ jobs:
       - name: Backend (JUnit)
         if: steps.gate.outputs.run == 'true' && needs.scope.outputs.services != ''
         run: npx turbo run test:unit ${{ needs.scope.outputs.services }} --continue
-      - name: Web client (Vitest)
+      - name: Web client (Vitest) and desktop sign-in (node --test)
         if: steps.gate.outputs.run == 'true' && ((success() || failure()) && needs.scope.outputs.web == 'true')
-        run: npx turbo run test:unit --filter=meditrack-web
+        run: npx turbo run test:unit --filter=meditrack-web --filter=meditrack-desktop
       - uses: actions/upload-artifact@v4
         if: steps.gate.outputs.run == 'true' && always()
         with:
