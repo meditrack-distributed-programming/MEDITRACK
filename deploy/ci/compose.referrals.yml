@@ -34,8 +34,7 @@ services:
       DB_USERNAME: ms02
       DB_PASSWORD: ${CI_DB_PASSWORD}
       FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/seed
-      MS01_JWKS_URI: http://ms01:8081/.well-known/jwks.json
-      # Keycloak is trusted next to MS-01 while the sign-in moves there (US-58)
+      # Keycloak is the only issuer of the tokens (US-57)
       KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs
       KEYCLOAK_ISSUER: http://localhost:18180/realms/meditrack
     depends_on:

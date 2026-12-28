@@ -173,10 +173,7 @@ services:
       DB_PASSWORD: ${MS02_DB_PASSWORD:-}
       # Loads the synthetic facilities
       FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/seed
-      # MS-01 runs on this computer, outside Compose: only its public keys are downloaded
-      MS01_JWKS_URI: ${MS01_JWKS_URI:-http://host.docker.internal:8081/.well-known/jwks.json}
-      # Keycloak is trusted next to MS-01 while the sign-in moves there (US-58); start it with the
-      # profile keycloak
+      # Keycloak is the only issuer of the tokens (US-57); start it with the profile keycloak
       KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs
       KEYCLOAK_ISSUER: ${KEYCLOAK_URL:-http://localhost:8180}/realms/meditrack
     extra_hosts:
