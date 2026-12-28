@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "MediTrack MS-02 Healthcare Facilities",
-    "description": "Run the requests in order. Before the first run set admin_token and patient_token with access tokens issued by MS-01 (login as an ADMIN account and as a patient). The facility created by the run gets a new code every time; clear new_facility_id to start another run.",
+    "description": "Run the requests in order. Before the first run set admin_token and patient_token with access tokens issued by Keycloak (sign in as an ADMIN account and as a patient). The facility created by the run gets a new code every time; clear new_facility_id to start another run.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
