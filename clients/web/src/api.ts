@@ -1,5 +1,5 @@
 import { identityUrl, notificationsUrl } from './config'
-import { secureSession } from './nativeSession'
+import { secureSession, type DesktopTokens, type SecureSession } from './nativeSession'
 import { CLIENT_ID, readAnswer, realmUrl, redirectUri, signInUrl, signOutUrl } from './oidc'
 
 /** A failed call. Status 0 means the service could not be reached. */
@@ -30,10 +30,10 @@ export interface NoticePage {
 
 const TIMEOUT_MS = 10_000
 
-export async function call<T>(url: string, init: RequestInit = {}): Promise<T> {
+export async function call<T>(url: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS): Promise<T> {
   let response: Response
   try {
-    response = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) })
+    response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) })
   } catch (error) {
     // A service that answers too slowly is reachable but unavailable; anything else is the network
     if (error instanceof DOMException && error.name === 'TimeoutError') throw new ApiError(503, 'timeout')
@@ -58,9 +58,7 @@ export const bearer = (token: string) => ({ Authorization: `Bearer ${token}` })
 interface TokenBody {
   access_token: string
   expires_in: number
-  // MS-01 sends the username; Keycloak puts it in the token (claim preferred_username)
-  username?: string
-  // The browser gets it from Keycloak; desktop and mobile from MS-01
+  // The browser keeps it in memory, the mobile app in the Android Keystore
   refresh_token?: string
   // Only Keycloak: needed to close its session
   id_token?: string
@@ -72,14 +70,15 @@ export interface Renewed {
   username: string
 }
 
+// Keycloak puts the username in the access token (claim preferred_username), read by createSession
 const renewed = (body: TokenBody): Renewed => ({
   token: body.access_token,
   expiresIn: body.expires_in,
-  username: body.username ?? '',
+  username: '',
 })
 
-/** The browser signs in on the Keycloak page; desktop and mobile still use MS-01 (MED-332, MED-333). */
-export const signsInWithKeycloak = () => secureSession() === null
+/** Only the browser signs in on the Keycloak page; desktop and mobile show the form of the app. */
+export const signsInOnKeycloakPage = () => !window.meditrackDesktop && secureSession() === null
 
 // ---- Browser: Keycloak ----------------------------------------------------------------------
 
@@ -138,24 +137,65 @@ async function restoreInBrowser(): Promise<Renewed | null> {
   return null
 }
 
-// ---- Desktop and mobile: MS-01 ----------------------------------------------------------------
+// ---- Desktop: Keycloak through the main process -----------------------------------------------
 
-// Desktop and mobile cannot use the cookie: MS-01 answers them with the session token in the body,
-// and they keep it in the secure storage of the device
-const nativeClient = { 'X-MediTrack-Client': 'native' }
-const sessionBody = (refreshToken: string) => JSON.stringify({ refresh_token: refreshToken })
+/**
+ * One call to the main process, which talks to Keycloak and keeps the refresh token; the page gets
+ * only the access token. The username comes from the token (claim preferred_username).
+ */
+async function askDesktop(call: () => Promise<DesktopTokens | null>): Promise<Renewed> {
+  let tokens: DesktopTokens | null
+  try {
+    tokens = await call()
+  } catch {
+    // Keycloak could not be reached
+    throw new ApiError(0)
+  }
+  // Keycloak refused the credentials, or no session is kept on this computer: as a 401 of the API
+  if (!tokens) throw new ApiError(401)
+  return { token: tokens.access_token, expiresIn: tokens.expires_in, username: '' }
+}
 
-/** Desktop and mobile only: the password goes to MS-01 until they move to Keycloak. */
-export async function signIn(username: string, password: string) {
+// ---- Mobile: Keycloak from the form of the app -------------------------------------------------
+
+// The mobile app sends its form to Keycloak with its own client and keeps the refresh token in the
+// Android Keystore. CapacitorHttp makes the calls from the native layer, so CORS does not apply.
+const ANDROID_CLIENT_ID = 'meditrack-android'
+// Longer than the worst answer of Keycloak, which waits for the directory up to 15 seconds
+const KEYCLOAK_TIMEOUT_MS = 20_000
+
+async function deviceTokens(store: SecureSession, fields: Record<string, string>): Promise<Renewed> {
+  let body: TokenBody
+  try {
+    body = await call<TokenBody>(
+      `${realmUrl}/token`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_id: ANDROID_CLIENT_ID, ...fields }),
+      },
+      KEYCLOAK_TIMEOUT_MS,
+    )
+  } catch (error) {
+    // 400 invalid_grant: wrong credentials, a disabled or locked account, or a closed session.
+    // Nothing kept on the device is of use, and the screen gets the same 401 as from the API
+    if (error instanceof ApiError && error.status === 400) {
+      await store.clear()
+      throw new ApiError(401)
+    }
+    throw error
+  }
+  if (body.refresh_token) await store.save(body.refresh_token)
+  return renewed(body)
+}
+
+/** The form of the app: the desktop app sends it through its main process, mobile directly. */
+export async function signIn(username: string, password: string): Promise<Renewed> {
+  const desktop = window.meditrackDesktop
+  if (desktop) return askDesktop(() => desktop.signIn(username, password))
   const store = secureSession()
   if (!store) throw new Error('The browser signs in on the Keycloak page')
-  const body = await call<TokenBody>(`${identityUrl}/api/v1/auth/login`, {
-    method: 'POST',
-    headers: { ...json, ...nativeClient },
-    body: JSON.stringify({ username, password }),
-  })
-  if (body.refresh_token) await store.save(body.refresh_token)
-  return { token: body.access_token, expiresIn: body.expires_in }
+  return deviceTokens(store, { grant_type: 'password', scope: 'openid', username, password })
 }
 
 async function renewOnDevice(): Promise<Renewed> {
@@ -163,27 +203,15 @@ async function renewOnDevice(): Promise<Renewed> {
   const refreshToken = await store?.load()
   // Nothing saved on this device: the person has to sign in
   if (!store || !refreshToken) throw new ApiError(401)
-  let body: TokenBody
-  try {
-    body = await call<TokenBody>(`${identityUrl}/api/v1/auth/refresh`, {
-      method: 'POST',
-      headers: { ...json, ...nativeClient },
-      body: sessionBody(refreshToken),
-    })
-  } catch (error) {
-    // A token that MS-01 refuses is of no use any more
-    if (error instanceof ApiError && error.status === 401) await store.clear()
-    throw error
-  }
-  // Each session token works once: the new one replaces the old one
-  if (body.refresh_token) await store.save(body.refresh_token)
-  return renewed(body)
+  return deviceTokens(store, { grant_type: 'refresh_token', refresh_token: refreshToken })
 }
 
-// ---- Both -------------------------------------------------------------------------------------
+// ---- All ---------------------------------------------------------------------------------------
 
 async function renew(): Promise<Renewed> {
-  if (!signsInWithKeycloak()) return renewOnDevice()
+  const desktop = window.meditrackDesktop
+  if (desktop) return askDesktop(() => desktop.renew())
+  if (!signsInOnKeycloakPage()) return renewOnDevice()
   if (!keycloak?.refreshToken) throw new ApiError(401)
   try {
     return await keycloakTokens({ grant_type: 'refresh_token', refresh_token: keycloak.refreshToken })
@@ -210,14 +238,22 @@ let restoring: Promise<Renewed | null> | null = null
 
 /** The session after the app opens: from Keycloak in the browser, from the device storage otherwise. */
 export function restoreSession(): Promise<Renewed | null> {
-  if (!signsInWithKeycloak()) return refreshSession()
+  if (!signsInOnKeycloakPage()) return refreshSession()
   restoring ??= restoreInBrowser()
   return restoring
 }
 
 /** Ends the session; the person is signed out here even if the server cannot be reached. */
 export async function signOut() {
-  if (signsInWithKeycloak()) {
+  if (window.meditrackDesktop) {
+    try {
+      await window.meditrackDesktop.signOut()
+    } catch {
+      // The session ends here anyway
+    }
+    return
+  }
+  if (signsInOnKeycloakPage()) {
     const idToken = keycloak?.idToken ?? null
     keycloak = null
     sessionStorage.removeItem(SIGNED_IN_KEY)
@@ -228,13 +264,13 @@ export async function signOut() {
   const store = secureSession()
   try {
     const refreshToken = await store?.load()
-    // Forgotten on this device first, so a failed call to MS-01 cannot leave the session open here
+    // Forgotten on this device first, so a failed call to Keycloak cannot leave the session open here
     await store?.clear()
     if (refreshToken) {
-      await fetch(`${identityUrl}/api/v1/auth/logout`, {
+      await fetch(`${realmUrl}/logout`, {
         method: 'POST',
-        headers: { ...json, ...nativeClient },
-        body: sessionBody(refreshToken),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_id: ANDROID_CLIENT_ID, refresh_token: refreshToken }),
       })
     }
   } catch {

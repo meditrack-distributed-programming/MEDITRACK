@@ -2,6 +2,7 @@
   "appId": "ec.edu.uce.meditrack",
   "appName": "MediTrack",
   "webDir": "../web/dist",
+  "loggingBehavior": "none",
   "android": {
     "allowMixedContent": false
   },

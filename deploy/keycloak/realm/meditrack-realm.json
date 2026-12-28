@@ -192,15 +192,10 @@
       "clientId": "meditrack-desktop",
       "name": "MediTrack desktop",
       "publicClient": true,
-      "standardFlowEnabled": true,
+      "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
-      "directAccessGrantsEnabled": false,
+      "directAccessGrantsEnabled": true,
       "serviceAccountsEnabled": false,
-      "redirectUris": ["http://127.0.0.1/*"],
-      "attributes": {
-        "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://127.0.0.1/*"
-      },
       "fullScopeAllowed": false,
       "defaultClientScopes": ["basic", "meditrack-person", "meditrack-api"],
       "optionalClientScopes": []
@@ -209,15 +204,10 @@
       "clientId": "meditrack-android",
       "name": "MediTrack Android",
       "publicClient": true,
-      "standardFlowEnabled": true,
+      "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
-      "directAccessGrantsEnabled": false,
+      "directAccessGrantsEnabled": true,
       "serviceAccountsEnabled": false,
-      "redirectUris": ["ec.edu.uce.meditrack:/*"],
-      "attributes": {
-        "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "ec.edu.uce.meditrack:/*"
-      },
       "fullScopeAllowed": false,
       "defaultClientScopes": ["basic", "meditrack-person", "meditrack-api"],
       "optionalClientScopes": []

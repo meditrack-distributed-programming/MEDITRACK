@@ -1,6 +1,16 @@
+import { SecureStorage } from '@aparajita/capacitor-secure-storage'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError, refreshSession, signOut } from './api'
 import { stubFetch } from './test/helpers'
+
+// The Keystore of Android, outside the app: it holds the refresh token of an earlier sign-in
+vi.mock('@aparajita/capacitor-secure-storage', () => ({
+  SecureStorage: {
+    set: vi.fn(async () => {}),
+    get: vi.fn(async () => 'stored-refresh-token'),
+    remove: vi.fn(async () => {}),
+  },
+}))
 
 describe('session calls of the browser', () => {
   it('asks for a new sign-in when there is no Keycloak session in memory', async () => {
@@ -20,5 +30,19 @@ describe('session calls of the browser', () => {
     expect(address.pathname).toBe('/realms/meditrack/protocol/openid-connect/logout')
     expect(address.searchParams.get('post_logout_redirect_uri')).toBe('http://localhost:5173/')
     expect(sessionStorage.getItem('meditrack.signed_in')).toBeNull()
+  })
+})
+
+describe('session calls of the mobile app', () => {
+  it('forgets the stored token when Keycloak has closed the session', async () => {
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true })
+    const fetch = stubFetch([400, { error: 'invalid_grant', error_description: 'Session not active' }])
+
+    await expect(refreshSession()).rejects.toEqual(new ApiError(401))
+
+    expect(Object.fromEntries(fetch.mock.calls[0][1].body)).toEqual({
+      client_id: 'meditrack-android', grant_type: 'refresh_token', refresh_token: 'stored-refresh-token',
+    })
+    expect(SecureStorage.remove).toHaveBeenCalledWith('meditrack.refresh_token')
   })
 })
