@@ -88,6 +88,7 @@ docker compose -f deploy/compose/compose.yml exec samba-ad bash /opt/meditrack/v
 ```
 
 The second command checks that a valid user is accepted, that a wrong password, a disabled account and a password sent without TLS are rejected, that the units, users and role groups exist, that a physician and a patient carry their facility and patient id, and that `svc-keycloak` can read but not change the directory.
+The user counts look only at the synthetic users of `scripts/users.csv`, so patients who registered themselves through MS-01 (enabled or still waiting for their email check) do not change the result.
 
 ## Passwords and certificate
 
