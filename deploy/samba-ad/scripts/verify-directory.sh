@@ -13,6 +13,19 @@ password_of() {
     awk -F, -v user="$1" '$1 == user { print $2 }' "$PASSWORDS_FILE"
 }
 
+# LDAP filter that matches only the synthetic users of users.csv. Patients who registered
+# themselves through MS-01 also live under the MediTrack unit and must not change the counts.
+synthetic_users_filter() {
+    local username filter=""
+    while IFS=, read -r username _; do
+        filter+="(sAMAccountName=$username)"
+    done < <(tail -n +2 "$SCRIPTS_DIR/users.csv")
+    printf '(|%s)' "$filter"
+}
+
+SYNTHETIC_USERS="$(synthetic_users_filter)"
+readonly SYNTHETIC_USERS
+
 # change_description <bind user> <password>: tries to change the description of physician01
 change_description() {
     local dn
@@ -62,9 +75,9 @@ check rejected "Password sent without TLS" \
 
 count 6 "Role organizational units" \
     "(&(objectClass=organizationalUnit)(!(ou=MediTrack))(!(ou=Groups)))"
-count 24 "Synthetic users" "(objectClass=user)"
-count 3 "Disabled users" \
-    "(&(objectClass=user)(userAccountControl:1.2.840.113556.1.4.803:=2))"
+count 24 "Synthetic users" "(&(objectClass=user)$SYNTHETIC_USERS)"
+count 3 "Disabled synthetic users" \
+    "(&(objectClass=user)(userAccountControl:1.2.840.113556.1.4.803:=2)$SYNTHETIC_USERS)"
 
 # The directory is the only source of the people (US-55)
 count 6 "Role groups" "(objectClass=group)"
@@ -72,7 +85,7 @@ count 1 "Physician in its role group with its facility" \
     "(&(sAMAccountName=physician01)(department=center-a)(memberOf=CN=ORIGINATING_PHYSICIAN,$GROUPS_DN))"
 count 1 "Patient in its role group with its patient id" \
     "(&(sAMAccountName=patient01)(employeeNumber=PAT-SYN-0001)(memberOf=CN=PATIENT,$GROUPS_DN))"
-count 23 "Synthetic users with a role" "(&(objectClass=user)(memberOf=*))"
+count 23 "Synthetic users with a role" "(&(objectClass=user)(memberOf=*)$SYNTHETIC_USERS)"
 
 # The account of Keycloak reads the directory and cannot change it
 check accepted "Keycloak account reads the directory" \
