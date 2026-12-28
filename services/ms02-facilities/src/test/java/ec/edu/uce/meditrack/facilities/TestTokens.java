@@ -18,11 +18,15 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Plays MS-01 in the tests: serves its public key and signs tokens like MS-01 does (RS256, issuer
- * meditrack-ms01, audience meditrack-api). Call {@link #jwksUri()} from a
+ * Plays the realm of Keycloak in the tests: serves its public key and signs tokens like Keycloak
+ * does (RS256, issuer {@link #ISSUER}, audience meditrack-api). Call {@link #jwksUri()} from a
  * {@code @DynamicPropertySource} and {@link #stop()} after the tests.
  */
 public final class TestTokens {
+
+    /** The issuer of the local realm, the default that MS-02 expects. */
+    public static final String ISSUER = "http://localhost:8180/realms/meditrack";
+    private static final String CERTS = "/realms/meditrack/protocol/openid-connect/certs";
 
     private final RSAKey key;
     private final HttpServer server;
@@ -32,7 +36,7 @@ public final class TestTokens {
             key = new RSAKeyGenerator(2048).keyIDFromThumbprint(true).generate();
             byte[] body = new JWKSet(key.toPublicJWK()).toString().getBytes(StandardCharsets.UTF_8);
             server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
-            server.createContext("/.well-known/jwks.json", exchange -> {
+            server.createContext(CERTS, exchange -> {
                 exchange.getResponseHeaders().add("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, body.length);
                 exchange.getResponseBody().write(body);
@@ -45,7 +49,7 @@ public final class TestTokens {
     }
 
     public String jwksUri() {
-        return "http://localhost:" + server.getAddress().getPort() + "/.well-known/jwks.json";
+        return "http://localhost:" + server.getAddress().getPort() + CERTS;
     }
 
     public void stop() {
@@ -65,7 +69,7 @@ public final class TestTokens {
     private static JWTClaimsSet.Builder base() {
         Instant now = Instant.now();
         return new JWTClaimsSet.Builder()
-                .issuer("meditrack-ms01")
+                .issuer(ISSUER)
                 .audience("meditrack-api")
                 .subject(UUID.randomUUID().toString())
                 .issueTime(Date.from(now))
