@@ -51,7 +51,7 @@ class LayeredArchitectureTest {
 
     /**
      * The circuit breakers are decorators built in the repository (DynamoDB) and in the
-     * configuration (download of the MS-01 keys): the controllers, the rules and the model never
+     * configuration (download of the Keycloak keys): the controllers, the rules and the model never
      * know that they exist (open/closed principle, low coupling).
      */
     @ArchTest
