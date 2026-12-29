@@ -99,6 +99,15 @@ variable "task" {
   })
 }
 
+variable "keycloak" {
+  description = "Size and fixed number of the Keycloak tasks. Two or more form one cluster spread over the zones."
+  type = object({
+    cpu    = number
+    memory = number
+    count  = number
+  })
+}
+
 variable "api_throttling" {
   description = "Requests per second and burst accepted by API Gateway."
   type = object({

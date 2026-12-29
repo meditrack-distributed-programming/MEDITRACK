@@ -8,8 +8,20 @@ Keycloak signs people in and issues the tokens of MediTrack. It does not store p
 | [`start-local.sh`](start-local.sh) | Starts Keycloak and its database on this computer, next to the local Samba AD |
 | [`verify-realm.sh`](verify-realm.sh) | Three checks of a running Keycloak, also run by the end-to-end job of the pipeline |
 | [`themes/meditrack`](themes/meditrack/login) | The MediTrack design of the sign-in page (style and texts in English and Spanish) |
+| [`Dockerfile`](Dockerfile) | The image for AWS: the official image with the realm and the theme inside |
 
 Image: `quay.io/keycloak/keycloak:26.8.4`, in production mode with its own PostgreSQL.
+
+## Image for AWS
+
+ECS cannot mount the folders of this repository, so on AWS Keycloak runs from its own image, built from [`Dockerfile`](Dockerfile): the official image of the same version, prepared once for PostgreSQL and health checks (`kc.sh build`), with `realm/` in `/opt/keycloak/data/import` and the theme in `/opt/keycloak/themes/meditrack`. Its command is `start --import-realm`.
+
+The image holds no secret: the placeholders of the realm (table below) are filled from the environment of the ECS task. The deploy pipeline ([deploy.yml](../../.github/workflows/deploy.yml)) builds it only when this folder changed, with the tag `<environment>-<last commit of deploy/keycloak>`, and pushes it to the ECR repository `meditrack/keycloak`. The local environment and the CI system keep the official image with the folders mounted, so a change of the realm is tried locally without building anything.
+
+```bash
+# From the repository root
+docker build -t meditrack/keycloak deploy/keycloak
+```
 
 ## What the realm contains
 

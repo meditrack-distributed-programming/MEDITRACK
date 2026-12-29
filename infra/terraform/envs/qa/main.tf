@@ -34,6 +34,13 @@ module "stack" {
     requests_per_minute = 600
   }
 
+  # One copy is enough to test the sign-in
+  keycloak = {
+    cpu    = 512
+    memory = 1024
+    count  = 1
+  }
+
   api_throttling = {
     rate  = 200
     burst = 100

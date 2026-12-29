@@ -8,6 +8,9 @@
  * MS-03 share one RDS instance with one database and one user for each service (see
  * infra/scripts/create-service-databases.sh); MS-06 uses DynamoDB. MS-03 asks MS-02 for the
  * facilities through the internal load balancer.
+ * Keycloak signs people in and issues the tokens: one more ECS service, with its own database on
+ * the same RDS instance, published by API Gateway on /realms and /resources. The services read
+ * its keys inside the network, through the load balancer.
  * Web client: Amazon S3. Directory (Samba AD) and n8n: private hosts. SSH: only the bastion.
  * Kafka, RabbitMQ and OpenSearch: containers on one private host (the Learner Lab does not allow
  * Amazon MSK or Amazon OpenSearch Service).
@@ -25,38 +28,74 @@ locals {
     var.web_domain == "" ? [] : ["https://${var.web_domain}", "http://${var.web_domain}"],
   ))
 
-  # The microservices of the environment. A new one is one more entry here and in `settings`
+  # Address of the web client, where Keycloak sends the browser back after the sign-in
+  web_url = var.web_domain == "" ? "http://${module.web.website_endpoint}" : "https://${var.web_domain}"
+
+  # Keycloak issues every token with the public address (iss); the services check that issuer and
+  # read the keys inside the network, through the load balancer
+  keycloak_issuer   = "${module.api_gateway.endpoint}/realms/meditrack"
+  keycloak_jwks_uri = "http://${module.load_balancer.dns_name}/realms/meditrack/protocol/openid-connect/certs"
+
+  # The services of the environment. A new one is one more entry here and in `settings`
   services = {
     ms01 = {
-      repository = "ms01-identity"
-      port       = 8081
-      priority   = 10
-      paths      = ["/api/v1/auth/*", "/.well-known/jwks.json"]
+      repository  = "ms01-identity"
+      port        = 8081
+      priority    = 10
+      paths       = ["/api/v1/auth/*"]
+      health_path = "/actuator/health"
     }
     ms06 = {
       repository = "ms06-notifications"
       port       = 8086
       priority   = 20
       # /internal is used by n8n inside the network; API Gateway does not publish it
-      paths = ["/api/v1/notifications", "/api/v1/notifications/*", "/internal/v1/notices"]
+      paths       = ["/api/v1/notifications", "/api/v1/notifications/*", "/internal/v1/notices"]
+      health_path = "/actuator/health"
     }
     ms02 = {
-      repository = "ms02-facilities"
-      port       = 8082
-      priority   = 30
-      paths      = ["/api/v1/facilities", "/api/v1/facilities/*"]
+      repository  = "ms02-facilities"
+      port        = 8082
+      priority    = 30
+      paths       = ["/api/v1/facilities", "/api/v1/facilities/*"]
+      health_path = "/actuator/health"
     }
     ms03 = {
-      repository = "ms03-referrals"
-      port       = 8083
-      priority   = 40
-      paths      = ["/api/v1/referrals", "/api/v1/referrals/*"]
+      repository  = "ms03-referrals"
+      port        = 8083
+      priority    = 40
+      paths       = ["/api/v1/referrals", "/api/v1/referrals/*"]
+      health_path = "/actuator/health"
+    }
+    # The sign-in pages and the token endpoints of the realm, and the styles of those pages. The
+    # administration console (/admin) is not routed
+    keycloak = {
+      repository  = "keycloak"
+      port        = 8080
+      priority    = 50
+      paths       = ["/realms/*", "/resources/*"]
+      health_path = "/realms/meditrack"
     }
   }
 
+  # Size and number of tasks of each service. Keycloak keeps a fixed number: its copies form one
+  # cluster, so auto scaling does not add or remove them
+  sizes = merge(
+    { for name in keys(local.services) : name => var.task },
+    {
+      keycloak = merge(var.task, {
+        cpu       = var.keycloak.cpu
+        memory    = var.keycloak.memory
+        min_count = var.keycloak.count
+        max_count = var.keycloak.count
+      })
+    },
+  )
+
   public_routes = [
     "ANY /api/v1/auth/{proxy+}",
-    "GET /.well-known/jwks.json",
+    "ANY /realms/{proxy+}",
+    "ANY /resources/{proxy+}",
     "ANY /api/v1/notifications",
     "ANY /api/v1/notifications/{proxy+}",
     "ANY /api/v1/facilities",
@@ -83,11 +122,9 @@ locals {
       secrets = {
         DB_USERNAME             = "${module.database.master_secret_arn}:username::"
         DB_PASSWORD             = "${module.database.master_secret_arn}:password::"
-        JWT_PRIVATE_KEY         = aws_secretsmanager_secret.this["signing-key"].arn
         LDAP_CA_PEM             = "${aws_secretsmanager_secret.this["directory"].arn}:ca_certificate::"
         LDAP_REGISTRAR_PASSWORD = "${aws_secretsmanager_secret.this["directory"].arn}:registrar_password::"
         N8N_WEBHOOK_TOKEN       = "${aws_secretsmanager_secret.this["automation"].arn}:webhook_token::"
-        N8N_CLIENT_SECRET       = "${aws_secretsmanager_secret.this["automation"].arn}:client_secret::"
       }
       entry_point = ["sh", "-c", "printf '%s\\n' \"$LDAP_CA_PEM\" > /tmp/ldap-ca.crt && exec java -jar /app/app.jar"]
     }
@@ -95,7 +132,8 @@ locals {
       environment = {
         AWS_REGION                     = var.region
         NOTICES_TABLE                  = module.notifications_table.table_name
-        MS01_JWKS_URI                  = "http://${module.load_balancer.dns_name}/.well-known/jwks.json"
+        KEYCLOAK_ISSUER                = local.keycloak_issuer
+        KEYCLOAK_JWKS_URI              = local.keycloak_jwks_uri
         MEDITRACK_CORS_ALLOWED_ORIGINS = local.cors_origins
       }
       secrets     = {}
@@ -105,8 +143,9 @@ locals {
       environment = {
         DB_URL = "jdbc:postgresql://${module.database.address}:${module.database.port}/ms02"
         # The synthetic facilities, like the synthetic accounts of MS-01
-        FLYWAY_LOCATIONS = "classpath:db/migration,classpath:db/seed"
-        MS01_JWKS_URI    = "http://${module.load_balancer.dns_name}/.well-known/jwks.json"
+        FLYWAY_LOCATIONS  = "classpath:db/migration,classpath:db/seed"
+        KEYCLOAK_ISSUER   = local.keycloak_issuer
+        KEYCLOAK_JWKS_URI = local.keycloak_jwks_uri
         # The web client reads the catalog from the browser to show the names of the facilities
         MEDITRACK_CORS_ALLOWED_ORIGINS = local.cors_origins
       }
@@ -118,8 +157,9 @@ locals {
     }
     ms03 = {
       environment = {
-        DB_URL        = "jdbc:postgresql://${module.database.address}:${module.database.port}/ms03"
-        MS01_JWKS_URI = "http://${module.load_balancer.dns_name}/.well-known/jwks.json"
+        DB_URL            = "jdbc:postgresql://${module.database.address}:${module.database.port}/ms03"
+        KEYCLOAK_ISSUER   = local.keycloak_issuer
+        KEYCLOAK_JWKS_URI = local.keycloak_jwks_uri
         # MS-03 asks MS-02 for the facility of every referral through the internal load balancer
         MS02_BASE_URL                  = "http://${module.load_balancer.dns_name}"
         MEDITRACK_CORS_ALLOWED_ORIGINS = local.cors_origins
@@ -134,6 +174,32 @@ locals {
         DB_PASSWORD = "${aws_secretsmanager_secret.this["ms03-database"].arn}:password::"
       }
       entry_point = null
+    }
+    keycloak = {
+      environment = {
+        KC_DB_URL = "jdbc:postgresql://${module.database.address}:${module.database.port}/keycloak"
+        # Public address: the issuer of the tokens and the address of the sign-in pages. The
+        # services and n8n call Keycloak inside the network, so the back channel follows the request
+        KC_HOSTNAME                     = module.api_gateway.endpoint
+        KC_HOSTNAME_BACKCHANNEL_DYNAMIC = "true"
+        # API Gateway ends HTTPS; inside the network the load balancer talks plain HTTP
+        KC_HTTP_ENABLED             = "true"
+        KC_BOOTSTRAP_ADMIN_USERNAME = "admin"
+        # Values of the placeholders of the realm (deploy/keycloak/realm)
+        KC_LDAP_URL = "ldaps://dc1.${local.zone}:636"
+        KC_WEB_URL  = local.web_url
+        # Written by the entry point from the secret of the directory, for LDAPS
+        KC_TRUSTSTORE_PATHS = "/tmp/directory-ca.crt"
+      }
+      secrets = {
+        KC_DB_USERNAME              = "${aws_secretsmanager_secret.this["keycloak"].arn}:db_username::"
+        KC_DB_PASSWORD              = "${aws_secretsmanager_secret.this["keycloak"].arn}:db_password::"
+        KC_BOOTSTRAP_ADMIN_PASSWORD = "${aws_secretsmanager_secret.this["keycloak"].arn}:admin_password::"
+        KC_LDAP_BIND_PASSWORD       = "${aws_secretsmanager_secret.this["directory"].arn}:keycloak_reader_password::"
+        KC_N8N_CLIENT_SECRET        = "${aws_secretsmanager_secret.this["automation"].arn}:client_secret::"
+        LDAP_CA_PEM                 = "${aws_secretsmanager_secret.this["directory"].arn}:ca_certificate::"
+      }
+      entry_point = ["/bin/bash", "-c", "printf '%s\\n' \"$LDAP_CA_PEM\" > /tmp/directory-ca.crt && exec /opt/keycloak/bin/kc.sh start --import-realm"]
     }
   }
 }
@@ -167,10 +233,11 @@ module "ecr" {
 
 # Secrets are created empty; the pipeline and the directory host write their values, so no
 # secret is ever in Git or in the Terraform state. ms02-database and ms03-database hold the
-# user name and the password that each of those services uses on the shared RDS instance, and
-# broker the user and the password of RabbitMQ
+# user name and the password that each of those services uses on the shared RDS instance,
+# broker the user and the password of RabbitMQ, and keycloak the password of its administrator
+# and the user and the password of its database
 resource "aws_secretsmanager_secret" "this" {
-  for_each = toset(["signing-key", "automation", "directory", "ms02-database", "ms03-database", "broker"])
+  for_each = toset(["signing-key", "automation", "directory", "ms02-database", "ms03-database", "broker", "keycloak"])
 
   name                    = "${local.name}/${each.value}"
   recovery_window_in_days = 0
@@ -218,6 +285,19 @@ resource "aws_vpc_security_group_egress_rule" "task" {
   ip_protocol       = "-1"
 }
 
+# The copies of Keycloak talk to each other to share the sessions (JGroups); they find each other
+# through the database
+resource "aws_vpc_security_group_ingress_rule" "keycloak_cluster" {
+  for_each = { jgroups = 7800, failure_detection = 57800 }
+
+  security_group_id            = aws_security_group.task["keycloak"].id
+  description                  = "Keycloak cluster: ${each.key}."
+  referenced_security_group_id = aws_security_group.task["keycloak"].id
+  ip_protocol                  = "tcp"
+  from_port                    = each.value
+  to_port                      = each.value
+}
+
 module "database" {
   source = "../database"
 
@@ -227,10 +307,11 @@ module "database" {
   # Each service reaches the database server; what each one may open inside it is decided by its
   # own user (create-service-databases.sh). The bastion creates the databases and diagnoses
   client_security_group_ids = {
-    ms01    = aws_security_group.task["ms01"].id
-    ms02    = aws_security_group.task["ms02"].id
-    ms03    = aws_security_group.task["ms03"].id
-    bastion = module.bastion.security_group_id
+    ms01     = aws_security_group.task["ms01"].id
+    ms02     = aws_security_group.task["ms02"].id
+    ms03     = aws_security_group.task["ms03"].id
+    keycloak = aws_security_group.task["keycloak"].id
+    bastion  = module.bastion.security_group_id
   }
 
   instance_class        = var.database.instance_class
@@ -259,7 +340,11 @@ module "directory_host" {
   key_name                  = module.bastion.key_name
   bastion_security_group_id = module.bastion.security_group_id
   service_port              = 636
-  client_security_group_ids = { ms01 = aws_security_group.task["ms01"].id }
+  # MS-01 creates the accounts of the patients; Keycloak reads the directory to sign people in
+  client_security_group_ids = {
+    ms01     = aws_security_group.task["ms01"].id
+    keycloak = aws_security_group.task["keycloak"].id
+  }
 }
 
 module "automation_host" {
@@ -339,7 +424,14 @@ module "load_balancer" {
   vpc_id     = module.network.vpc_id
   vpc_cidr   = module.network.vpc_cidr
   subnet_ids = module.network.private_subnet_ids
-  services   = { for name, service in local.services : name => { port = service.port, priority = service.priority, paths = service.paths } }
+  services = {
+    for name, service in local.services : name => {
+      port        = service.port
+      priority    = service.priority
+      paths       = service.paths
+      health_path = service.health_path
+    }
+  }
 }
 
 module "api_gateway" {
@@ -387,11 +479,11 @@ module "service" {
   image          = "${module.ecr.repository_urls[each.value.repository]}:${lookup(var.image_tags, each.key, "bootstrap")}"
   port           = each.value.port
 
-  cpu                  = var.task.cpu
-  memory               = var.task.memory
-  min_count            = var.task.min_count
-  max_count            = var.task.max_count
-  requests_per_task    = var.task.requests_per_minute
+  cpu                  = local.sizes[each.key].cpu
+  memory               = local.sizes[each.key].memory
+  min_count            = local.sizes[each.key].min_count
+  max_count            = local.sizes[each.key].max_count
+  requests_per_task    = local.sizes[each.key].requests_per_minute
   target_group_arn     = module.load_balancer.target_group_arns[each.key]
   request_metric_label = "${module.load_balancer.arn_suffix}/${module.load_balancer.target_group_arn_suffixes[each.key]}"
 
