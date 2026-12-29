@@ -10,5 +10,6 @@ import org.springframework.context.annotation.Configuration;
         info = @Info(
                 title = "MediTrack MS-01 Identity and Access",
                 version = "v1",
-                description = "Sign-in with Active Directory and issue of MediTrack access tokens."))
+                description = "Patient self-registration in Active Directory and verification of the email. "
+                        + "Sign-in and access tokens are issued by Keycloak."))
 class OpenApiConfig {}

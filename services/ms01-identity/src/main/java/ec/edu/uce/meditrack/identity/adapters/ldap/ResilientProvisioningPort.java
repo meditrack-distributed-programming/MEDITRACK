@@ -15,8 +15,8 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
- * Puts a circuit breaker in front of the creation of patient accounts. It has its own breaker, apart
- * from the sign-in, so the health endpoint tells which of the two is failing.
+ * Puts a circuit breaker in front of the creation of patient accounts, so a directory that is down
+ * makes the registration fail at once instead of waiting for every timeout.
  *
  * <p>Only an unreachable or slow directory counts as a failure; a name in use or a weak password is
  * a mistake of the person and is ignored. There is no retry here: creating an account is not

@@ -64,7 +64,7 @@ db.get("select id from credentials_entity where type = ? and name = ?",
 
 N8N_WEBHOOK_TOKEN="$(openssl rand -hex 32)"
 N8N_CLIENT_SECRET="$(openssl rand -hex 32)"
-export N8N_WEBHOOK_TOKEN N8N_CLIENT_SECRET
+export N8N_WEBHOOK_TOKEN
 # Sent through the standard input, so the values never appear in a process list. Kafka and
 # RabbitMQ are reached by their names inside the network of Compose
 printf '%s\n' "$N8N_WEBHOOK_TOKEN" "$N8N_CLIENT_SECRET" "${RABBITMQ_USER:-meditrack}" "$RABBITMQ_PASSWORD" |
@@ -124,7 +124,7 @@ say "3/6 Starting Keycloak (sign-in and service tokens)"
 # The same client secret that n8n got in step 1
 KEYCLOAK_N8N_CLIENT_SECRET="$N8N_CLIENT_SECRET" bash deploy/keycloak/start-local.sh >"$OUT/keycloak.log" 2>&1 ||
     fail "Keycloak did not start, see $OUT/keycloak.log"
-# MS-02, MS-03 and MS-06 accept the tokens of Keycloak next to those of MS-01
+# MS-02, MS-03 and MS-06 accept only the tokens of Keycloak (US-57)
 export KEYCLOAK_ISSUER=http://localhost:8180/realms/meditrack
 export KEYCLOAK_JWKS_URI="$KEYCLOAK_ISSUER/protocol/openid-connect/certs"
 echo "Keycloak ready"
@@ -145,7 +145,6 @@ say "5/6 Starting MS-01 (identity)"
 # n8n answers after its last step. MS-01 must wait longer than the slowest run: if it gives up
 # earlier it sends the event again while the first run goes on, and the email is sent twice
 DB_URL=jdbc:postgresql://localhost:5499/ms01 DB_PASSWORD="$db_password" \
-    FLYWAY_LOCATIONS=classpath:db/migration,classpath:db/seed JWT_EPHEMERAL_KEY=true \
     LDAP_CA_CERTIFICATE="$(pwd -W 2>/dev/null || pwd)/$OUT/ca.crt" \
     LDAP_REGISTRAR_PASSWORD="$registrar_password" \
     N8N_WEBHOOK_URL=http://localhost:5678/webhook/meditrack MEDITRACK_OUTBOX_WEBHOOK_READ_TIMEOUT=90s \
@@ -180,7 +179,7 @@ ms02_pid=$!
 healthy http://localhost:8082/actuator/health || fail "MS-02 did not start, see $OUT/ms02.log"
 echo "MS-02 healthy"
 
-# Both services download the public keys of MS-01 (localhost:8081) and of Keycloak. MS-03
+# Both services download the public keys of Keycloak, the only issuer of the tokens. MS-03
 # publishes its events to Kafka, where the workflow referral-events of n8n reads them
 DB_URL=jdbc:postgresql://localhost:5497/ms03 DB_USERNAME=ms03 DB_PASSWORD="$ms03_password" \
     MS02_BASE_URL=http://localhost:8082 KAFKA_BOOTSTRAP_SERVERS=localhost:9092 \
