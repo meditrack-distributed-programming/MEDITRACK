@@ -196,9 +196,7 @@ services:
       DB_PASSWORD: ${MS03_DB_PASSWORD:-}
       # The catalog is another container of this file; in AWS it is the internal load balancer
       MS02_BASE_URL: http://ms02:8082
-      MS01_JWKS_URI: ${MS01_JWKS_URI:-http://host.docker.internal:8081/.well-known/jwks.json}
-      # Keycloak is trusted next to MS-01 while the sign-in moves there (US-58); start it with the
-      # profile keycloak
+      # Keycloak is the only issuer of the tokens (US-57); start it with the profile keycloak
       KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs
       KEYCLOAK_ISSUER: ${KEYCLOAK_URL:-http://localhost:8180}/realms/meditrack
       # The outbox relay publishes to Kafka; the projector reads the topic and fills OpenSearch

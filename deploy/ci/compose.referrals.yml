@@ -49,8 +49,7 @@ services:
       DB_URL: jdbc:postgresql://postgres-ms03:5432/ms03
       DB_USERNAME: ms03
       DB_PASSWORD: ${CI_DB_PASSWORD}
-      MS01_JWKS_URI: http://ms01:8081/.well-known/jwks.json
-      # Keycloak is trusted next to MS-01 while the sign-in moves there (US-58)
+      # Keycloak is the only issuer of the tokens (US-57)
       KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs
       KEYCLOAK_ISSUER: http://localhost:18180/realms/meditrack
       MS02_BASE_URL: http://ms02:8082
