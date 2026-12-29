@@ -73,7 +73,7 @@ groups, security groups, instance addresses and instance count.
 | MS-02 facilities | 8082 | `/api/v1/facilities*` | database `ms02`, user `ms02` |
 | MS-03 referrals | 8083 | `/api/v1/referrals*` | database `ms03`, user `ms03` |
 | MS-06 notifications | 8086 | `/api/v1/notifications*` | DynamoDB table |
-| Keycloak (sign-in, tokens) | 8080 | `/realms/*`, `/resources/*` | database `keycloak`, user from the secret `keycloak` |
+| Keycloak (sign-in, tokens) | 8080 | `/realms/*`, `/resources/*` | database `keycloak`, user `keycloak` |
 
 Keycloak signs people in against the directory and issues the tokens. The issuer of the tokens is
 the API Gateway address; MS-02, MS-03 and MS-06 read the keys of Keycloak inside the network,
@@ -86,14 +86,15 @@ keeps a fixed number of tasks, larger in production:
 | CPU / memory per task | 0.5 vCPU / 1 GB | 1 vCPU / 2 GB |
 
 The realm is imported only when the database has no realm yet. A change of the realm file reaches
-an environment that already has one only through the console or after its database is recreated.
+an environment that already has one only after its database is recreated.
 
 MS-01, MS-02, MS-03 and Keycloak share one RDS instance (one instance is what the Learner Lab
 budget allows), each with its own database and user. Their task security groups may reach the
 server; what a service can open inside it is decided by its user. `infra/scripts/create-service-databases.sh`
 creates the users and databases, closes the databases to every other user and proves it: each
 service opens its own database and none can open another. The user names and passwords are in the
-secrets `meditrack-<env>/ms02-database` and `meditrack-<env>/ms03-database`. MS-03 asks MS-02 for the
+secrets `meditrack-<env>/ms02-database`, `meditrack-<env>/ms03-database` and
+`meditrack-<env>/keycloak-database`. MS-03 asks MS-02 for the
 facilities through the internal load balancer, with the token of the caller.
 
 ## Adding a microservice

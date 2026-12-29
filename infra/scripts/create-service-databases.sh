@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Creates, on the RDS server of the environment, one database and one user for MS-02 and for
-# MS-03, and closes the databases so that each user can open only its own. MS-01 keeps using
+# Creates, on the RDS server of the environment, one database and one user for MS-02, MS-03 and
+# Keycloak, and closes the databases so that each user can open only its own. MS-01 keeps using
 # the administrator and its database `ms01`.
 #
 # It can be run again at any time: a role or a database that exists is kept, and the password of
@@ -13,7 +13,7 @@
 set -euo pipefail
 
 readonly ENVIRONMENT="$1" REGION="$2" MASTER_SECRET="$3" HOST="$4"
-readonly SERVICES=(ms02 ms03)
+readonly SERVICES=(ms02 ms03 keycloak)
 export AWS_DEFAULT_REGION="$REGION"
 
 # The client of PostgreSQL is not part of the image of the bastion
@@ -60,7 +60,7 @@ done
 # By default every user may open every database. Only the owner of each database keeps the right
 as_user "$master_user" "$master_password" postgres -At <<'SQL'
 SELECT format('REVOKE CONNECT ON DATABASE %I FROM PUBLIC', datname)
-  FROM pg_database WHERE datname IN ('ms01', 'ms02', 'ms03') \gexec
+  FROM pg_database WHERE datname IN ('ms01', 'ms02', 'ms03', 'keycloak') \gexec
 SQL
 echo "Databases closed to every user except their owner"
 
