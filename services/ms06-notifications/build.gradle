@@ -15,7 +15,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
-    // Verifies the access tokens of MS-01 with its public keys
+    // Verifies the access tokens of Keycloak with the public keys of the realm
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
 
     // OpenAPI description of the REST API and Swagger UI
@@ -31,7 +31,7 @@ dependencies {
     // HTTP client of the SDK, the same one in every environment
     implementation 'software.amazon.awssdk:url-connection-client'
 
-    // Circuit breakers of DynamoDB and of the download of the MS-01 keys; core module only, no AOP
+    // Circuit breakers of DynamoDB and of the Keycloak key download; core module only, no AOP
     implementation 'io.github.resilience4j:resilience4j-circuitbreaker:2.4.0'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'

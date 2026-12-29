@@ -12,17 +12,17 @@ import org.springframework.http.client.ClientHttpRequestInterceptor;
 import org.springframework.http.client.ClientHttpResponse;
 
 /**
- * Puts a circuit breaker in front of the download of the MS-01 public keys.
+ * Puts a circuit breaker in front of the download of the public keys of Keycloak.
  *
- * <p>No answer, a timeout or an error of MS-01 (5xx) counts as a failure. While the breaker is open
- * MS-01 is not contacted and the download fails at once. The keys already downloaded stay cached,
- * so tokens signed with them are still accepted; only a token signed with a key that MS-06 has not
- * seen yet is refused until MS-01 answers again. There is no retry: the next request that needs the
- * keys tries again.
+ * <p>No answer, a timeout or an error of Keycloak (5xx) counts as a failure. While the breaker is
+ * open Keycloak is not contacted and the download fails at once. The keys already downloaded stay
+ * cached, so tokens signed with them are still accepted; only a token signed with a key that MS-06
+ * has not seen yet is refused until Keycloak answers again. There is no retry: the next request
+ * that needs the keys tries again.
  */
 final class CircuitBreakerInterceptor implements ClientHttpRequestInterceptor {
 
-    static final String KEYS_BREAKER_NAME = "ms01-keys";
+    static final String KEYS_BREAKER_NAME = "keycloak-keys";
 
     private final CircuitBreaker breaker;
 
@@ -30,7 +30,7 @@ final class CircuitBreakerInterceptor implements ClientHttpRequestInterceptor {
         this.breaker = Objects.requireNonNull(breaker);
     }
 
-    /** Creates (or returns) the breaker of the MS-01 keys with the failures that apply to it. */
+    /** Creates (or returns) the breaker of the Keycloak keys with the failures that apply to it. */
     static CircuitBreaker keysBreaker(
             CircuitBreakerRegistry registry, CircuitBreakerProperties settings) {
         CircuitBreakerConfig config = settings.toConfig()
@@ -55,13 +55,13 @@ final class CircuitBreakerInterceptor implements ClientHttpRequestInterceptor {
         }
     }
 
-    /** A 5xx answer means MS-01 is failing, so it is counted like a lost connection. */
+    /** A 5xx answer means Keycloak is failing, so it is counted like a lost connection. */
     private static ClientHttpResponse failOnServerError(ClientHttpResponse response)
             throws IOException {
         if (response.getStatusCode().is5xxServerError()) {
             int status = response.getStatusCode().value();
             response.close();
-            throw new IOException("MS-01 answered " + status);
+            throw new IOException("Keycloak answered " + status);
         }
         return response;
     }

@@ -25,13 +25,13 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 @Configuration(proxyBeanMethods = false)
 class SecurityConfig {
 
-    // The roles that MS-01 gives to people
+    // The roles that Keycloak gives to people
     private static final String[] PEOPLE = {
         "ORIGINATING_PHYSICIAN", "ORIGINATING_COORDINATOR", "RECEIVING_COORDINATOR",
         "PATIENT", "SUPERVISOR", "ADMIN"
     };
 
-    // The scope that MS-01 gives to the automation client of n8n
+    // The scope that Keycloak gives to the automation client of n8n
     static final String CREATE_NOTICES = "SCOPE_notifications:create";
 
     @Bean

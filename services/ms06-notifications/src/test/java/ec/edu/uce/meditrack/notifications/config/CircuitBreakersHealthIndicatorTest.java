@@ -18,13 +18,13 @@ class CircuitBreakersHealthIndicatorTest {
     @Test
     void anOpenBreakerIsUnknownAndNeverDown() {
         registry.circuitBreaker("notice-store").transitionToOpenState();
-        registry.circuitBreaker("ms01-keys");
+        registry.circuitBreaker("keycloak-keys");
 
         Health health = indicator.health();
 
         assertThat(health.getStatus()).isEqualTo(Status.UNKNOWN);
         assertThat(state(health, "notice-store")).isEqualTo("OPEN");
-        assertThat(state(health, "ms01-keys")).isEqualTo("CLOSED");
+        assertThat(state(health, "keycloak-keys")).isEqualTo("CLOSED");
     }
 
     private static Object state(Health health, String breaker) {
