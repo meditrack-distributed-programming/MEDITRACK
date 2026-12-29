@@ -15,6 +15,8 @@ import ec.edu.uce.meditrack.identity.ports.in.RelayOutboxUseCase;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -164,9 +166,9 @@ class RegistrationFlowIntegrationTest {
         assertThat(active.get("userAccountControl").get()).isEqualTo(NORMAL_ACCOUNT);
         assertThat(active.get("employeeNumber").get()).isEqualTo(pending.get("employeeNumber").get());
 
-        // The activation event reaches n8n, with the identifier of the account of the patient
-        String accountId = database.sql("SELECT id::text FROM app_accounts WHERE username = ?")
-                .param(username).query(String.class).single();
+        // The activation event reaches n8n with the objectGUID of the directory account, which
+        // Keycloak puts in the sub of the tokens, so the welcome notice reaches the inbox
+        String accountId = objectGuid(username).toString();
         assertThat(relay.relayDue()).isEqualTo(1);
         String activated = RECEIVED.getLast();
         assertThat((String) JsonPath.read(activated, "$.event_type")).isEqualTo("PatientActivated");
@@ -210,7 +212,8 @@ class RegistrationFlowIntegrationTest {
         assertThat(relay.relayDue()).isZero();
         Map<String, Object> waiting = database.sql("""
                         SELECT o.status, o.attempts, o.last_error FROM outbox_events o
-                        JOIN app_accounts a ON a.id = o.aggregate_id WHERE a.username = ?
+                        JOIN email_verifications v ON v.account_id = o.aggregate_id
+                        WHERE v.username = ?
                         """)
                 .param(username).query().singleRow();
         assertThat(waiting).containsEntry("status", "PENDING").containsEntry("attempts", 1)
@@ -241,6 +244,25 @@ class RegistrationFlowIntegrationTest {
         try {
             return registrar.getAttributes("CN=" + username + "," + PATIENTS_OU,
                     new String[] {"userAccountControl", "mail", "employeeNumber", "memberOf"});
+        } finally {
+            registrar.close();
+        }
+    }
+
+    /** The objectGUID of a directory account as a UUID, the way Keycloak and MS-01 read it. */
+    private static UUID objectGuid(String username) throws NamingException {
+        Hashtable<String, String> environment = registrarEnvironment();
+        environment.put("java.naming.ldap.attributes.binary", "objectGUID");
+        InitialDirContext registrar = new InitialDirContext(environment);
+        try {
+            byte[] guid = (byte[]) registrar.getAttributes("CN=" + username + "," + PATIENTS_OU,
+                    new String[] {"objectGUID"}).get("objectGUID").get();
+            // The first three parts are stored little-endian
+            ByteBuffer bytes = ByteBuffer.wrap(guid).order(ByteOrder.LITTLE_ENDIAN);
+            long high = Integer.toUnsignedLong(bytes.getInt()) << 32
+                    | Short.toUnsignedLong(bytes.getShort()) << 16
+                    | Short.toUnsignedLong(bytes.getShort());
+            return new UUID(high, bytes.order(ByteOrder.BIG_ENDIAN).getLong());
         } finally {
             registrar.close();
         }

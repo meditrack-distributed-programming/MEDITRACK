@@ -35,13 +35,13 @@ class RegisterPatientServiceTest {
         UUID accountId = service.register(ANA);
 
         PendingPatient pending = registrations.byHash.values().iterator().next();
-        assertThat(pending.accountId()).isEqualTo(accountId);
-        assertThat(pending.directoryId()).isEqualTo(directory.accounts.get("patient.ana"));
-        assertThat(pending.patientId()).matches("PAT-REG-[0-9A-F]{10}");
+        // The account is the objectGUID of the directory account, the sub of the Keycloak tokens
+        assertThat(pending.accountId()).isEqualTo(accountId)
+                .isEqualTo(directory.accounts.get("patient.ana"));
         assertThat(pending.expiresAt()).isEqualTo(NOW.plus(Duration.ofHours(24)));
         assertThat(directory.passwords).containsEntry("patient.ana", "Synthetic-Pass-2026");
-        // The directory holds the same patient id, and the account waits for the email
-        assertThat(directory.patientIds).containsEntry("patient.ana", pending.patientId());
+        // The directory holds the patient id, and the account waits for the email
+        assertThat(directory.patientIds.get("patient.ana")).matches("PAT-REG-[0-9A-F]{10}");
         assertThat(directory.enabled).isEmpty();
 
         OutboxEvent event = registrations.events.getFirst();
