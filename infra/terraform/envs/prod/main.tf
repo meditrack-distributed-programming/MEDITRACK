@@ -31,6 +31,13 @@ module "stack" {
     requests_per_minute = 1500
   }
 
+  # Two copies in different zones, one cluster: people keep signing in if one copy stops
+  keycloak = {
+    cpu    = 1024
+    memory = 2048
+    count  = 2
+  }
+
   api_throttling = {
     rate  = 1000
     burst = 500
