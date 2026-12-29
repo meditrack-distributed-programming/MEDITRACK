@@ -1,9 +1,9 @@
 # MS-06 Notifications
 
 Spring Boot service (Java 21, layered architecture) for the notification inbox of MediTrack. It owns
-its database, a table of Amazon DynamoDB, and identifies callers with the tokens of MS-01.
+its database, a table of Amazon DynamoDB, and identifies callers with the tokens of Keycloak (realm `meditrack`).
 
-> Status: the table, the validation of MS-01 tokens, the inbox and the creation of notices by
+> Status: the table, the validation of Keycloak tokens, the inbox and the creation of notices by
 > automations are ready.
 
 ## Run
@@ -44,8 +44,8 @@ The tests that start the application use a temporary DynamoDB Local, so Docker m
 | `AWS_REGION` | `us-east-1` | Region of the table |
 | `DYNAMODB_ENDPOINT` | empty | Address of DynamoDB Local; empty in AWS |
 | `NOTICES_CREATE_TABLE` | `false` | Creates the table when it is missing; only for DynamoDB Local |
-| `MS01_JWKS_URI` | `http://localhost:8081/.well-known/jwks.json` | Public keys of MS-01 |
-| `JWT_ISSUER` | `meditrack-ms01` | Expected `iss` claim |
+| `KEYCLOAK_JWKS_URI` | `http://localhost:8180/realms/meditrack/protocol/openid-connect/certs` | Public keys of the realm |
+| `KEYCLOAK_ISSUER` | `http://localhost:8180/realms/meditrack` | Expected `iss` claim |
 | `JWT_AUDIENCE` | `meditrack-api` | Value required in the `aud` claim |
 | `API_DOCS_ENABLED` | `true` | Publishes Swagger UI and the OpenAPI document |
 | `LOG_FORMAT` | `logstash` | Format of the structured logs |
@@ -61,7 +61,7 @@ One table, `meditrack_notifications`, with on-demand capacity:
 
 | Key | Content |
 | --- | --- |
-| `recipient_id` (partition) | Subject (`sub`) of the MS-01 token of the recipient |
+| `recipient_id` (partition) | Subject (`sub`) of the access token of the recipient |
 | `item_key` (sort) | `notice#<id>` for a notice, `dedupe#<key>` for a duplicate guard |
 
 All the notices of a person are in the same partition, so the inbox is read with one query. The
@@ -99,7 +99,7 @@ when a rule is broken.
 
 ## API
 
-Every operation needs `Authorization: Bearer <token>` with an access token of MS-01.
+Every operation needs `Authorization: Bearer <token>` with an access token of Keycloak.
 
 ### Inbox (people)
 
@@ -132,8 +132,8 @@ Send `next_cursor` as `cursor` to get the following page; `null` means there is 
 
 ### Creation of notices (automations)
 
-`POST /internal/v1/notices` is used by n8n with an MS-01 service token that carries the scope
-`notifications:create` (see "Service tokens" in the MS-01 README). This path is meant for calls
+`POST /internal/v1/notices` is used by n8n with a Keycloak service token that carries the scope
+`notifications:create` (client `meditrack-n8n`, grant `client_credentials`). This path is meant for calls
 inside the network and must not be published through the API Gateway.
 
 ```bash
@@ -144,7 +144,7 @@ curl -s http://localhost:8086/internal/v1/notices   -H "Authorization: Bearer $S
 | Field | Rule |
 | --- | --- |
 | Header `Idempotency-Key` | Required; letters, digits and `:._-`, at most 128 characters; unique per recipient |
-| `recipient_id` | Required; the `sub` of the MS-01 token of the recipient |
+| `recipient_id` | Required; the `sub` of the access token of the recipient |
 | `type` | Required; capital letters, digits or `_`, at most 32, for example `WELCOME` |
 | `title` | Required; at most 120 characters |
 | `message` | Required; at most 2000 characters |
@@ -166,31 +166,32 @@ press **Authorize** and paste a token.
 
 ## Security
 
-`/actuator/health` and its probes are public. Paths under `/api` need an access token issued by MS-01
+`/actuator/health` and its probes are public. Paths under `/api` need an access token issued by Keycloak
 in the header `Authorization: Bearer <token>` that belongs to a person with a MediTrack role: a
 service token answers `403`. `POST /internal/v1/notices` needs a token with the scope
 `notifications:create`: the token of a person answers `403`. Every other path is denied.
 
-MS-06 checks each token itself, with no call to MS-01 per request:
+MS-06 checks each token itself, with no call to Keycloak per request. Keycloak is the only issuer:
+the old tokens of MS-01 are refused (US-57).
 
 | Check | A token fails when |
 | --- | --- |
-| Signature | It was not signed with a key published by MS-01, or it was changed after signing |
+| Signature | It was not signed with a key published by the realm, or it was changed after signing |
 | Algorithm | It is not RS256 |
-| `iss` | It was not issued by `meditrack-ms01` |
+| `iss` | It was not issued by the realm (`KEYCLOAK_ISSUER`) |
 | `aud` | It is not meant for `meditrack-api` |
 | `exp`, `nbf` | It expired or is not valid yet (one minute of clock tolerance) |
 
-A missing or invalid token answers `401`. The keys are downloaded from `MS01_JWKS_URI` with 2 s to
-connect and 3 s to read, kept in memory and downloaded again when a token names an unknown key. If
-MS-01 cannot be reached and the keys are not in memory, requests are refused.
+A missing or invalid token answers `401`. The keys are downloaded from `KEYCLOAK_JWKS_URI` with 2 s
+to connect and 3 s to read, kept in memory and downloaded again when a token names an unknown key.
+If Keycloak cannot be reached and the keys are not in memory, requests are refused.
 
 The `roles` claim becomes the Spring roles (`ROLE_ADMIN`, `ROLE_PATIENT`, ...), the `scope` claim
 becomes authorities (`SCOPE_notifications:create`) and the `sub` claim identifies the caller.
 
 ## Circuit breaker
 
-When DynamoDB or MS-01 is down, every request would wait for its timeout before failing. A circuit
+When DynamoDB or Keycloak is down, every request would wait for its timeout before failing. A circuit
 breaker ([Resilience4j](https://resilience4j.readme.io/docs/circuitbreaker)) counts the recent
 failures and, past a limit, stops calling the dependency for a while: requests fail at once and the
 dependency gets time to recover. The values and the behaviour are the same as in MS-01.
@@ -216,13 +217,13 @@ flowchart LR
     NR -.-> RNR[ResilientNoticeRepository<br/>breaker: notice-store] --> DNR[DynamoDbNoticeRepository] --> DDB[(DynamoDB)]
     Decoder[JwtDecoder] --> Cache{Key in memory?}
     Cache -- yes --> OK[Token checked locally]
-    Cache -- no --> CBI[CircuitBreakerInterceptor<br/>breaker: ms01-keys] --> MS01[(MS-01 keys)]
+    Cache -- no --> CBI[CircuitBreakerInterceptor<br/>breaker: keycloak-keys] --> KC[(Keycloak keys)]
 ```
 
 | Breaker | Protects | Counts as failure | Not counted | While open |
 | --- | --- | --- | --- | --- |
 | `notice-store` | Every read and write of the notices | DynamoDB unreachable, failing or slow | No such notice, idempotency key already used | `503` at once, DynamoDB is not called; the request can be repeated with the same key |
-| `ms01-keys` | Download of the MS-01 public keys | No answer, timeout or `5xx` from MS-01 | `4xx` (a wrong address is a configuration error) | MS-01 is not contacted; tokens signed with keys already in memory keep working |
+| `keycloak-keys` | Download of the public keys of the realm | No answer, timeout or `5xx` from Keycloak | `4xx` (a wrong address is a configuration error) | Keycloak is not contacted; tokens signed with keys already in memory keep working |
 
 There is no retry in these breakers: the AWS SDK already retries each DynamoDB call within its
 5 seconds, the notice writes are idempotent through their conditional write, and the next request
@@ -245,7 +246,7 @@ window is full) and calls. It needs no token.
 
 ```json
 {"status": "UNKNOWN", "components": {"circuitBreakers": {"status": "UNKNOWN", "details": {
-  "ms01-keys": {"state": "CLOSED", "failureRate": -1.0, "bufferedCalls": 0, "failedCalls": 0},
+  "keycloak-keys": {"state": "CLOSED", "failureRate": -1.0, "bufferedCalls": 0, "failedCalls": 0},
   "notice-store": {"state": "OPEN", "failureRate": 100.0, "bufferedCalls": 10, "failedCalls": 10}}}}}
 ```
 
