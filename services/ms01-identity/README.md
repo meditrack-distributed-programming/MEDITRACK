@@ -100,12 +100,12 @@ POST /api/v1/auth/register  {"username", "password", "email"}
   1. MS-01 creates the user in OU=Patients over LDAPS, signed in as svc-register:
      disabled, with its email, its patient_id (employeeNumber) and membership of
      the PATIENT group; a refused password or a failed step leaves nothing
-  2. One PostgreSQL transaction: PENDING account + PATIENT role + patient_id
-     + SHA-256 of the verification token + outbox event PatientRegistered
+  2. One PostgreSQL transaction: pending row with the objectGUID, user name, email and
+     SHA-256 of the verification token + outbox event PatientRegistered
      (if it fails, the directory user is deleted again)
   3. The outbox relay sends PatientRegistered to the n8n webhook, which emails the link
 GET /api/v1/auth/verify?token=...
-  4. The directory user is enabled, then the account becomes ACTIVE and the event
+  4. The directory user is enabled, then the link is marked as used and the event
      PatientActivated is stored in the outbox (if the directory fails, the link
      stays valid and can be opened again)
   5. n8n sends the welcome email and creates the welcome notice in MS-06
@@ -196,22 +196,23 @@ Spring Boot does not read `.env` files by itself: export the variables in the sh
 
 ## Data model
 
-Flyway creates the schema when the service starts (`db/migration`). No credential of a person is stored.
+Flyway creates the schema when the service starts (`db/migration`). No credential of a person is
+stored, and the role and the patient id live in Active Directory.
 
 | Table | Content |
 | --- | --- |
-| `app_accounts` | MediTrack accounts: user name, directory identifier and status |
-| `role_assignments` | Roles of each account: `ORIGINATING_PHYSICIAN`, `ORIGINATING_COORDINATOR`, `RECEIVING_COORDINATOR`, `PATIENT`, `SUPERVISOR`, `ADMIN` |
-| `facility_scopes` | Facility of each account; the facility catalog belongs to MS-02 |
-| `patient_links` | Synthetic patient of each patient account |
-| `service_clients` | Not used since US-57 (service tokens moved to Keycloak); kept until a migration removes it |
-| `email_verifications` | Email of each registered patient, SHA-256 of its link token, expiry and use |
+| `email_verifications` | One row per registered patient: account id, user name (unique), email, SHA-256 of its link token, expiry and use |
 | `outbox_events` | Transactional outbox: events for n8n, their status, attempts and next attempt |
 
-| `refresh_tokens` | Not used since US-57 (sessions moved to Keycloak); kept until a migration removes it |
+The account id is the `objectGUID` of the directory account, the same value that Keycloak puts in
+the `sub` claim of the tokens, so the notices that n8n creates in MS-06 reach the patient's inbox.
+A patient is pending until `verified_at` is set by the link.
 
-`app_accounts.status` is `PENDING` for a registered patient until the link is opened, then
-`ACTIVE`. The migrations are not changed: Flyway checks their checksums.
+Migration `V5` (US-57) moved the registration to this one table: it copied the user name and the
+`objectGUID` of the pending patients, so the links already sent keep working, and dropped the tables
+of the old sign-in (`app_accounts`, `role_assignments`, `facility_scopes`, `patient_links`,
+`refresh_tokens`, `service_clients`). V1 to V4 are not changed, because Flyway checks their
+checksums.
 
 ## Circuit breaker
 
