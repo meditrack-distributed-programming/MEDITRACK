@@ -1,0 +1,12 @@
+{
+  "name": "meditrack-ms11-patients",
+  "version": "0.0.0",
+  "private": true,
+  "description": "MediTrack MS-11 patient registry service (Gradle project; this file only lets Turborepo run it)",
+  "scripts": {
+    "build": "node ../../scripts/gradle.cjs :services:ms11-patients:bootJar",
+    "test": "node ../../scripts/gradle.cjs :services:ms11-patients:test",
+    "test:unit": "node ../../scripts/gradle.cjs :services:ms11-patients:unitTest",
+    "test:functional": "node ../../scripts/gradle.cjs :services:ms11-patients:functionalTest"
+  }
+}
