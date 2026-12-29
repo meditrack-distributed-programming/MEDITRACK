@@ -18,12 +18,13 @@ n8n_exec() { compose exec -T n8n "$@"; }
 healthy() { curl -s -f -m 10 --retry 30 --retry-delay 4 --retry-all-errors -o /dev/null "$1"; }
 
 say "1/5 Reading the shared secrets"
-# Written by the pipeline (infra/scripts/seed-secrets.sh): MS-01 and n8n hold the same two values
+# Written by the pipeline (infra/scripts/seed-secrets.sh): the webhook token MS-01 sends to n8n and
+# the client secret with which n8n signs in to Keycloak as meditrack-n8n
 secret="$(aws secretsmanager get-secret-value --secret-id "$SECRET_ID" --query SecretString --output text)"
 # User and password of RabbitMQ, the same secret the broker host reads
 broker_secret="$(aws secretsmanager get-secret-value --secret-id "$BROKER_SECRET_ID" --query SecretString --output text)"
-# The services are reached through the internal load balancer, which routes by path
-export MEDITRACK_MS01_URL="http://$SERVICES_HOST" MEDITRACK_MS06_URL="http://$SERVICES_HOST"
+# Keycloak and the services are reached through the internal load balancer, which routes by path
+export MEDITRACK_KEYCLOAK_URL="http://$SERVICES_HOST" MEDITRACK_MS06_URL="http://$SERVICES_HOST"
 export MEDITRACK_MS02_URL="http://$SERVICES_HOST"
 export MEDITRACK_MAIL_FROM="$MAIL_FROM"
 
@@ -35,7 +36,7 @@ say "3/5 Starting n8n"
 compose up -d --wait n8n
 healthy http://localhost:5678/healthz
 
-say "4/5 Loading the credentials of MS-01, Kafka and RabbitMQ"
+say "4/5 Loading the credentials of the webhook, Keycloak, Kafka and RabbitMQ"
 # Sent through the standard input, so the values never appear in a process list
 printf '{"automation":%s,"broker":%s,"address":"%s"}' "$secret" "$broker_secret" "$BROKER_ADDRESS" |
     n8n_exec sh -c 'umask 077 && node -e "$0" && n8n import:credentials --input=/tmp/credentials.json
@@ -46,7 +47,7 @@ fs.writeFileSync("/tmp/credentials.json", JSON.stringify([
   { id: "meditrackHook001", name: "MediTrack webhook token", type: "httpHeaderAuth",
     data: { name: "X-MediTrack-Webhook-Token", value: s.webhook_token } },
   { id: "meditrackClient1", name: "MediTrack n8n client", type: "httpBasicAuth",
-    data: { user: "n8n", password: s.client_secret } },
+    data: { user: "meditrack-n8n", password: s.client_secret } },
   { id: "meditrackKafka01", name: "MediTrack Kafka", type: "kafka",
     data: { clientId: "meditrack-n8n", brokers: address + ":9092", ssl: false, authentication: false } },
   { id: "meditrackRabbit1", name: "MediTrack RabbitMQ", type: "rabbitmq",
