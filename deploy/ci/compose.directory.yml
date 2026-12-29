@@ -10,7 +10,6 @@ services:
 
   ms01:
     environment:
-      FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/seed
       LDAP_URL: ldaps://samba-ad:636
       # The directory answers slowly on a busy test machine
       MEDITRACK_DIRECTORY_CONNECTTIMEOUT: 20s

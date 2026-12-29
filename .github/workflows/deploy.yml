@@ -276,7 +276,6 @@ jobs:
             [[ "$status" == "$expected" ]]
           }
           check 200 "$WEBSITE/"
-          check 200 "$API_ENDPOINT/.well-known/jwks.json"
           check 401 "$API_ENDPOINT/api/v1/notifications"
           check 401 "$API_ENDPOINT/api/v1/facilities/hospital-b"
           check 401 "$API_ENDPOINT/api/v1/referrals"

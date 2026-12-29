@@ -26,9 +26,7 @@ services:
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/ms01
       DB_PASSWORD: ${CI_DB_PASSWORD}
-      JWT_EPHEMERAL_KEY: "true"
       LDAP_URL: ldaps://directory.invalid:636
-      N8N_CLIENT_SECRET: ${CI_CLIENT_SECRET:?set CI_CLIENT_SECRET}
     depends_on:
       postgres:
         condition: service_healthy
@@ -78,7 +76,7 @@ services:
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_HTTP_ENABLED: "true"
       KC_LDAP_BIND_PASSWORD: ${CI_KEYCLOAK_READER_PASSWORD:-}
-      KC_N8N_CLIENT_SECRET: ${CI_CLIENT_SECRET}
+      KC_N8N_CLIENT_SECRET: ${CI_CLIENT_SECRET:?set CI_CLIENT_SECRET}
       JAVA_OPTS_KC_HEAP: -Xms256m -Xmx512m
     volumes:
       - ../keycloak/realm:/opt/keycloak/data/import:ro
