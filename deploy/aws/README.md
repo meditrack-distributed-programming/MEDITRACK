@@ -13,7 +13,7 @@ push to qa or main ─▶ ci: the same tests ─▶ deploy.yml
 
 | Part | Where it runs | Folder |
 | --- | --- | --- |
-| MS-01 and MS-06 | ECS Fargate in private subnets | `infra/terraform/modules/ecs-service` |
+| MS-01, MS-02, MS-03, MS-06 and Keycloak | ECS Fargate in private subnets | `infra/terraform/modules/ecs-service`; the image of Keycloak is built from `deploy/keycloak` |
 | Web client | Amazon S3 website | `infra/terraform/modules/static-web` |
 | Directory (Samba AD) | Private EC2 host | `directory/` |
 | n8n | Private EC2 host | `n8n/` |
@@ -29,8 +29,9 @@ creates the secrets empty.
 | Secret | Who writes it |
 | --- | --- |
 | Database administrator | Amazon RDS |
-| `meditrack-<env>/signing-key`, `/automation`, `/ms02-database`, `/ms03-database`, `/broker` | `infra/scripts/seed-secrets.sh`, once; the database users are created from them by `infra/scripts/create-service-databases.sh`, which the workflow runs on the bastion before the services start |
-| `meditrack-<env>/directory` | `directory/deploy-directory.sh`, from the directory |
+| `meditrack-<env>/automation`, `/broker`, `/keycloak` (administrator), `/ms02-database`, `/ms03-database`, `/keycloak-database` | `infra/scripts/seed-secrets.sh`, once; the database users are created from them by `infra/scripts/create-service-databases.sh`, which the workflow runs on the bastion before the services start |
+| `meditrack-<env>/synthetic-users` | `infra/scripts/seed-secrets.sh`, from `SYNTHETIC_USERS_SECRET` of the GitHub environment, each time it changes |
+| `meditrack-<env>/directory` | `directory/deploy-directory.sh`, from the directory: certificate authority, registration account (MS-01) and read-only account `svc-keycloak` (Keycloak) |
 | AWS credentials of GitHub Actions | Secrets of the GitHub environment |
 
 ## GitHub settings of each environment (`qa`, `production`)
@@ -43,6 +44,7 @@ creates the secrets empty.
 | `SSH_PUBLIC_KEY` | variable | Public half of your SSH key |
 | `WEB_DOMAIN` | variable | Domain assigned by the instructor (empty until then) |
 | `ALERT_EMAIL` | variable | Address for the automation errors |
+| `SYNTHETIC_USERS_SECRET` | secret | Optional. Any long random text (`openssl rand -hex 32`); the synthetic users keep the same passwords after a lab restart. Different in QA and production |
 
 ## One region, two accounts
 
@@ -63,6 +65,25 @@ To set up an environment:
 Every job of `deploy` and `destroy` runs `infra/scripts/assert-account.sh` right after loading the
 credentials. If the session belongs to another account, or `AWS_ACCOUNT_ID` is empty, the job stops
 before touching anything.
+
+## Keycloak
+
+Keycloak is published by the same API Gateway as the services, so every client uses one address:
+
+| What | Address |
+| --- | --- |
+| Sign-in page and tokens (issuer) | `<api endpoint>/realms/meditrack` |
+| Keys read by MS-02, MS-03 and MS-06 | `http://<internal load balancer>/realms/meditrack/protocol/openid-connect/certs` |
+| Token of n8n (client `meditrack-n8n`) | `http://<internal load balancer>/realms/meditrack/protocol/openid-connect/token` |
+
+The web client, the Windows installer and the APK are built with `VITE_KEYCLOAK_URL` set to the
+API Gateway address. The smoke test checks that the realm answers and that its issuer is that
+address. Before Keycloak starts, the workflow creates its database (`create-service-databases.sh`)
+and the directory publishes the password of `svc-keycloak`.
+
+Limits: the administration console is not published, and the realm is imported only when its
+database is empty. A change of `deploy/keycloak/realm` reaches an existing environment only after
+the database `keycloak` is recreated.
 
 ## SSH through the bastion
 

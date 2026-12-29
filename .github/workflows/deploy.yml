@@ -5,7 +5,7 @@ name: deploy
 # main, after the tests and the approval of the pull request.
 #   infrastructure : buckets, Terraform (first deployment or update, decided by the state in S3),
 #                    images (only the ones whose code changed), the database of each service,
-#                    directory, message brokers, n8n, ECS and website
+#                    directory, message brokers, n8n, ECS (with Keycloak) and website
 #   desktop, mobile: Windows installer and Android APK for that environment, stored in S3
 on:
   workflow_call:
@@ -103,6 +103,9 @@ jobs:
           terraform -chdir="$TF_DIR" init -input=false -backend-config="bucket=$STATE_BUCKET"
 
       - name: Image repositories and secrets
+        env:
+          # Optional: fixed passwords of the synthetic users of this environment
+          SYNTHETIC_USERS_SECRET: ${{ secrets.SYNTHETIC_USERS_SECRET }}
         run: |
           terraform -chdir="$TF_DIR" apply -input=false -auto-approve \
             -target=module.stack.module.ecr -target=module.stack.aws_secretsmanager_secret.this
@@ -156,13 +159,19 @@ jobs:
           echo "SAMBA_TAG=$samba" >> "$GITHUB_ENV"
           echo "TF_VAR_image_tags={\"ms01\":\"$ms01\",\"ms02\":\"$ms02\",\"ms03\":\"$ms03\",\"ms06\":\"$ms06\",\"keycloak\":\"$keycloak\"}" >> "$GITHUB_ENV"
 
-      # MS-01 cannot start before the directory has published its certificate
+      # MS-01 and Keycloak cannot start before the directory has published its certificate and
+      # the passwords of their accounts. An environment created before Keycloak has the secret
+      # without the password of svc-keycloak: only the directory is deployed again
       - name: First deployment, everything except the services
         run: |
-          if aws secretsmanager get-secret-value --secret-id "meditrack-$ENVIRONMENT/directory" >/dev/null 2>&1; then
+          secret_id="meditrack-$ENVIRONMENT/directory"
+          if aws secretsmanager get-secret-value --secret-id "$secret_id" --query SecretString --output text 2>/dev/null |
+              jq -e 'has("keycloak_reader_password")' >/dev/null; then
             echo "The directory is already published"; exit 0
           fi
-          terraform -chdir="$TF_DIR" apply -input=false -auto-approve -var deploy_services=false
+          if ! aws secretsmanager get-secret-value --secret-id "$secret_id" >/dev/null 2>&1; then
+            terraform -chdir="$TF_DIR" apply -input=false -auto-approve -var deploy_services=false
+          fi
           bash infra/scripts/run-on-host.sh "$(terraform -chdir="$TF_DIR" output -raw directory_instance_id)" \
             "$ARTIFACTS_BUCKET" deploy/aws/directory deploy-directory.sh \
             "$ENVIRONMENT" "$AWS_REGION" "${{ steps.ecr.outputs.registry }}" "$SAMBA_TAG"
@@ -244,10 +253,10 @@ jobs:
 
       - name: The services run the new version
         run: |
-          services=("meditrack-$ENVIRONMENT-ms01" "meditrack-$ENVIRONMENT-ms02" "meditrack-$ENVIRONMENT-ms03" "meditrack-$ENVIRONMENT-ms06")
-          aws ecs wait services-stable --cluster "$CLUSTER" --services "${services[@]}"
+          names=(ms01 ms02 ms03 ms06 keycloak)
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "${names[@]/#/meditrack-$ENVIRONMENT-}"
           # A failed version is rolled back by ECS, which also looks stable: compare the images
-          for name in ms01 ms02 ms03 ms06; do
+          for name in "${names[@]}"; do
             definition=$(aws ecs describe-services --cluster "$CLUSTER" --services "meditrack-$ENVIRONMENT-$name" \
               --query 'services[0].taskDefinition' --output text)
             image=$(aws ecs describe-task-definition --task-definition "$definition" \
@@ -257,9 +266,11 @@ jobs:
             [[ "$image" == *":$expected" ]] || { echo "::error::$name was rolled back; see its logs in /ecs/meditrack-$ENVIRONMENT-$name"; exit 1; }
           done
 
+      # Keycloak is published by the same API Gateway, on /realms
       - name: Publish the web client to S3
         env:
           VITE_API_BASE_URL: ${{ env.API_ENDPOINT }}
+          VITE_KEYCLOAK_URL: ${{ env.API_ENDPOINT }}
         run: |
           npm ci --workspace=meditrack-web --include-workspace-root
           npx turbo run build --filter=meditrack-web
@@ -279,6 +290,14 @@ jobs:
             [[ "$status" == "$expected" ]]
           }
           check 200 "$WEBSITE/"
+          # Keycloak answers through API Gateway and signs the tokens with the public address
+          discovery="$API_ENDPOINT/realms/meditrack/.well-known/openid-configuration"
+          check 200 "$discovery"
+          issuer=$(curl -s --max-time 15 "$discovery" | jq -r .issuer)
+          echo "Issuer: $issuer" | tee -a "$GITHUB_STEP_SUMMARY"
+          [[ "$issuer" == "$API_ENDPOINT/realms/meditrack" ]] || { echo "::error::Keycloak issues tokens for $issuer"; exit 1; }
+          # The administration console is not published
+          check 404 "$API_ENDPOINT/admin/"
           check 401 "$API_ENDPOINT/api/v1/notifications"
           check 401 "$API_ENDPOINT/api/v1/facilities/hospital-b"
           check 401 "$API_ENDPOINT/api/v1/referrals"
@@ -300,6 +319,7 @@ jobs:
       - name: Windows installer
         env:
           VITE_API_BASE_URL: ${{ needs.infrastructure.outputs.api_endpoint }}
+          VITE_KEYCLOAK_URL: ${{ needs.infrastructure.outputs.api_endpoint }}
         shell: bash
         run: |
           npm ci --workspace=meditrack-desktop --workspace=meditrack-web --include-workspace-root
@@ -340,6 +360,7 @@ jobs:
       - name: Android APK
         env:
           VITE_API_BASE_URL: ${{ needs.infrastructure.outputs.api_endpoint }}
+          VITE_KEYCLOAK_URL: ${{ needs.infrastructure.outputs.api_endpoint }}
         run: |
           npm ci --workspace=meditrack-mobile --workspace=meditrack-web --include-workspace-root
           npx turbo run sync --filter=meditrack-mobile
