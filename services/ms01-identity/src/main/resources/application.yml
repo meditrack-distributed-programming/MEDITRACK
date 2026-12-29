@@ -12,8 +12,10 @@ spring:
       data-source-properties:
         connectTimeout: 3
   flyway:
-    # Add classpath:db/seed to load the synthetic accounts
     locations: ${FLYWAY_LOCATIONS:classpath:db/migration}
+    # The seed of synthetic accounts was removed in US-57; a database that ran it still lists it,
+    # so a missing repeatable migration must not stop the start
+    ignore-migration-patterns: "*:future,repeatable:missing"
 
 server:
   port: ${SERVER_PORT:8081}
@@ -54,24 +56,6 @@ meditrack:
       connect-timeout: 2s
       read-timeout: 5s
       poll-interval: 5s
-  # Automation client of n8n; registered at start-up when the secret is set
-  n8n-client:
-    # At least 32 characters, taken from a secret and never from Git
-    secret: ${N8N_CLIENT_SECRET:}
-    # Creates notices in MS-06 and reads the facility names of MS-02 for the referral notices
-    scopes:
-      - notifications:create
-      - facilities:read
-  token:
-    issuer: ${JWT_ISSUER:meditrack-ms01}
-    audience: ${JWT_AUDIENCE:meditrack-api}
-    lifetime: 15m
-    # RSA private key in PEM format, taken from a secret and never from Git
-    private-key: ${JWT_PRIVATE_KEY:}
-    # Public key of the previous signing key, published during a rotation (PEM)
-    previous-public-key: ${JWT_PREVIOUS_PUBLIC_KEY:}
-    # Only for local development: generates a key that is lost when the service stops
-    ephemeral-key-allowed: ${JWT_EPHEMERAL_KEY:false}
 
 logging:
   structured:
@@ -103,7 +87,7 @@ management:
           show-components: always
           show-details: always
   health:
-    # The default check opens an anonymous connection that skips the sign-in rules of the adapter.
+    # The default check opens an anonymous connection that skips the rules of the adapter.
     # The state of the directory is reported by its circuit breaker (/actuator/health/resilience)
     ldap:
       enabled: false
