@@ -5,7 +5,7 @@ Spring Boot service (Java 21, hexagonal architecture) that owns the life of a **
 referral is sent, received, accepted or returned for correction, resubmitted and closed. Every change
 is kept in a history that is never erased, and every change is announced to the other services as an
 event on Kafka. It owns its database, a PostgreSQL database of its own, and identifies callers with
-the tokens of MS-01.
+the tokens of the realm `meditrack` of Keycloak.
 
 > Status: the commands of the life of a referral, the outbox with its relay to Kafka, the detector of
 > overdue receipts, and the queries (list, detail with history, search) over a read model in
@@ -54,8 +54,8 @@ In another terminal:
 curl http://localhost:8083/actuator/health
 ```
 
-Expected response: `"status":"UP"`. To call the API you need an access token of MS-01, and MS-02 must
-be running to validate the destination. Swagger UI is at `http://localhost:8083/swagger-ui.html`.
+Expected response: `"status":"UP"`. To call the API you need an access token issued by Keycloak
+(see `deploy/keycloak/README.md`), and MS-02 must be running to validate the destination. Swagger UI is at `http://localhost:8083/swagger-ui.html`.
 
 Without `KAFKA_BOOTSTRAP_SERVERS` the service works the same, but the events stay in the outbox and
 nothing is published. To see them leave, start the broker of the repository (`deploy/compose`) and
@@ -99,8 +99,8 @@ running.
 | `DB_URL` | `jdbc:postgresql://localhost:5435/ms03` | Own PostgreSQL database |
 | `DB_USERNAME` | `ms03` | Own database user |
 | `DB_PASSWORD` | empty | Password of that user; never commit it |
-| `MS01_JWKS_URI` | `http://localhost:8081/.well-known/jwks.json` | Public keys of MS-01 |
-| `JWT_ISSUER` | `meditrack-ms01` | Expected `iss` claim |
+| `KEYCLOAK_JWKS_URI` | `http://localhost:8180/realms/meditrack/protocol/openid-connect/certs` | Public keys of the realm |
+| `KEYCLOAK_ISSUER` | `http://localhost:8180/realms/meditrack` | Expected `iss` claim (the realm as the clients see it) |
 | `JWT_AUDIENCE` | `meditrack-api` | Value required in the `aud` claim |
 | `MS02_BASE_URL` | `http://localhost:8082` | Catalog of facilities (the internal load balancer in AWS) |
 | `KAFKA_BOOTSTRAP_SERVERS` | empty | Kafka of the broker host, for example `broker.meditrack.local:9092`. Empty: events wait in the outbox |
@@ -206,9 +206,10 @@ framework or an adapter, or if an adapter depends on another adapter.
 
 ## API
 
-Every operation needs `Authorization: Bearer <token>` with a token of MS-01. Errors are problem
-details (RFC 9457). The commands answer with the complete new state of the referral, history
-included, taken from what the command stored (the read model can be a moment behind).
+Every operation needs `Authorization: Bearer <token>` with a token of Keycloak, the only issuer since
+US-57 (the old tokens of MS-01 are refused). Errors are problem details (RFC 9457). The commands
+answer with the complete new state of the referral, history included, taken from what the command
+stored (the read model can be a moment behind).
 
 | Operation | Who |
 | --- | --- |

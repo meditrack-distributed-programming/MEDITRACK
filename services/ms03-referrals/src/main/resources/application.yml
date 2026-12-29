@@ -21,15 +21,12 @@ server:
 
 meditrack:
   tokens:
-    # Public keys of MS-01; the tokens themselves are checked locally
-    jwks-uri: ${MS01_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
-    issuer: ${JWT_ISSUER:meditrack-ms01}
+    # Public keys of the realm of Keycloak, the only issuer; the tokens are checked locally
+    jwks-uri: ${KEYCLOAK_JWKS_URI:http://localhost:8180/realms/meditrack/protocol/openid-connect/certs}
+    issuer: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/meditrack}
     audience: ${JWT_AUDIENCE:meditrack-api}
     connect-timeout: 2s
     read-timeout: 3s
-    # Keycloak, trusted next to MS-01 while the sign-in moves there (US-58); empty = not trusted
-    keycloak-jwks-uri: ${KEYCLOAK_JWKS_URI:}
-    keycloak-issuer: ${KEYCLOAK_ISSUER:}
   catalog:
     # Catalog of facilities (MS-02): the internal load balancer in AWS. 2 seconds to connect, 3 to read
     base-url: ${MS02_BASE_URL:http://localhost:8082}
