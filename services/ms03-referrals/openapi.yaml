@@ -42,8 +42,8 @@ info:
     **Version.** A referral starts at version 1. A resubmission raises it by one and keeps every
     earlier history entry.
 
-    **Authentication.** Every operation needs a bearer token issued by MS-01 (RS256, verified with
-    its JWKS). Errors use problem details (RFC 9457), the same format as MS-02 and MS-06. ADMIN and
+    **Authentication.** Every operation needs a bearer token issued by the realm `meditrack` of
+    Keycloak (RS256, verified with the keys the realm publishes). Errors use problem details (RFC 9457), the same format as MS-02 and MS-06. ADMIN and
     SUPERVISOR have no access to referrals.
 
     **Events.** Every command writes an event in the same transaction. The events are described
@@ -367,7 +367,7 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: |
-        Access token issued by MS-01. The role is in the `roles` claim, the facility of a staff
+        Access token issued by Keycloak. The role is in the `roles` claim, the facility of a staff
         member in `facility_id` and the patient of a patient account in `patient_id`.
   parameters:
     ReferralId:
@@ -404,7 +404,7 @@ components:
   schemas:
     FacilityId:
       type: string
-      description: Facility code, the same value as in MS-02 and in the `facility_id` claim of MS-01
+      description: Facility code, the same value as in MS-02 and in the `facility_id` claim of the token
       pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
       minLength: 3
       maxLength: 40
