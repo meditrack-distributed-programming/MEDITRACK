@@ -192,8 +192,8 @@ locals {
         KC_TRUSTSTORE_PATHS = "/tmp/directory-ca.crt"
       }
       secrets = {
-        KC_DB_USERNAME              = "${aws_secretsmanager_secret.this["keycloak"].arn}:db_username::"
-        KC_DB_PASSWORD              = "${aws_secretsmanager_secret.this["keycloak"].arn}:db_password::"
+        KC_DB_USERNAME              = "${aws_secretsmanager_secret.this["keycloak-database"].arn}:username::"
+        KC_DB_PASSWORD              = "${aws_secretsmanager_secret.this["keycloak-database"].arn}:password::"
         KC_BOOTSTRAP_ADMIN_PASSWORD = "${aws_secretsmanager_secret.this["keycloak"].arn}:admin_password::"
         KC_LDAP_BIND_PASSWORD       = "${aws_secretsmanager_secret.this["directory"].arn}:keycloak_reader_password::"
         KC_N8N_CLIENT_SECRET        = "${aws_secretsmanager_secret.this["automation"].arn}:client_secret::"
@@ -232,12 +232,16 @@ module "ecr" {
 }
 
 # Secrets are created empty; the pipeline and the directory host write their values, so no
-# secret is ever in Git or in the Terraform state. ms02-database and ms03-database hold the
-# user name and the password that each of those services uses on the shared RDS instance,
-# broker the user and the password of RabbitMQ, and keycloak the password of its administrator
-# and the user and the password of its database
+# secret is ever in Git or in the Terraform state. ms02-database, ms03-database and
+# keycloak-database hold the user name and the password that each of those services uses on the
+# shared RDS instance, broker the user and the password of RabbitMQ, keycloak the password of its
+# administrator, and synthetic-users the secret from which the directory derives the fixed
+# passwords of the synthetic users
 resource "aws_secretsmanager_secret" "this" {
-  for_each = toset(["signing-key", "automation", "directory", "ms02-database", "ms03-database", "broker", "keycloak"])
+  for_each = toset([
+    "automation", "directory", "broker", "keycloak", "synthetic-users",
+    "ms02-database", "ms03-database", "keycloak-database",
+  ])
 
   name                    = "${local.name}/${each.value}"
   recovery_window_in_days = 0
