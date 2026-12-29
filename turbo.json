@@ -26,6 +26,7 @@
     "meditrack-ms01-identity#test:unit": { "cache": false },
     "meditrack-ms06-notifications#test:unit": { "cache": false },
     "test:functional": { "cache": false },
+    "test:ui": { "cache": false },
     "test:e2e": { "cache": false },
     "dev": { "cache": false, "persistent": true },
     "start": { "dependsOn": ["build"], "cache": false, "persistent": true },

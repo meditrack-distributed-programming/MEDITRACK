@@ -4,9 +4,9 @@ Spring Boot service (Java 21, layered architecture) with the catalog of the heal
 that take part in a referral: hospitals, clinics and health centers. MS-03 Referral Management reads
 it to know where a patient can be sent, and the web client reads it to fill the destination list.
 It owns its database, a PostgreSQL database of its own, and identifies callers with the tokens of
-MS-01.
+the realm `meditrack` of Keycloak.
 
-> Status: the database, the validation of MS-01 tokens, the read endpoints and the administration
+> Status: the database, the validation of Keycloak tokens, the read endpoints and the administration
 > endpoints are ready.
 
 The API is written **contract first** in [`openapi.yaml`](openapi.yaml). A test
@@ -38,8 +38,8 @@ curl http://localhost:8082/actuator/health
 Expected response: `"status":"UP"`. It reports `DOWN` when the database cannot be reached. To stop
 and remove the database: `docker rm -f ms02-postgres`.
 
-To call the API you need an access token issued by MS-01, so MS-01 must be running as well (it
-publishes the public keys that MS-02 uses to check the token). Swagger UI is at
+To call the API you need an access token issued by Keycloak, so Keycloak must be running as well
+(it publishes the public keys that MS-02 uses to check the token; see `deploy/keycloak/README.md`). Swagger UI is at
 `http://localhost:8082/swagger-ui.html`; press **Authorize** and paste a token.
 
 ## Build and test
@@ -69,8 +69,8 @@ running. They cover:
 | `DB_USERNAME` | `ms02` | Own database user |
 | `DB_PASSWORD` | empty | Password of that user; never commit it |
 | `FLYWAY_LOCATIONS` | `classpath:db/migration` | Add `classpath:db/seed` to load the synthetic facilities |
-| `MS01_JWKS_URI` | `http://localhost:8081/.well-known/jwks.json` | Public keys of MS-01 |
-| `JWT_ISSUER` | `meditrack-ms01` | Expected `iss` claim |
+| `KEYCLOAK_JWKS_URI` | `http://localhost:8180/realms/meditrack/protocol/openid-connect/certs` | Public keys of the realm |
+| `KEYCLOAK_ISSUER` | `http://localhost:8180/realms/meditrack` | Expected `iss` claim (the realm as the clients see it) |
 | `JWT_AUDIENCE` | `meditrack-api` | Value required in the `aud` claim |
 | `API_DOCS_ENABLED` | `true` | Publishes Swagger UI and the OpenAPI document |
 | `LOG_FORMAT` | `logstash` | Format of the structured logs |
@@ -84,7 +84,7 @@ One table, `facilities`, created by the Flyway migration `V1__create_facilities.
 
 | Column | Rule |
 | --- | --- |
-| `id` | Primary key. Lowercase letters, digits and hyphens, 3 to 40 characters, for example `hospital-b`. Equal to the `facility_id` claim that MS-01 writes in the token of a staff member |
+| `id` | Primary key. Lowercase letters, digits and hyphens, 3 to 40 characters, for example `hospital-b`. Equal to the `facility_id` claim that Keycloak writes in the token of a staff member |
 | `name` | Required, not blank, at most 120 characters |
 | `network_id` | Required, not blank, at most 40. Facilities with the same value belong to the same network, so MS-03 can tell an internal referral from an external one |
 | `care_level` | `PRIMARY`, `SECONDARY` or `TERTIARY` |
@@ -117,7 +117,7 @@ change in the catalog.
 
 ## API
 
-Every operation needs `Authorization: Bearer <token>` with a token of MS-01. Errors are problem
+Every operation needs `Authorization: Bearer <token>` with a token of Keycloak. Errors are problem
 details (RFC 9457).
 
 | Method and path | Who | Description |
@@ -150,12 +150,13 @@ There is no delete operation.
 ## Security
 
 `/actuator/health` and its probes, Swagger UI and the OpenAPI document are public. Everything under
-`/api` needs a token issued by MS-01. Reading is open to the six roles of MS-01 and to a service token
+`/api` needs a token issued by Keycloak. Reading is open to the six roles of the directory and to a service token
 with the scope `facilities:read`; changing is only for `ADMIN`. Every other path is denied.
 
-MS-02 checks each token itself, with no call to MS-01 per request: signature (RS256, keys published
-by MS-01), `iss` (`meditrack-ms01`), `aud` (`meditrack-api`) and expiry. The keys are downloaded from
-`MS01_JWKS_URI` with 2 s to connect and 3 s to read and kept in memory. The `roles` claim becomes the
+MS-02 checks each token itself, with no call to Keycloak per request: signature (RS256, keys published
+by the realm), `iss` (`KEYCLOAK_ISSUER`), `aud` (`meditrack-api`) and expiry. The keys are downloaded
+from `KEYCLOAK_JWKS_URI` with 2 s to connect and 3 s to read and kept in memory. Keycloak is the only
+issuer since US-57: the old tokens of MS-01 are refused. The `roles` claim becomes the
 Spring roles, the `scope` claim becomes authorities, and the `sub` claim identifies who made a change:
 every change writes a log line with the facility id and that subject, not the content.
 
@@ -166,5 +167,5 @@ Only the clients of MediTrack may call the API from a browser (`MEDITRACK_CORS_A
 [`postman/ms02-facilities.postman_collection.json`](postman/ms02-facilities.postman_collection.json)
 has 18 requests with checks, in the order to run them: reading and filtering, the refused cases, and
 the whole life of a facility (add, rename, deactivate, still readable, no delete). Import it in
-Postman, set the variables `admin_token` and `patient_token` with tokens issued by MS-01, and run the
+Postman, set the variables `admin_token` and `patient_token` with tokens issued by Keycloak, and run the
 collection. Each run creates a new facility with a new code, because a facility can never be deleted.

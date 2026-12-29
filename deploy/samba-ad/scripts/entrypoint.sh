@@ -69,4 +69,19 @@ if [[ -f "$SCRIPTS_DIR/provision-registrar.sh" ]]; then
     bash "$SCRIPTS_DIR/provision-registrar.sh"
 fi
 
+# Role groups, facility and patient id of the synthetic users (US-55); needs the registration account
+if [[ -f "$SCRIPTS_DIR/seed-roles.sh" ]]; then
+    bash "$SCRIPTS_DIR/seed-roles.sh"
+fi
+
+# Read-only account of Keycloak (US-55)
+if [[ -f "$SCRIPTS_DIR/provision-keycloak-reader.sh" ]]; then
+    bash "$SCRIPTS_DIR/provision-keycloak-reader.sh"
+fi
+
+# Fixed password of each synthetic user when SYNTHETIC_USERS_SECRET is set (US-55)
+if [[ -f "$SCRIPTS_DIR/set-synthetic-passwords.sh" ]]; then
+    bash "$SCRIPTS_DIR/set-synthetic-passwords.sh"
+fi
+
 exec samba --foreground --no-process-group --debug-stdout

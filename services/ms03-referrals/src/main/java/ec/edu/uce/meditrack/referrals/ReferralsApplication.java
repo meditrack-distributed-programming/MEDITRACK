@@ -8,7 +8,7 @@ import org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoCon
  * Entry point of MS-03 Referral Management.
  *
  * <p>The default in-memory user of Spring Security is excluded: callers are identified by the tokens
- * of MS-01.
+ * of Keycloak.
  */
 @SpringBootApplication(exclude = UserDetailsServiceAutoConfiguration.class)
 public class ReferralsApplication {

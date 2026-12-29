@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { ApiError, signIn } from '../api'
+import { ApiError, signIn, signsInOnKeycloakPage, startSignIn } from '../api'
 import { Alert, Field } from '../components'
 import { useLanguage } from '../i18n'
 import { createSession, type Session } from '../session'
@@ -7,12 +7,51 @@ import { AuthLayout } from './AuthLayout'
 
 type Failure = 'invalid' | 'unavailable' | 'offline' | null
 
-export function SignIn({ expired, onSignedIn, onRegister, onHome }: {
+interface Props {
   expired: boolean
   onSignedIn: (session: Session) => void
   onRegister: () => void
   onHome: () => void
-}) {
+}
+
+/**
+ * The browser signs in on the Keycloak page. Desktop and mobile show the form and send it to
+ * Keycloak: the desktop app through its main process, the mobile app directly.
+ */
+export function SignIn(props: Props) {
+  return signsInOnKeycloakPage() ? <KeycloakSignIn {...props} /> : <PasswordSignIn {...props} />
+}
+
+/** The password is typed only on the Keycloak page, never in this web client. */
+function KeycloakSignIn({ expired, onRegister, onHome }: Props) {
+  const { t, language } = useLanguage()
+  const [busy, setBusy] = useState(false)
+
+  async function leave() {
+    setBusy(true)
+    try {
+      await startSignIn(false, language)
+    } catch {
+      // The browser could not prepare the sign-in (no Web Crypto): the button works again
+      setBusy(false)
+    }
+  }
+
+  return (
+    <AuthLayout title={t('Sign in')} intro={t('Sign in with your MediTrack account.')} onHome={onHome}>
+      {expired && <Alert kind="info">{t('Your session expired. Sign in again.')}</Alert>}
+      <button className="btn btn-primary full" type="button" onClick={leave} disabled={busy}>
+        {busy ? t('Signing in...') : t('Sign in')}
+      </button>
+      <div className="form-links">
+        <button type="button" className="link" onClick={onRegister}>{t('New patient? Create an account')}</button>
+        <p>{t('If you just registered, open the link in your email first.')}</p>
+      </div>
+    </AuthLayout>
+  )
+}
+
+function PasswordSignIn({ expired, onSignedIn, onRegister, onHome }: Props) {
   const { t } = useLanguage()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')

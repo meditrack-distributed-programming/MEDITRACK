@@ -1,6 +1,7 @@
 package ec.edu.uce.meditrack.identity.adapters.ldap;
 
 import ec.edu.uce.meditrack.identity.domain.DirectoryUnavailableException;
+import ec.edu.uce.meditrack.identity.domain.PatientRegistration;
 import ec.edu.uce.meditrack.identity.domain.UsernameTakenException;
 import ec.edu.uce.meditrack.identity.domain.WeakPasswordException;
 import ec.edu.uce.meditrack.identity.ports.out.DirectoryProvisioningPort;
@@ -14,8 +15,8 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
- * Puts a circuit breaker in front of the creation of patient accounts. It has its own breaker, apart
- * from the sign-in, so the health endpoint tells which of the two is failing.
+ * Puts a circuit breaker in front of the creation of patient accounts, so a directory that is down
+ * makes the registration fail at once instead of waiting for every timeout.
  *
  * <p>Only an unreachable or slow directory counts as a failure; a name in use or a weak password is
  * a mistake of the person and is ignored. There is no retry here: creating an account is not
@@ -44,13 +45,16 @@ final class ResilientProvisioningPort implements DirectoryProvisioningPort {
     }
 
     @Override
-    public UUID createPatient(String username, String password) {
-        return guarded(() -> directory.createPatient(username, password));
+    public UUID createPatient(PatientRegistration registration, String patientId) {
+        return guarded(() -> directory.createPatient(registration, patientId));
     }
 
     @Override
-    public UUID createPatient(String username, String password, String givenName, String surname) {
-        return guarded(() -> directory.createPatient(username, password, givenName, surname));
+    public void enablePatient(String username) {
+        guarded(() -> {
+            directory.enablePatient(username);
+            return null;
+        });
     }
 
     @Override
@@ -58,9 +62,9 @@ final class ResilientProvisioningPort implements DirectoryProvisioningPort {
         directory.deletePatient(username);
     }
 
-    private UUID guarded(Supplier<UUID> creation) {
+    private <T> T guarded(Supplier<T> call) {
         try {
-            return breaker.executeSupplier(creation);
+            return breaker.executeSupplier(call);
         } catch (CallNotPermittedException e) {
             throw new DirectoryUnavailableException(e);
         }

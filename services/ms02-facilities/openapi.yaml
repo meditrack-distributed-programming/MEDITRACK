@@ -11,7 +11,7 @@ info:
     is described here, and a test compares the running API with this file.
 
     **Facility id.** The id is a short readable code such as `center-a`. It is the same value that
-    MS-01 writes in the `facility_id` claim of the token of a staff member, so no translation is
+    Keycloak writes in the `facility_id` claim of the token of a staff member, so no translation is
     needed between services.
 
     **Network.** Two facilities with the same `networkId` belong to the same network. MS-03 uses it
@@ -22,8 +22,8 @@ info:
     appearing in the default list, but it can still be read by id so that old referrals keep
     showing its name.
 
-    **Authentication.** Every operation needs a bearer token issued by MS-01 (RS256, verified with
-    its JWKS). Errors use problem details (RFC 9457), the same format as MS-06.
+    **Authentication.** Every operation needs a bearer token issued by the realm `meditrack` of
+    Keycloak (RS256, verified with its JWKS). Errors use problem details (RFC 9457), the same format as MS-06.
   contact:
     name: MediTrack team
 servers:
@@ -196,7 +196,7 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: |
-        Access token or service token issued by MS-01. The roles are in the `roles` claim; a
+        Access token or service token issued by Keycloak. The roles are in the `roles` claim; a
         service token carries its permissions in the `scope` claim.
   parameters:
     FacilityId:
@@ -209,7 +209,7 @@ components:
   schemas:
     FacilityId:
       type: string
-      description: Lowercase letters, digits and hyphens. Equal to the `facility_id` claim of MS-01.
+      description: Lowercase letters, digits and hyphens. Equal to the `facility_id` claim of the token.
       pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
       minLength: 3
       maxLength: 40

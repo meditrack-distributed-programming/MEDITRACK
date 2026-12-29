@@ -15,8 +15,8 @@ import org.springframework.boot.health.contributor.HealthIndicator;
  *
  * <p>A breaker that is not closed is reported as UNKNOWN, never as DOWN, so the main health
  * endpoint read by the load balancer and the Docker health check stays UP and HTTP 200. An open
- * breaker of the MS-01 keys must not take MS-06 out of rotation, since tokens signed with the cached
- * keys still work. The table itself is checked by {@code NoticeTableHealthIndicator}.
+ * breaker of the Keycloak keys must not take MS-06 out of rotation, since tokens signed with the
+ * cached keys still work. The table itself is checked by {@code NoticeTableHealthIndicator}.
  *
  * <p>MS-01 has its own copy of this class on purpose: the microservices share no library.
  */

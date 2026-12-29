@@ -10,7 +10,8 @@ public interface RegisterPatientUseCase {
      * Creates the account in the directory and a pending MediTrack account, and records the event
      * that sends the verification email.
      *
-     * @return identifier of the new MediTrack account
+     * @return identifier of the new account: the objectGUID of its directory account, which
+     *     Keycloak puts in the {@code sub} claim of the tokens
      */
     UUID register(PatientRegistration registration);
 }

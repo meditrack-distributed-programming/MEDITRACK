@@ -44,18 +44,20 @@ public class RegisterPatientService implements RegisterPatientUseCase {
 
     @Override
     public UUID register(PatientRegistration registration) {
-        // Accounts of staff and of earlier registrations are known here without asking the directory
+        // Earlier registrations are known here without asking the directory; the names of the
+        // staff are refused by the directory itself
         if (registrations.usernameExists(registration.username())) {
             throw new UsernameTakenException();
         }
-        UUID directoryId = directory.createPatient(registration.username(), registration.password(),
-                registration.givenName(), registration.surname());
+        // The patient id is written in the directory, which is the source the tokens are built from
+        String patientId = newPatientId();
+        // The objectGUID of the directory account is also the sub of the tokens of Keycloak
+        UUID accountId = directory.createPatient(registration, patientId);
 
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         String token = tokens.newToken();
         Instant expiresAt = now.plus(linkLifetime);
-        PendingPatient patient = new PendingPatient(
-                UUID.randomUUID(), registration.username(), directoryId, newPatientId(),
+        PendingPatient patient = new PendingPatient(accountId, registration.username(),
                 registration.email(), VerificationTokens.hash(token), expiresAt);
         OutboxEvent registered = OutboxEvent.create(OutboxEvent.PATIENT_REGISTERED,
                 patient.accountId(),

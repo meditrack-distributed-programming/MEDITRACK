@@ -26,13 +26,13 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 @Configuration(proxyBeanMethods = false)
 class SecurityConfig {
 
-    // The roles that MS-01 gives to people
+    // The roles that Keycloak gives to people (the role groups of the directory)
     private static final String[] PEOPLE = {
         "ROLE_ORIGINATING_PHYSICIAN", "ROLE_ORIGINATING_COORDINATOR", "ROLE_RECEIVING_COORDINATOR",
         "ROLE_PATIENT", "ROLE_SUPERVISOR", "ROLE_ADMIN"
     };
 
-    // The scope that MS-01 gives to clients that only read the catalog, such as the n8n workflow
+    // The scope that Keycloak gives to clients that only read the catalog, such as the n8n workflow
     static final String READ_FACILITIES = "SCOPE_facilities:read";
 
     @Bean

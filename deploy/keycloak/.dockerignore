@@ -1,0 +1,3 @@
+# Only the realm and the theme go into the image
+*.md
+*.sh

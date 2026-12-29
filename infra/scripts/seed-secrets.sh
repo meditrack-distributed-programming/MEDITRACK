@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Writes the first value of the secrets that Terraform created empty: the key that signs the
-# tokens of MS-01, the two values that MS-01 and n8n share, and the user name and password that
-# MS-02 and MS-03 use on the database, and the user and password of RabbitMQ. An existing value
-# is never replaced, so tokens and credentials survive every deployment. Nothing is printed.
-# (The secret of the directory is written by the directory host.)
+# Writes the first value of the secrets that Terraform created empty: the two values that MS-01,
+# n8n and Keycloak share, the user name and password that MS-02, MS-03 and Keycloak use on the
+# database, the user and password of RabbitMQ, and the password of the administrator of Keycloak.
+# An existing value is never replaced, so tokens and credentials survive every deployment.
+# Nothing secret is printed. (The secret of the directory is written by the directory host.)
+#
+# The one exception is synthetic-users: it follows SYNTHETIC_USERS_SECRET, a secret of the GitHub
+# environment, so the synthetic users keep the same passwords after a lab restart. Without it the
+# directory gives them random passwords, as before.
 #
 # Usage: seed-secrets.sh <qa|prod>
 set -euo pipefail
@@ -16,14 +20,7 @@ umask 077
 has_value() { aws secretsmanager get-secret-value --secret-id "$1" >/dev/null 2>&1; }
 put() { aws secretsmanager put-secret-value --secret-id "$1" --secret-string "file://$2" >/dev/null; }
 
-if has_value "$NAME/signing-key"; then
-    echo "Signing key: kept"
-else
-    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$work/key.pem" 2>/dev/null
-    put "$NAME/signing-key" "$work/key.pem"
-    echo "Signing key: created"
-fi
-
+# webhook_token: MS-01 -> n8n. client_secret: n8n signs in to Keycloak as meditrack-n8n
 if has_value "$NAME/automation"; then
     echo "Automation secrets: kept"
 else
@@ -34,7 +31,7 @@ else
 fi
 
 # The user is created in the database by create-service-databases.sh with this password
-for service in ms02 ms03; do
+for service in ms02 ms03 keycloak; do
     if has_value "$NAME/$service-database"; then
         echo "Database user of $service: kept"
     else
@@ -51,4 +48,29 @@ else
     printf '{"username":"meditrack","password":"%s"}' "$(openssl rand -hex 24)" > "$work/broker.json"
     put "$NAME/broker" "$work/broker.json"
     echo "RabbitMQ user: created"
+fi
+
+# Administrator of Keycloak (user admin). The console is not published: the realm changes in Git
+# (deploy/keycloak/realm)
+if has_value "$NAME/keycloak"; then
+    echo "Keycloak administrator: kept"
+else
+    printf '{"admin_password":"%s"}' "$(openssl rand -hex 24)" > "$work/keycloak.json"
+    put "$NAME/keycloak" "$work/keycloak.json"
+    echo "Keycloak administrator: created"
+fi
+
+if [[ -z "${SYNTHETIC_USERS_SECRET:-}" ]]; then
+    echo "Synthetic users: no SYNTHETIC_USERS_SECRET, the directory keeps random passwords"
+else
+    current="$(aws secretsmanager get-secret-value --secret-id "$NAME/synthetic-users" \
+        --query SecretString --output text 2>/dev/null || true)"
+    if [[ "$current" == "$SYNTHETIC_USERS_SECRET" ]]; then
+        echo "Synthetic users: kept"
+    else
+        printf '%s' "$SYNTHETIC_USERS_SECRET" > "$work/synthetic-users"
+        put "$NAME/synthetic-users" "$work/synthetic-users"
+        echo "Synthetic users: updated"
+    fi
+    unset current
 fi

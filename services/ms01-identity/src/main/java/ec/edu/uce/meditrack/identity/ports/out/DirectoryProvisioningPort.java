@@ -1,29 +1,32 @@
 package ec.edu.uce.meditrack.identity.ports.out;
 
+import ec.edu.uce.meditrack.identity.domain.PatientRegistration;
 import java.util.UUID;
 
 /**
  * Creation of patient accounts in the directory, with a service account whose rights are limited to
- * the patients organizational unit. It is separate from {@link DirectoryPort}, which only reads.
+ * the patients organizational unit and to the patient group. It is separate from
+ * {@link DirectoryPort}, which only reads. The directory is the only source of the people: the
+ * account carries its email, its patient id and its role (the patient group).
  */
 public interface DirectoryProvisioningPort {
 
     /**
-     * Creates an enabled user with that password in the patients organizational unit.
+     * Creates a disabled user with that password, email and patient id in the patients
+     * organizational unit, and adds it to the patient group. Nothing is left in the directory when
+     * any step fails.
      *
      * @return the objectGUID of the new account
      * @throws ec.edu.uce.meditrack.identity.domain.UsernameTakenException if the name is in use
      * @throws ec.edu.uce.meditrack.identity.domain.WeakPasswordException if the password policy
-     *     refuses the password; nothing is left in the directory
+     *     refuses the password
      * @throws ec.edu.uce.meditrack.identity.domain.DirectoryUnavailableException if the directory
      *     cannot answer
      */
-    UUID createPatient(String username, String password);
+    UUID createPatient(PatientRegistration registration, String patientId);
 
-    /** Same as {@link #createPatient(String, String)}, also storing the name of the person. */
-    default UUID createPatient(String username, String password, String givenName, String surname) {
-        return createPatient(username, password);
-    }
+    /** Lets a patient created by {@link #createPatient} sign in, once the email is verified. */
+    void enablePatient(String username);
 
     /** Removes a patient account created by {@link #createPatient}; used to undo a registration. */
     void deletePatient(String username);

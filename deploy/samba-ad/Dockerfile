@@ -1,11 +1,13 @@
-# Samba Active Directory domain controller for local development only.
-# AWS environments use Active Directory on Windows Server.
+# Samba Active Directory domain controller. The same image runs locally, in CI and on the
+# directory host of the AWS environments (deploy/aws/directory).
 FROM debian:trixie-slim
 
+# ldb-tools writes directory attributes while the domain controller is still stopped
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         ca-certificates \
         ldap-utils \
+        ldb-tools \
         openssl \
         samba-ad-dc \
         samba-ad-provision \

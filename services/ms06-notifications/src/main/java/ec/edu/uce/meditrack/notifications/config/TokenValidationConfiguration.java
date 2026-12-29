@@ -21,9 +21,10 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtGra
 import org.springframework.web.client.RestTemplate;
 
 /**
- * Checks every token locally: signature with the published keys of MS-01, issuer, audience and
- * expiry. MS-01 is contacted only to download its keys, which are cached and downloaded again when a
- * token names an unknown key.
+ * Checks every token locally: signature with the published keys of the realm of Keycloak, issuer,
+ * audience and expiry. Keycloak is the only issuer (US-57): a token of any other issuer, such as
+ * the old tokens of MS-01, is refused. Keycloak is contacted only to download its keys, which are
+ * cached and downloaded again when a token names an unknown key.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(TokenValidationProperties.class)
@@ -36,7 +37,7 @@ class TokenValidationConfiguration {
         requests.setConnectTimeout(properties.connectTimeout());
         requests.setReadTimeout(properties.readTimeout());
         RestTemplate keyDownloads = new RestTemplate(requests);
-        // A circuit breaker in front of MS-01; the keys already downloaded keep working
+        // A circuit breaker in front of the key downloads; the keys already downloaded keep working
         keyDownloads.getInterceptors().add(new CircuitBreakerInterceptor(
                 CircuitBreakerInterceptor.keysBreaker(breakers, breakerSettings)));
 
@@ -46,19 +47,19 @@ class TokenValidationConfiguration {
                 .jwsAlgorithm(SignatureAlgorithm.RS256)
                 .restOperations(keyDownloads)
                 .build();
+        String audience = properties.audience();
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
                 // Expiry and not-before, with one minute of clock tolerance, and the issuer
                 JwtValidators.createDefaultWithIssuer(properties.issuer()),
                 new JwtClaimValidator<List<String>>(JwtClaimNames.AUD,
-                        audience -> audience != null
-                                && audience.contains(properties.audience()))));
+                        claim -> claim != null && claim.contains(audience))));
         return decoder;
     }
 
     /**
      * The {@code roles} claim of a person becomes Spring roles, for example {@code ROLE_ADMIN}, and
      * the {@code scope} claim of a service token becomes authorities, for example {@code
-     * SCOPE_notifications:create}. A token of MS-01 carries one of the two, never both.
+     * SCOPE_notifications:create}.
      */
     @Bean
     JwtAuthenticationConverter jwtAuthenticationConverter() {

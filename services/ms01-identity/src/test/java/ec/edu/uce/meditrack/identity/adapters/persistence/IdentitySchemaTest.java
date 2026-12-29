@@ -25,60 +25,40 @@ class IdentitySchemaTest {
     private JdbcClient database;
 
     @Test
-    void createsTheIdentityTables() {
+    void keepsOnlyTheTablesOfTheRegistration() {
+        // The tables of the old sign-in are dropped by V5 (US-57)
         assertThat(database.sql("""
                         SELECT table_name FROM information_schema.tables
                         WHERE table_schema = 'public' AND table_name <> 'flyway_schema_history'
                         """)
                 .query(String.class)
                 .list())
-                .containsExactlyInAnyOrder(
-                        "app_accounts", "role_assignments", "facility_scopes", "patient_links",
-                        "service_clients", "email_verifications", "outbox_events",
-                        "refresh_tokens");
-    }
-
-    @Test
-    void refusesASecretThatIsNotHashed() {
-        assertThatThrownBy(() -> database.sql("""
-                        INSERT INTO service_clients (client_id, secret_hash, scopes)
-                        VALUES ('plain', 'a-plain-secret', 'notifications:create')
-                        """)
-                .update())
-                .isInstanceOf(DataIntegrityViolationException.class);
+                .containsExactlyInAnyOrder("email_verifications", "outbox_events");
     }
 
     @Test
     void rejectsARepeatedUserName() {
-        newAccount("newuser01");
+        register("newuser01");
 
-        assertThatThrownBy(() -> newAccount("newuser01"))
+        assertThatThrownBy(() -> register("newuser01"))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
-    void rejectsASecondAccountForTheSamePatient() {
-        link(newAccount("newuser01"), "PAT-TEST-1");
-        UUID other = newAccount("newuser02");
-
-        assertThatThrownBy(() -> link(other, "PAT-TEST-1"))
+    void rejectsAUserNameWithCapitals() {
+        assertThatThrownBy(() -> register("NewUser02"))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
-    private UUID newAccount(String username) {
-        return database.sql("INSERT INTO app_accounts (username) VALUES (?) RETURNING id")
-                .param(username)
-                .query(UUID.class)
-                .single();
-    }
-
-    private void link(UUID account, String patient) {
+    private void register(String username) {
         database.sql("""
-                        INSERT INTO patient_links (account_id, patient_id, changed_by)
-                        VALUES (?, ?, 'test')
+                        INSERT INTO email_verifications
+                            (account_id, username, email, token_hash, expires_at)
+                        VALUES (?, ?, 'someone@example.com', ?, now() + interval '1 day')
                         """)
-                .param(account)
-                .param(patient)
+                .param(UUID.randomUUID())
+                .param(username)
+                .param("%064x".formatted(System.nanoTime()))
                 .update();
     }
 }

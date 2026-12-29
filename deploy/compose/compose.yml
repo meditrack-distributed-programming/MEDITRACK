@@ -13,6 +13,8 @@ services:
       SAMBA_DOMAIN: ${SAMBA_DOMAIN:-MEDITRACK}
       # Left empty, a random password is generated on the first start
       SAMBA_ADMIN_PASSWORD: ${SAMBA_ADMIN_PASSWORD:-}
+      # Each synthetic user gets its own fixed password derived from it; left empty, they keep random ones
+      SYNTHETIC_USERS_SECRET: ${SYNTHETIC_USERS_SECRET:-}
     ports:
       # LDAPS only, reachable from this computer and not from the network
       - "127.0.0.1:${LDAPS_PORT:-636}:636"
@@ -40,6 +42,70 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
+
+  postgres-keycloak:
+    # Database of Keycloak. It holds no data of its own: the realm comes from deploy/keycloak and
+    # the people from the directory, so it lives in memory and is rebuilt on every start
+    image: postgres:17-alpine
+    # Started only with the profile, by deploy/keycloak/start-local.sh
+    profiles: [keycloak]
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      # Set by deploy/keycloak/start-local.sh for this run
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-}
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  keycloak:
+    # Sign-in and tokens of MediTrack, at http://localhost:8180. Start it with
+    # deploy/keycloak/start-local.sh, which passes the secrets of the directory
+    image: quay.io/keycloak/keycloak:26.8.4
+    profiles: [keycloak]
+    command: ["start", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres-keycloak:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-}
+      # Fixed address: it is the issuer (iss) of every token
+      KC_HOSTNAME: ${KEYCLOAK_URL:-http://localhost:8180}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}
+      # Filled into the realm file when it is imported, never written in it
+      KC_LDAP_BIND_PASSWORD: ${KEYCLOAK_LDAP_BIND_PASSWORD:-}
+      KC_N8N_CLIENT_SECRET: ${KEYCLOAK_N8N_CLIENT_SECRET:-}
+      JAVA_OPTS_KC_HEAP: -Xms256m -Xmx512m
+    ports:
+      # Reachable from this computer and not from the network
+      - "127.0.0.1:${KEYCLOAK_PORT:-8180}:8080"
+    volumes:
+      - ../keycloak/realm:/opt/keycloak/data/import:ro
+      # The MediTrack design of the sign-in page (T59.6)
+      - ../keycloak/themes/meditrack:/opt/keycloak/themes/meditrack:ro
+      # The certificate authority of the directory, for LDAPS (copied by start-local.sh)
+      - ../../build/keycloak/directory-ca.crt:/opt/keycloak/conf/truststores/directory-ca.crt:ro
+    healthcheck:
+      # Healthy only when the realm answers: /health/ready is UP before the import has finished
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /realms/meditrack/.well-known/openid-configuration HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q 'HTTP/1.[01] 200' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    depends_on:
+      samba-ad:
+        condition: service_healthy
+      postgres-keycloak:
+        condition: service_healthy
     restart: unless-stopped
 
   dynamodb-local:
@@ -107,8 +173,9 @@ services:
       DB_PASSWORD: ${MS02_DB_PASSWORD:-}
       # Loads the synthetic facilities
       FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/seed
-      # MS-01 runs on this computer, outside Compose: only its public keys are downloaded
-      MS01_JWKS_URI: ${MS01_JWKS_URI:-http://host.docker.internal:8081/.well-known/jwks.json}
+      # Keycloak is the only issuer of the tokens (US-57); start it with the profile keycloak
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: ${KEYCLOAK_URL:-http://localhost:8180}/realms/meditrack
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -129,7 +196,9 @@ services:
       DB_PASSWORD: ${MS03_DB_PASSWORD:-}
       # The catalog is another container of this file; in AWS it is the internal load balancer
       MS02_BASE_URL: http://ms02:8082
-      MS01_JWKS_URI: ${MS01_JWKS_URI:-http://host.docker.internal:8081/.well-known/jwks.json}
+      # Keycloak is the only issuer of the tokens (US-57); start it with the profile keycloak
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: ${KEYCLOAK_URL:-http://localhost:8180}/realms/meditrack
       # The outbox relay publishes to Kafka; the projector reads the topic and fills OpenSearch
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       OPENSEARCH_URL: http://opensearch:9200
@@ -275,8 +344,9 @@ services:
     restart: unless-stopped
 
   n8n:
-    # Automation of the patient emails (US-13), at http://localhost:5678. The workflows are in
-    # automation/n8n and the credentials are typed in n8n, never written in a file
+    # Automation of the patient emails (US-13) and of the referral notices (US-44), at
+    # http://localhost:5678. The workflows are in automation/n8n and the credentials are loaded
+    # by run-local.sh, never written in a file
     image: n8nio/n8n:2.49.8
     environment:
       GENERIC_TIMEZONE: America/Guayaquil
@@ -285,14 +355,16 @@ services:
       N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
       N8N_TEMPLATES_ENABLED: "false"
       N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
-      # Lets the workflows read the three MEDITRACK_ settings below
+      # Lets the workflows read the MEDITRACK_ settings below
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
       # Receives the automation warnings: export it before starting n8n. The emails are sent
       # by the Google account connected in the n8n credential
       MEDITRACK_MAIL_FROM: ${MEDITRACK_MAIL_FROM:-}
+      # The service token comes from Keycloak, inside Compose (start it with the profile keycloak)
+      MEDITRACK_KEYCLOAK_URL: ${MEDITRACK_KEYCLOAK_URL:-http://keycloak:8080}
       # The services run on this computer, outside Compose
-      MEDITRACK_MS01_URL: ${MEDITRACK_MS01_URL:-http://host.docker.internal:8081}
       MEDITRACK_MS06_URL: ${MEDITRACK_MS06_URL:-http://host.docker.internal:8086}
+      MEDITRACK_MS02_URL: ${MEDITRACK_MS02_URL:-http://host.docker.internal:8082}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

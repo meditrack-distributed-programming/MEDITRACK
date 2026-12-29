@@ -4,11 +4,12 @@ const { app, BrowserWindow, ipcMain, Menu, net, protocol, safeStorage, shell } =
 const fs = require('node:fs/promises')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
+const { keycloakSignIn } = require('./keycloak.cjs')
 
 const ORIGIN = 'app://meditrack'
 const ROOT = path.join(__dirname, 'renderer')
-// Services the page may call; the web build decides which ones it uses
-const API = process.env.MEDITRACK_CONNECT_SRC || 'http://localhost:8081 http://localhost:8086 https:'
+// Services the page may call (MS-01, MS-02, MS-03, MS-06); the web build decides which ones it uses
+const API = process.env.MEDITRACK_CONNECT_SRC || 'http://localhost:8081 http://localhost:8082 http://localhost:8083 http://localhost:8086 https:'
 const CSP = [
   "default-src 'self'",
   "script-src 'self'",
@@ -40,11 +41,30 @@ async function serveBundledFile(request) {
   return new Response(response.body, { status: response.status, headers })
 }
 
-// The session token of MS-01 is kept encrypted with the key of the Windows user (DPAPI), so the
-// file is useless on another computer or for another user. The page reaches it only through the
-// three functions of preload.cjs.
-const MAX_TOKEN_LENGTH = 1024
+// The refresh token of Keycloak is kept encrypted with the key of the Windows user (DPAPI), so the
+// file is useless on another computer or for another user. Only this process reads it.
 const sessionFile = () => path.join(app.getPath('userData'), 'session.bin')
+
+const encryptedStore = {
+  async save(token) {
+    // Without encryption nothing is saved: the session lasts until the app closes
+    if (!(await safeStorage.isAsyncEncryptionAvailable())) return
+    await fs.writeFile(sessionFile(), await safeStorage.encryptStringAsync(token))
+  },
+  async load() {
+    try {
+      // shouldReEncrypt is not needed: every renewal saves a new token, encrypted with the current key
+      const { result } = await safeStorage.decryptStringAsync(await fs.readFile(sessionFile()))
+      return result
+    } catch {
+      // No file, or one that this user cannot decrypt: there is no session to restore
+      return null
+    }
+  },
+  async clear() {
+    await fs.rm(sessionFile(), { force: true })
+  },
+}
 
 function onlyFromTheApp(event) {
   // Not URL.origin: for a scheme of our own it is "null"
@@ -53,30 +73,34 @@ function onlyFromTheApp(event) {
   }
 }
 
-function handleSession() {
-  ipcMain.handle('session:save', async (event, token) => {
-    onlyFromTheApp(event)
-    if (typeof token !== 'string' || token.length === 0 || token.length > MAX_TOKEN_LENGTH) {
-      throw new Error('Invalid session token')
-    }
-    // Without encryption the token is not saved: the person signs in again next time
-    if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure storage is not available')
-    await fs.writeFile(sessionFile(), safeStorage.encryptString(token))
+// Same limits as the sign-in of MS-01: a directory username (sAMAccountName, at most 20 characters)
+// and a password of at most 128 characters
+const isText = (value, max) => typeof value === 'string' && value.length > 0 && value.length <= max
+
+// The page reaches Keycloak only through these three calls of preload.cjs
+function handleSignIn() {
+  const keycloak = keycloakSignIn({
+    keycloakUrl: process.env.MEDITRACK_KEYCLOAK_URL || 'http://localhost:8180',
+    store: encryptedStore,
+    // The network of Chromium, with the proxy and the certificates of Windows
+    fetch: (address, options) => net.fetch(address, options),
   })
 
-  ipcMain.handle('session:load', async (event) => {
+  // The password goes from the form to Keycloak once; it is never stored or written to the log
+  ipcMain.handle('auth:sign-in', async (event, username, password) => {
     onlyFromTheApp(event)
-    try {
-      return safeStorage.decryptString(await fs.readFile(sessionFile()))
-    } catch {
-      // No file, or one that this user cannot decrypt: there is no session to restore
-      return null
-    }
+    if (!isText(username, 20) || !isText(password, 128)) return null
+    return keycloak.signIn(username, password)
   })
 
-  ipcMain.handle('session:clear', async (event) => {
+  ipcMain.handle('auth:renew', async (event) => {
     onlyFromTheApp(event)
-    await fs.rm(sessionFile(), { force: true })
+    return keycloak.renew()
+  })
+
+  ipcMain.handle('auth:sign-out', async (event) => {
+    onlyFromTheApp(event)
+    await keycloak.signOut()
   })
 }
 
@@ -118,9 +142,9 @@ function createWindow() {
       console.log(`Window loaded: ${text}`)
       console.log(`Isolation: contextIsolation=${window.webContents.getLastWebPreferences().contextIsolation}`)
       const bridge = await window.webContents.executeJavaScript(
-        "Object.keys(window.meditrackSession ?? {}).join(',') + ' | node=' + typeof window.require",
+        "Object.keys(window.meditrackDesktop ?? {}).join(',') + ' | node=' + typeof window.require",
       )
-      console.log(`Session bridge: ${bridge}`)
+      console.log(`Sign-in bridge: ${bridge}`)
       app.quit()
     })
   }
@@ -129,7 +153,7 @@ function createWindow() {
 
 app.whenReady().then(() => {
   protocol.handle('app', serveBundledFile)
-  handleSession()
+  handleSignIn()
   Menu.setApplicationMenu(null)
   createWindow()
   app.on('activate', () => {

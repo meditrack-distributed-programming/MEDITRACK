@@ -22,7 +22,8 @@ install -d -m 700 "$SECRETS_DIR"
 (umask 077 && echo "username,password,enabled" > "$PASSWORDS_FILE")
 
 # The list is read from descriptor 3 so that samba-tool cannot consume it
-while IFS=, read -r -u 3 username ou given_name surname enabled; do
+# Role, facility and patient id are written by seed-roles.sh
+while IFS=, read -r -u 3 username ou given_name surname enabled _; do
     ensure_ou "OU=$ou,$ROOT_OU"
     password="$(random_password)"
 

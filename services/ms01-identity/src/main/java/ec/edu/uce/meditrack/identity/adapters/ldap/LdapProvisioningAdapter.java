@@ -1,9 +1,12 @@
 package ec.edu.uce.meditrack.identity.adapters.ldap;
 
 import ec.edu.uce.meditrack.identity.domain.DirectoryUnavailableException;
+import ec.edu.uce.meditrack.identity.domain.PatientRegistration;
 import ec.edu.uce.meditrack.identity.domain.UsernameTakenException;
 import ec.edu.uce.meditrack.identity.domain.WeakPasswordException;
 import ec.edu.uce.meditrack.identity.ports.out.DirectoryProvisioningPort;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.UUID;
@@ -25,9 +28,10 @@ import org.springframework.ldap.support.LdapUtils;
 
 /**
  * Creates patient accounts in Active Directory over LDAPS, signed in as the delegated service account.
- * The account is created disabled, receives its password and is enabled only afterwards, so a refused
- * password never leaves a usable account. The password travels only inside the TLS connection and is
- * never logged.
+ * The account is created disabled with its email and patient id, receives its password, joins the
+ * patient group, and stays disabled until the email is verified. A failed step removes the account,
+ * so a half-made patient is never left behind. The password travels only inside the TLS connection
+ * and is never logged.
  */
 class LdapProvisioningAdapter implements DirectoryProvisioningPort {
 
@@ -47,28 +51,43 @@ class LdapProvisioningAdapter implements DirectoryProvisioningPort {
     }
 
     @Override
-    public UUID createPatient(String username, String password) {
-        return createPatient(username, password, null, null);
-    }
-
-    @Override
-    public UUID createPatient(String username, String password, String givenName, String surname) {
+    public UUID createPatient(PatientRegistration registration, String patientId) {
         DirContext context = connect();
         try {
-            LdapName name = dn(username);
-            add(context, name, username, givenName, surname);
+            LdapName name = dn(registration.username());
+            add(context, name, registration, patientId);
             try {
                 context.modifyAttributes(name, new ModificationItem[] {
-                    replace(new BasicAttribute("unicodePwd", encode(password)))});
+                    replace(new BasicAttribute("unicodePwd", encode(registration.password())))});
             } catch (InvalidAttributeValueException | OperationNotSupportedException refused) {
                 // constraintViolation or unwillingToPerform: the password policy refused it
                 destroy(context, name);
                 throw new WeakPasswordException();
             }
-            context.modifyAttributes(name, new ModificationItem[] {
+            try {
+                // The role of the person is the group; the delegated account may change no other group
+                context.modifyAttributes(new LdapName(registrar.patientsGroup()),
+                        new ModificationItem[] {new ModificationItem(DirContext.ADD_ATTRIBUTE,
+                            new BasicAttribute("member", name.toString()))});
+                Attributes created = context.getAttributes(name, new String[] {"objectGUID"});
+                return toUuid((byte[]) created.get("objectGUID").get());
+            } catch (NamingException e) {
+                destroy(context, name);
+                throw e;
+            }
+        } catch (NamingException e) {
+            throw new DirectoryUnavailableException(e);
+        } finally {
+            LdapUtils.closeContext(context);
+        }
+    }
+
+    @Override
+    public void enablePatient(String username) {
+        DirContext context = connect();
+        try {
+            context.modifyAttributes(dn(username), new ModificationItem[] {
                 replace(new BasicAttribute("userAccountControl", NORMAL_ACCOUNT))});
-            Attributes created = context.getAttributes(name, new String[] {"objectGUID"});
-            return LdapDirectoryAdapter.toUuid((byte[]) created.get("objectGUID").get());
         } catch (NamingException e) {
             throw new DirectoryUnavailableException(e);
         } finally {
@@ -88,8 +107,11 @@ class LdapProvisioningAdapter implements DirectoryProvisioningPort {
         }
     }
 
-    private void add(DirContext context, LdapName name, String username, String givenName,
-            String surname) throws NamingException {
+    private void add(DirContext context, LdapName name, PatientRegistration registration,
+            String patientId) throws NamingException {
+        String username = registration.username();
+        String givenName = registration.givenName();
+        String surname = registration.surname();
         Attribute objectClass = new BasicAttribute("objectClass");
         objectClass.add("top");
         objectClass.add("person");
@@ -100,6 +122,8 @@ class LdapProvisioningAdapter implements DirectoryProvisioningPort {
         attributes.put("sAMAccountName", username);
         attributes.put("userPrincipalName", username + "@" + directory.domain());
         attributes.put("userAccountControl", DISABLED_ACCOUNT);
+        attributes.put("mail", registration.email());
+        attributes.put("employeeNumber", patientId);
         if (givenName != null) {
             attributes.put("givenName", givenName);
         }
@@ -153,5 +177,19 @@ class LdapProvisioningAdapter implements DirectoryProvisioningPort {
     /** Active Directory expects the password in double quotes, encoded in UTF-16LE. */
     private static byte[] encode(String password) {
         return ("\"" + password + "\"").getBytes(StandardCharsets.UTF_16LE);
+    }
+
+    /**
+     * The objectGUID of Active Directory as a UUID. Its first three parts are stored little-endian,
+     * so they are turned around; the last eight bytes keep their order.
+     */
+    static UUID toUuid(byte[] objectGuid) {
+        ByteBuffer bytes = ByteBuffer.wrap(objectGuid).order(ByteOrder.LITTLE_ENDIAN);
+        long first = Integer.toUnsignedLong(bytes.getInt());
+        long second = Short.toUnsignedLong(bytes.getShort());
+        long third = Short.toUnsignedLong(bytes.getShort());
+        long mostSignificant = first << 32 | second << 16 | third;
+        long leastSignificant = bytes.order(ByteOrder.BIG_ENDIAN).getLong();
+        return new UUID(mostSignificant, leastSignificant);
     }
 }

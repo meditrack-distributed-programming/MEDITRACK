@@ -21,19 +21,20 @@ import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.mock.http.client.MockClientHttpRequest;
 import org.springframework.mock.http.client.MockClientHttpResponse;
 
-/** The circuit breaker in front of the download of the MS-01 keys, with a fake MS-01. */
+/** The circuit breaker in front of the download of the Keycloak keys, with a fake Keycloak. */
 class CircuitBreakerInterceptorTest {
 
     private static final MockClientHttpRequest KEYS_REQUEST = new MockClientHttpRequest(
-            HttpMethod.GET, URI.create("http://ms01:8081/.well-known/jwks.json"));
+            HttpMethod.GET,
+            URI.create("http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs"));
 
-    private FakeMs01 ms01;
+    private FakeKeycloak keycloak;
     private CircuitBreaker breaker;
     private CircuitBreakerInterceptor interceptor;
 
     @BeforeEach
     void setUp() {
-        ms01 = new FakeMs01();
+        keycloak = new FakeKeycloak();
         CircuitBreakerProperties settings = new CircuitBreakerProperties(
                 10, 50, Duration.ofSeconds(30), 3, Duration.ofSeconds(2));
         breaker = CircuitBreakerInterceptor.keysBreaker(
@@ -43,7 +44,7 @@ class CircuitBreakerInterceptorTest {
 
     @Test
     void opensWhenMs01CannotBeReached() {
-        ms01.answer = null;
+        keycloak.answer = null;
         downloadTimes(10);
 
         assertThat(breaker.getState()).isEqualTo(State.OPEN);
@@ -51,18 +52,18 @@ class CircuitBreakerInterceptorTest {
 
     @Test
     void whileOpenItFailsAtOnceWithoutContactingMs01() {
-        ms01.answer = null;
+        keycloak.answer = null;
         downloadTimes(10);
-        int callsBefore = ms01.calls;
+        int callsBefore = keycloak.calls;
 
         assertThatThrownBy(this::download)
                 .isInstanceOf(IOException.class)
                 .hasCauseInstanceOf(CallNotPermittedException.class);
-        assertThat(ms01.calls).isEqualTo(callsBefore);
+        assertThat(keycloak.calls).isEqualTo(callsBefore);
     }
 
     private ClientHttpResponse download() throws IOException {
-        return interceptor.intercept(KEYS_REQUEST, new byte[0], ms01);
+        return interceptor.intercept(KEYS_REQUEST, new byte[0], keycloak);
     }
 
     private void downloadTimes(int times) {
@@ -76,7 +77,7 @@ class CircuitBreakerInterceptorTest {
     }
 
     /** Answers with a status, or with no answer at all when the status is null. */
-    private static final class FakeMs01 implements ClientHttpRequestExecution {
+    private static final class FakeKeycloak implements ClientHttpRequestExecution {
 
         private HttpStatus answer = HttpStatus.OK;
         private int calls;
@@ -86,7 +87,7 @@ class CircuitBreakerInterceptorTest {
                 HttpRequest request, byte[] body) throws IOException {
             calls++;
             if (answer == null) {
-                throw new HttpConnectTimeoutException("MS-01 did not answer");
+                throw new HttpConnectTimeoutException("Keycloak did not answer");
             }
             return new MockClientHttpResponse(new byte[0], answer);
         }

@@ -1,11 +1,14 @@
 # Active Directory compatible directory (Samba AD) of one AWS environment, on its own private
-# host. MS-01 reaches it with LDAPS as dc1.meditrack.local.
+# host. MS-01 and Keycloak reach it with LDAPS as dc1.meditrack.local.
 name: meditrack-directory
 
 services:
   samba-ad:
     image: ${REGISTRY}/meditrack/samba-ad:${TAG}
     hostname: dc1
+    environment:
+      # Fixed passwords of the synthetic users; empty keeps random ones (deploy-directory.sh)
+      SYNTHETIC_USERS_SECRET: ${SYNTHETIC_USERS_SECRET:-}
     ports:
       - "636:636"
     volumes:

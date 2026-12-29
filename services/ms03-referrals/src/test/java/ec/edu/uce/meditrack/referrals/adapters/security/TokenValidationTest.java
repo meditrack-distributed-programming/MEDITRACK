@@ -23,7 +23,6 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import ec.edu.uce.meditrack.referrals.TestcontainersConfiguration;
 import org.junit.jupiter.api.Tag;
@@ -41,8 +40,9 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
- * Tokens are checked as MS-01 would issue them, and the roles of the contract are enforced. A small
- * HTTP server plays the key endpoint of MS-01, so the real download of the keys is exercised.
+ * Tokens are checked as the realm of Keycloak issues them, and the roles of the contract are
+ * enforced. A small HTTP server plays the key endpoint of the realm, so the real download of the
+ * keys is exercised.
  *
  * <p>What these tests check is only that security lets a request through (not 401 and not 403) or
  * stops it. The endpoints are written by later tasks, so a request that security accepts answers 404
@@ -57,10 +57,11 @@ class TokenValidationTest {
     private static final String LIST = "/api/v1/referrals";
     private static final String REFERRAL = "3f6b1c1e-5b0e-4a8e-9d6e-0f6b2a7d9c11";
 
-    private static final RSAKey MS01_KEY = newKey();
+    private static final RSAKey KEYCLOAK_KEY = newKey();
     private static final RSAKey OTHER_KEY = newKey();
-    private static final AtomicInteger KEY_DOWNLOADS = new AtomicInteger();
-    private static final HttpServer MS01 = startKeyServer();
+    private static final String ISSUER = "http://localhost:8180/realms/meditrack";
+    private static final String CERTS = "/realms/meditrack/protocol/openid-connect/certs";
+    private static final HttpServer KEYCLOAK = startKeyServer();
 
     @Autowired
     private MockMvc mockMvc;
@@ -68,12 +69,13 @@ class TokenValidationTest {
     @DynamicPropertySource
     static void useTheKeyServer(DynamicPropertyRegistry registry) {
         registry.add("meditrack.tokens.jwks-uri", () -> "http://localhost:"
-                + MS01.getAddress().getPort() + "/.well-known/jwks.json");
+                + KEYCLOAK.getAddress().getPort() + CERTS);
+        registry.add("meditrack.tokens.issuer", () -> ISSUER);
     }
 
     @AfterAll
     static void stopTheKeyServer() {
-        MS01.stop(0);
+        KEYCLOAK.stop(0);
     }
 
     // --- who may use the referrals
@@ -126,7 +128,7 @@ class TokenValidationTest {
                 .expirationTime(Date.from(twentyMinutesAgo.plus(Duration.ofMinutes(15))))
                 .build();
 
-        listWith(token(MS01_KEY, expired)).andExpect(status().isUnauthorized());
+        listWith(token(KEYCLOAK_KEY, expired)).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -134,7 +136,20 @@ class TokenValidationTest {
         listWith(token(OTHER_KEY, claims(List.of("ADMIN")))).andExpect(status().isUnauthorized());
     }
 
-    // --- how the claims become authorities
+    // --- Keycloak is the only issuer (US-57)
+
+    @Test
+    void refusesTheOldTokensOfMs01() throws Exception {
+        // Even signed with the key of the realm, a token that names another issuer is refused
+        listWith(token(KEYCLOAK_KEY, issuedBy("meditrack-ms01")))
+                .andExpect(status().isUnauthorized());
+        listWith(token(KEYCLOAK_KEY, issuedBy("http://localhost:9999/realms/other")))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private static JWTClaimsSet issuedBy(String issuer) {
+        return new JWTClaimsSet.Builder(claims(List.of("ORIGINATING_PHYSICIAN"))).issuer(issuer).build();
+    }
 
     // --- helpers
 
@@ -159,18 +174,18 @@ class TokenValidationTest {
     }
 
     private static String person(String role) throws Exception {
-        return token(MS01_KEY, claims(List.of(role)));
+        return token(KEYCLOAK_KEY, claims(List.of(role)));
     }
 
     private static JWTClaimsSet claims(List<String> roles) {
         Instant now = Instant.now();
         return new JWTClaimsSet.Builder()
-                .issuer("meditrack-ms01")
+                .issuer(ISSUER)
                 .audience("meditrack-api")
                 .subject(UUID.randomUUID().toString())
                 .claim("roles", roles)
                 .claim("facility_id", "hospital-b")
-                // MS-01 writes it in the token of a patient account; it is the scope of what a patient reads
+                // Keycloak writes it in the token of a patient account; it is the scope of what a patient reads
                 .claim("patient_id", "PAT-SYN-0001")
                 .issueTime(Date.from(now))
                 .expirationTime(Date.from(now.plus(Duration.ofMinutes(15))))
@@ -196,10 +211,9 @@ class TokenValidationTest {
     private static HttpServer startKeyServer() {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
-            byte[] body = new JWKSet(MS01_KEY.toPublicJWK()).toString()
+            byte[] body = new JWKSet(KEYCLOAK_KEY.toPublicJWK()).toString()
                     .getBytes(StandardCharsets.UTF_8);
-            server.createContext("/.well-known/jwks.json", exchange -> {
-                KEY_DOWNLOADS.incrementAndGet();
+            server.createContext(CERTS, exchange -> {
                 exchange.getResponseHeaders().add("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, body.length);
                 exchange.getResponseBody().write(body);

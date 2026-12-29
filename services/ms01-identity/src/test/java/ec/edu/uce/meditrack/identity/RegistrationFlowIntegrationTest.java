@@ -10,13 +10,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import com.nimbusds.jwt.JWTClaimsSet;
-import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpServer;
 import ec.edu.uce.meditrack.identity.ports.in.RelayOutboxUseCase;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -27,7 +27,9 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.naming.Context;
+import javax.naming.NamingException;
 import javax.naming.NoPermissionException;
+import javax.naming.directory.Attributes;
 import javax.naming.directory.BasicAttribute;
 import javax.naming.directory.BasicAttributes;
 import javax.naming.directory.InitialDirContext;
@@ -53,12 +55,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 /**
  * The whole registration with nothing simulated except n8n: HTTP request, account created over LDAPS
  * by the delegated service account in Samba, pending account and outbox in PostgreSQL, delivery of the
- * events to a small HTTP server that plays the n8n webhook, verification link and sign-in. It is
- * skipped when Docker is not running.
+ * events to a small HTTP server that plays the n8n webhook, and verification link. The sign-in itself
+ * belongs to Keycloak. It is skipped when Docker is not running.
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {
-    "spring.flyway.locations=classpath:db/migration,classpath:db/seed",
     // The test runs the relay itself, so the scheduled rounds must not interfere
     "meditrack.outbox.webhook.poll-interval=1h"
 })
@@ -68,6 +69,12 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 class RegistrationFlowIntegrationTest {
 
     private static final String PASSWORD = "Synthetic-Pass-2026";
+    private static final String PATIENTS_OU = "OU=Patients,OU=MediTrack,DC=meditrack,DC=local";
+    private static final String PATIENT_GROUP =
+            "CN=PATIENT,OU=Groups,OU=MediTrack,DC=meditrack,DC=local";
+    // userAccountControl of a normal account, and of the same account disabled
+    private static final String NORMAL_ACCOUNT = "512";
+    private static final String DISABLED_ACCOUNT = "514";
     private static final String WEBHOOK_TOKEN = "test-" + UUID.randomUUID();
 
     @Container
@@ -123,15 +130,20 @@ class RegistrationFlowIntegrationTest {
     }
 
     @Test
-    void registersVerifiesAndSignsInAPatient() throws Exception {
+    void registersAndVerifiesAPatient() throws Exception {
         String username = newUsername();
         register(username, PASSWORD, username + "@example.com")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.username").value(username))
                 .andExpect(jsonPath("$.status").value("PENDING_VERIFICATION"));
 
-        // Pending: the directory accepts the password, MediTrack does not let the account in yet
-        signIn(username, PASSWORD).andExpect(status().isUnauthorized());
+        // Pending: the directory keeps the account disabled, so Keycloak cannot sign it in yet.
+        // The directory holds the whole patient (US-55): email, patient id and the patient group
+        Attributes pending = directoryAccount(username);
+        assertThat(pending.get("userAccountControl").get()).isEqualTo(DISABLED_ACCOUNT);
+        assertThat(pending.get("mail").get()).isEqualTo(username + "@example.com");
+        assertThat((String) pending.get("employeeNumber").get()).startsWith("PAT-REG-");
+        assertThat(pending.get("memberOf").get()).isEqualTo(PATIENT_GROUP);
 
         assertThat(relay.relayDue()).isEqualTo(1);
         String registered = RECEIVED.getFirst();
@@ -148,20 +160,19 @@ class RegistrationFlowIntegrationTest {
                 .andExpect(header().string("Referrer-Policy", "no-referrer"))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("is active")));
 
-        String body = signIn(username, PASSWORD).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        JWTClaimsSet claims = SignedJWT.parse(JsonPath.read(body, "$.access_token"))
-                .getJWTClaimsSet();
-        assertThat(claims.getStringListClaim("roles")).containsExactly("PATIENT");
-        assertThat(claims.getStringClaim("patient_id")).startsWith("PAT-REG-");
-        assertThat(claims.getClaim("facility_id")).isNull();
+        // The verification enabled the directory account, which keeps the same patient id, so
+        // Keycloak can now sign the patient in
+        Attributes active = directoryAccount(username);
+        assertThat(active.get("userAccountControl").get()).isEqualTo(NORMAL_ACCOUNT);
+        assertThat(active.get("employeeNumber").get()).isEqualTo(pending.get("employeeNumber").get());
 
-        // The activation event reaches n8n, with the subject of the tokens of the patient
+        // The activation event reaches n8n with the objectGUID of the directory account, which
+        // Keycloak puts in the sub of the tokens, so the welcome notice reaches the inbox
+        String accountId = objectGuid(username).toString();
         assertThat(relay.relayDue()).isEqualTo(1);
         String activated = RECEIVED.getLast();
         assertThat((String) JsonPath.read(activated, "$.event_type")).isEqualTo("PatientActivated");
-        assertThat((String) JsonPath.read(activated, "$.data.account_id"))
-                .isEqualTo(claims.getSubject());
+        assertThat((String) JsonPath.read(activated, "$.data.account_id")).isEqualTo(accountId);
 
         // The link works once, and the delivered event no longer keeps it
         mockMvc.perform(get("/api/v1/auth/verify").param("token", token))
@@ -171,7 +182,7 @@ class RegistrationFlowIntegrationTest {
                         WHERE aggregate_id = ?::uuid AND status = 'PUBLISHED'
                           AND payload ->> 'verification_url' IS NOT NULL
                         """)
-                .param(claims.getSubject())
+                .param(accountId)
                 .query(Long.class).single()).isZero();
     }
 
@@ -201,7 +212,8 @@ class RegistrationFlowIntegrationTest {
         assertThat(relay.relayDue()).isZero();
         Map<String, Object> waiting = database.sql("""
                         SELECT o.status, o.attempts, o.last_error FROM outbox_events o
-                        JOIN app_accounts a ON a.id = o.aggregate_id WHERE a.username = ?
+                        JOIN email_verifications v ON v.account_id = o.aggregate_id
+                        WHERE v.username = ?
                         """)
                 .param(username).query().singleRow();
         assertThat(waiting).containsEntry("status", "PENDING").containsEntry("attempts", 1)
@@ -226,10 +238,34 @@ class RegistrationFlowIntegrationTest {
                         + "\",\"email\":\"" + email + "\"}"));
     }
 
-    private ResultActions signIn(String username, String password) throws Exception {
-        return mockMvc.perform(post("/api/v1/auth/login")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"));
+    /** The directory account of a patient, read with the registration account. */
+    private static Attributes directoryAccount(String username) throws NamingException {
+        InitialDirContext registrar = new InitialDirContext(registrarEnvironment());
+        try {
+            return registrar.getAttributes("CN=" + username + "," + PATIENTS_OU,
+                    new String[] {"userAccountControl", "mail", "employeeNumber", "memberOf"});
+        } finally {
+            registrar.close();
+        }
+    }
+
+    /** The objectGUID of a directory account as a UUID, the way Keycloak and MS-01 read it. */
+    private static UUID objectGuid(String username) throws NamingException {
+        Hashtable<String, String> environment = registrarEnvironment();
+        environment.put("java.naming.ldap.attributes.binary", "objectGUID");
+        InitialDirContext registrar = new InitialDirContext(environment);
+        try {
+            byte[] guid = (byte[]) registrar.getAttributes("CN=" + username + "," + PATIENTS_OU,
+                    new String[] {"objectGUID"}).get("objectGUID").get();
+            // The first three parts are stored little-endian
+            ByteBuffer bytes = ByteBuffer.wrap(guid).order(ByteOrder.LITTLE_ENDIAN);
+            long high = Integer.toUnsignedLong(bytes.getInt()) << 32
+                    | Short.toUnsignedLong(bytes.getShort()) << 16
+                    | Short.toUnsignedLong(bytes.getShort());
+            return new UUID(high, bytes.order(ByteOrder.BIG_ENDIAN).getLong());
+        } finally {
+            registrar.close();
+        }
     }
 
     private static String newUsername() {

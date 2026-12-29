@@ -10,12 +10,15 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param username sAMAccountName of the service account
  * @param password its password, taken from a secret; empty disables the registration (503)
  * @param patientsOu organizational unit where the patient accounts are created
+ * @param patientsGroup group that gives the patient role; the account may add members only to it
  */
 @ConfigurationProperties("meditrack.directory.registrar")
 public record RegistrarProperties(
         @DefaultValue("svc-register") String username,
         @DefaultValue("") String password,
-        @DefaultValue("OU=Patients,OU=MediTrack,DC=meditrack,DC=local") String patientsOu) {
+        @DefaultValue("OU=Patients,OU=MediTrack,DC=meditrack,DC=local") String patientsOu,
+        @DefaultValue("CN=PATIENT,OU=Groups,OU=MediTrack,DC=meditrack,DC=local")
+        String patientsGroup) {
 
     public boolean configured() {
         return password != null && !password.isBlank();
@@ -25,6 +28,6 @@ public record RegistrarProperties(
     @Override
     public String toString() {
         return "RegistrarProperties[username=" + username + ", password=***, patientsOu="
-                + patientsOu + "]";
+                + patientsOu + ", patientsGroup=" + patientsGroup + "]";
     }
 }

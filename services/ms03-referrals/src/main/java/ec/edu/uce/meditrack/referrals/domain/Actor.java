@@ -3,8 +3,8 @@ package ec.edu.uce.meditrack.referrals.domain;
 import java.util.Objects;
 
 /**
- * The person who does something to a referral, as the token of MS-01 says: who they are, their role
- * and the facility they work in.
+ * The person who does something to a referral, as the token of Keycloak says: who they are, their
+ * role and the facility they work in.
  *
  * @param subject the {@code sub} claim of the token
  */

@@ -13,7 +13,8 @@
   "scripts": {
     "build": "node scripts/copy-web.cjs",
     "start": "electron .",
-    "package": "electron-builder --win --dir"
+    "package": "electron-builder --win --dir",
+    "test:unit": "node --test test/*.test.cjs"
   },
   "build": {
     "appId": "ec.edu.uce.meditrack.desktop",
@@ -24,6 +25,7 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "keycloak.cjs",
       "assets/**/*",
       "renderer/**/*",
       "package.json"

@@ -1,6 +1,7 @@
-# The running system for the load test of the pipeline: MS-01 with PostgreSQL, MS-06 with DynamoDB
-# Local and the web client behind Nginx. Active Directory is left out: the load test uses the
-# service token of MS-01, which needs no directory. JMeter joins the network of this project. Secrets come from the shell (random per run).
+# The running system for the load and stress tests of the pipeline: MS-01 with PostgreSQL, MS-06 with
+# DynamoDB Local, Keycloak with its PostgreSQL and the web client behind Nginx. Active Directory is
+# left out: the load test uses the service token of n8n from Keycloak, which needs no directory.
+# JMeter and k6 join the network of this project. Secrets come from the shell (random per run).
 name: meditrack-ci
 
 services:
@@ -25,9 +26,7 @@ services:
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/ms01
       DB_PASSWORD: ${CI_DB_PASSWORD}
-      JWT_EPHEMERAL_KEY: "true"
       LDAP_URL: ldaps://directory.invalid:636
-      N8N_CLIENT_SECRET: ${CI_CLIENT_SECRET:?set CI_CLIENT_SECRET}
     depends_on:
       postgres:
         condition: service_healthy
@@ -40,11 +39,56 @@ services:
       # DynamoDB Local answers its first request slowly on a busy test machine
       MEDITRACK_NOTICES_ATTEMPTTIMEOUT: 20s
       MEDITRACK_NOTICES_CALLTIMEOUT: 60s
-      MS01_JWKS_URI: http://ms01:8081/.well-known/jwks.json
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: http://localhost:18180/realms/meditrack
     depends_on:
       dynamodb:
         condition: service_started
-      ms01:
+      keycloak:
+        condition: service_healthy
+
+  postgres-keycloak:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${CI_KEYCLOAK_DB_PASSWORD:?set CI_KEYCLOAK_DB_PASSWORD}
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  keycloak:
+    # Same image and realm as the local environment (deploy/compose); it issues the tokens of the
+    # tests. compose.directory.yml adds the directory for the end-to-end tests
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: ["start", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres-keycloak:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${CI_KEYCLOAK_DB_PASSWORD}
+      # The issuer of the tokens is this address, whoever asks for them
+      KC_HOSTNAME: http://localhost:18180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_LDAP_BIND_PASSWORD: ${CI_KEYCLOAK_READER_PASSWORD:-}
+      KC_N8N_CLIENT_SECRET: ${CI_CLIENT_SECRET:?set CI_CLIENT_SECRET}
+      JAVA_OPTS_KC_HEAP: -Xms256m -Xmx512m
+    volumes:
+      - ../keycloak/realm:/opt/keycloak/data/import:ro
+    healthcheck:
+      # Healthy only when the realm answers: /health/ready is UP before the import has finished
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /realms/meditrack/.well-known/openid-configuration HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q 'HTTP/1.[01] 200' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    depends_on:
+      postgres-keycloak:
         condition: service_healthy
 
   web:

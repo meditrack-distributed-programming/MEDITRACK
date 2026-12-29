@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * Creation of notices by automations such as n8n, with an MS-01 service token that carries the
+ * Creation of notices by automations such as n8n, with a Keycloak service token that carries the
  * {@code notifications:create} scope. This path is for calls inside the network and must not be
  * published through the API Gateway.
  */

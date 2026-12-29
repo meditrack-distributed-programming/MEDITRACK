@@ -17,12 +17,14 @@ import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.web.client.RestOperations;
 import org.springframework.web.client.RestTemplate;
 
 /**
- * Checks every token locally: signature with the published keys of MS-01, issuer, audience and
- * expiry. MS-01 is contacted only to download its keys, with time limits; the keys are cached and
- * downloaded again when a token names an unknown key.
+ * Checks every token locally: signature with the published keys of the realm of Keycloak, issuer,
+ * audience and expiry. Keycloak is the only issuer (US-57): a token of any other issuer, such as
+ * the old tokens of MS-01, is refused. Keycloak is contacted only to download its keys, with time
+ * limits; the keys are cached and downloaded again when a token names an unknown key.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(TokenValidationProperties.class)
@@ -33,26 +35,27 @@ class TokenValidationConfiguration {
         SimpleClientHttpRequestFactory requests = new SimpleClientHttpRequestFactory();
         requests.setConnectTimeout(properties.connectTimeout());
         requests.setReadTimeout(properties.readTimeout());
+        RestOperations keyDownloads = new RestTemplate(requests);
 
         NimbusJwtDecoder decoder = NimbusJwtDecoder
                 .withJwkSetUri(properties.jwksUri().toString())
                 // Only RS256: a token signed with another algorithm is refused
                 .jwsAlgorithm(SignatureAlgorithm.RS256)
-                .restOperations(new RestTemplate(requests))
+                .restOperations(keyDownloads)
                 .build();
+        String audience = properties.audience();
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
                 // Expiry and not-before, with one minute of clock tolerance, and the issuer
                 JwtValidators.createDefaultWithIssuer(properties.issuer()),
                 new JwtClaimValidator<List<String>>(JwtClaimNames.AUD,
-                        audience -> audience != null
-                                && audience.contains(properties.audience()))));
+                        claim -> claim != null && claim.contains(audience))));
         return decoder;
     }
 
     /**
      * The {@code roles} claim of a person becomes Spring roles, for example {@code ROLE_ADMIN}, and
      * the {@code scope} claim of a service token becomes authorities, for example {@code
-     * SCOPE_notifications:create}. A token of MS-01 carries one of the two, never both.
+     * SCOPE_notifications:create}.
      */
     @Bean
     JwtAuthenticationConverter jwtAuthenticationConverter() {

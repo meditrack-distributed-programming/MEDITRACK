@@ -22,7 +22,6 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -36,8 +35,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * Tokens are checked as MS-01 would issue them. A small HTTP server plays the key endpoint of MS-01,
- * so the real download of the keys is exercised.
+ * Tokens are checked as the realm {@code meditrack} of Keycloak issues them. A small HTTP server
+ * plays the key endpoint of the realm, so the real download of the keys is exercised.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -48,28 +47,30 @@ class TokenValidationTest {
     // The inbox answers 200 when the token is accepted
     private static final String API_PATH = "/api/v1/notifications";
 
-    private static final RSAKey MS01_KEY = newKey();
+    private static final RSAKey KEYCLOAK_KEY = newKey();
     private static final RSAKey OTHER_KEY = newKey();
-    private static final AtomicInteger KEY_DOWNLOADS = new AtomicInteger();
-    private static final HttpServer MS01 = startKeyServer();
+    private static final String ISSUER = "http://localhost:8180/realms/meditrack";
+    private static final String CERTS = "/realms/meditrack/protocol/openid-connect/certs";
+    private static final HttpServer KEYCLOAK = startKeyServer();
 
     @Autowired
     private MockMvc mockMvc;
 
     @DynamicPropertySource
     static void useTheKeyServer(DynamicPropertyRegistry registry) {
-        registry.add("meditrack.tokens.jwks-uri", () -> "http://localhost:"
-                + MS01.getAddress().getPort() + "/.well-known/jwks.json");
+        registry.add("meditrack.tokens.jwks-uri",
+                () -> "http://localhost:" + KEYCLOAK.getAddress().getPort() + CERTS);
+        registry.add("meditrack.tokens.issuer", () -> ISSUER);
     }
 
     @AfterAll
     static void stopTheKeyServer() {
-        MS01.stop(0);
+        KEYCLOAK.stop(0);
     }
 
     @Test
     void acceptsAValidToken() throws Exception {
-        call(token(MS01_KEY, claims())).andExpect(status().isOk());
+        call(token(KEYCLOAK_KEY, claims())).andExpect(status().isOk());
     }
 
     @Test
@@ -82,15 +83,15 @@ class TokenValidationTest {
 
     @Test
     void acceptsAServiceTokenWithTheScopeOnTheInternalEndpoint() throws Exception {
-        createNotice(token(MS01_KEY, serviceClaims("notifications:create")))
+        createNotice(token(KEYCLOAK_KEY, serviceClaims("notifications:create")))
                 .andExpect(status().isCreated());
     }
 
     @Test
     void refusesATokenWithoutTheScopeOnTheInternalEndpoint() throws Exception {
         // The token of a person, and a service token with another scope
-        createNotice(token(MS01_KEY, claims())).andExpect(status().isForbidden());
-        createNotice(token(MS01_KEY, serviceClaims("accounts:read")))
+        createNotice(token(KEYCLOAK_KEY, claims())).andExpect(status().isForbidden());
+        createNotice(token(KEYCLOAK_KEY, serviceClaims("accounts:read")))
                 .andExpect(status().isForbidden());
     }
 
@@ -102,12 +103,25 @@ class TokenValidationTest {
                 .expirationTime(Date.from(twentyMinutesAgo.plus(Duration.ofMinutes(15))))
                 .build();
 
-        call(token(MS01_KEY, expired)).andExpect(status().isUnauthorized());
+        call(token(KEYCLOAK_KEY, expired)).andExpect(status().isUnauthorized());
     }
 
     @Test
     void refusesATokenSignedWithAnotherKey() throws Exception {
+        // Naming the realm is not enough: the token must be signed with a key of the realm
         call(token(OTHER_KEY, claims())).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void refusesTheOldTokensOfMs01() throws Exception {
+        // Keycloak is the only issuer (US-57): the issuer of MS-01 is refused, even with a good key
+        call(token(KEYCLOAK_KEY, issuedBy("meditrack-ms01"))).andExpect(status().isUnauthorized());
+        call(token(KEYCLOAK_KEY, issuedBy("http://localhost:9999/realms/other")))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private static JWTClaimsSet issuedBy(String issuer) {
+        return new JWTClaimsSet.Builder(claims()).issuer(issuer).build();
     }
 
     private ResultActions createNotice(String token) throws Exception {
@@ -135,7 +149,7 @@ class TokenValidationTest {
     private static JWTClaimsSet claims() {
         Instant now = Instant.now();
         return new JWTClaimsSet.Builder()
-                .issuer("meditrack-ms01")
+                .issuer(ISSUER)
                 .audience("meditrack-api")
                 .subject(UUID.randomUUID().toString())
                 .claim("roles", List.of("RECEIVING_COORDINATOR"))
@@ -164,10 +178,9 @@ class TokenValidationTest {
     private static HttpServer startKeyServer() {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
-            byte[] body = new JWKSet(MS01_KEY.toPublicJWK()).toString()
+            byte[] body = new JWKSet(KEYCLOAK_KEY.toPublicJWK()).toString()
                     .getBytes(StandardCharsets.UTF_8);
-            server.createContext("/.well-known/jwks.json", exchange -> {
-                KEY_DOWNLOADS.incrementAndGet();
+            server.createContext(CERTS, exchange -> {
                 exchange.getResponseHeaders().add("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, body.length);
                 exchange.getResponseBody().write(body);

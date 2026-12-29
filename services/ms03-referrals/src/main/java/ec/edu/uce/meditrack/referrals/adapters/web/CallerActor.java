@@ -9,9 +9,9 @@ import java.util.List;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 /**
- * Turns the token of MS-01 into the person the domain talks about: the subject, the role and the
- * facility they work in. A token without a role that takes part in referrals, or without a valid
- * facility, is a person who may not act on them: 403.
+ * Turns the token of Keycloak into the person the domain talks about: the subject, the role and
+ * the facility they work in. A token without a role that takes part in referrals, or without a
+ * valid facility, is a person who may not act on them: 403.
  */
 final class CallerActor {
 

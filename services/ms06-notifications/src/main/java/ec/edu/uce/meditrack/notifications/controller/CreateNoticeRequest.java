@@ -5,7 +5,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 /** Body of a request to create a notice. */
 record CreateNoticeRequest(
-        @Schema(description = "Subject (sub) of the MS-01 token of the recipient",
+        @Schema(description = "Subject (sub) of the access token of the recipient",
                 example = "3f1c2a9e-5b7d-4e21-9c4a-1d2e3f4a5b6c")
         @JsonProperty("recipient_id") String recipientId,
         @Schema(description = "Kind of notice, in capitals", example = "WELCOME")

@@ -15,7 +15,7 @@ import software.amazon.awssdk.services.dynamodb.model.ScalarAttributeType;
  * Layout of the notices table. One partition per recipient keeps the notices of a person together.
  *
  * <ul>
- *   <li>Notice: {@code recipient_id} = subject of the MS-01 token, {@code item_key} = {@code
+ *   <li>Notice: {@code recipient_id} = subject of the access token, {@code item_key} = {@code
  *       notice#<id>}. The identifier is time ordered, so the newest notices are read first.
  *   <li>Duplicate guard: {@code item_key} = {@code dedupe#<key>}, written in the same transaction as
  *       the notice, so a repeated request cannot create a second notice.

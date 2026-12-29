@@ -17,8 +17,8 @@ public interface RegistrationRepositoryPort {
     boolean usernameExists(String username);
 
     /**
-     * Stores the account with the {@code PATIENT} role, its patient link, its verification and the
-     * event, all or nothing.
+     * Stores the pending patient with its verification and the event, all or nothing. The role and
+     * the patient id are kept by the directory.
      *
      * @throws ec.edu.uce.meditrack.identity.domain.UsernameTakenException if another registration
      *     took the name a moment ago
@@ -28,7 +28,7 @@ public interface RegistrationRepositoryPort {
     Optional<EmailVerification> findVerification(String tokenHash);
 
     /**
-     * Marks the verification as used, activates the account and stores the event, all or nothing.
+     * Marks the verification as used and stores the event, all or nothing.
      *
      * @return {@code false} when the verification was used by another request in the meantime
      */
