@@ -6,7 +6,7 @@ import io.swagger.v3.oas.annotations.info.Info;
 import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import org.springframework.context.annotation.Configuration;
 
-/** Description shown by Swagger UI, with the button to paste an MS-01 access token. */
+/** Description shown by Swagger UI, with the button to paste a Keycloak access token. */
 @Configuration(proxyBeanMethods = false)
 @OpenAPIDefinition(
         info = @Info(

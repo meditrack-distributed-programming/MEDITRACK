@@ -2,7 +2,10 @@ package ec.edu.uce.meditrack.referrals.domain;
 
 import java.util.regex.Pattern;
 
-/** Code of a facility, the same value as in MS-02 and in the {@code facility_id} claim of MS-01. */
+/**
+ * Code of a facility, the same value as in MS-02 and in the {@code facility_id} claim of the
+ * token.
+ */
 public record FacilityId(String value) {
 
     private static final Pattern FORMAT = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");

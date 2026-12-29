@@ -6,9 +6,9 @@ import java.util.List;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 /**
- * Turns the token of MS-01 into the person who reads referrals and the one value that limits what
- * they see: the subject of a physician, the facility of a coordinator, the {@code patient_id} of a
- * patient. A token without a role that may read referrals, or without that value, answers 403.
+ * Turns the token of Keycloak into the person who reads referrals and the one value that limits
+ * what they see: the subject of a physician, the facility of a coordinator, the {@code patient_id}
+ * of a patient. A token without a role that may read referrals, or without that value, answers 403.
  */
 final class CallerViewer {
 

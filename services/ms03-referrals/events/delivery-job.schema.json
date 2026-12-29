@@ -14,7 +14,7 @@
     "recipient_id": {
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$",
-      "description": "Subject (sub) of the MS-01 token of the person who gets the notice, as MS-06 expects"
+      "description": "Subject (sub) of the access token of the person who gets the notice, as MS-06 expects"
     },
     "notice_type": {
       "type": "string",
