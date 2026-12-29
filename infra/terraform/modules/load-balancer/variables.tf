@@ -29,10 +29,11 @@ variable "subnet_ids" {
 }
 
 variable "services" {
-  description = "Microservices behind the load balancer: their port, rule priority and paths (at most 5)."
+  description = "Services behind the load balancer: their port, rule priority, paths (at most 5) and the path that answers 200 when a task is healthy."
   type = map(object({
-    port     = number
-    priority = number
-    paths    = list(string)
+    port        = number
+    priority    = number
+    paths       = list(string)
+    health_path = string
   }))
 }

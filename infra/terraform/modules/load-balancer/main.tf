@@ -53,7 +53,7 @@ resource "aws_lb_target_group" "service" {
   deregistration_delay = 30
 
   health_check {
-    path                = "/actuator/health"
+    path                = each.value.health_path
     matcher             = "200"
     interval            = 15
     timeout             = 5
