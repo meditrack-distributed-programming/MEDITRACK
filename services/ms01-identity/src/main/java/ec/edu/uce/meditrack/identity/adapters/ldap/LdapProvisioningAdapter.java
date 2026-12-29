@@ -5,6 +5,8 @@ import ec.edu.uce.meditrack.identity.domain.PatientRegistration;
 import ec.edu.uce.meditrack.identity.domain.UsernameTakenException;
 import ec.edu.uce.meditrack.identity.domain.WeakPasswordException;
 import ec.edu.uce.meditrack.identity.ports.out.DirectoryProvisioningPort;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.UUID;
@@ -68,7 +70,7 @@ class LdapProvisioningAdapter implements DirectoryProvisioningPort {
                         new ModificationItem[] {new ModificationItem(DirContext.ADD_ATTRIBUTE,
                             new BasicAttribute("member", name.toString()))});
                 Attributes created = context.getAttributes(name, new String[] {"objectGUID"});
-                return LdapDirectoryAdapter.toUuid((byte[]) created.get("objectGUID").get());
+                return toUuid((byte[]) created.get("objectGUID").get());
             } catch (NamingException e) {
                 destroy(context, name);
                 throw e;
@@ -175,5 +177,19 @@ class LdapProvisioningAdapter implements DirectoryProvisioningPort {
     /** Active Directory expects the password in double quotes, encoded in UTF-16LE. */
     private static byte[] encode(String password) {
         return ("\"" + password + "\"").getBytes(StandardCharsets.UTF_16LE);
+    }
+
+    /**
+     * The objectGUID of Active Directory as a UUID. Its first three parts are stored little-endian,
+     * so they are turned around; the last eight bytes keep their order.
+     */
+    static UUID toUuid(byte[] objectGuid) {
+        ByteBuffer bytes = ByteBuffer.wrap(objectGuid).order(ByteOrder.LITTLE_ENDIAN);
+        long first = Integer.toUnsignedLong(bytes.getInt());
+        long second = Short.toUnsignedLong(bytes.getShort());
+        long third = Short.toUnsignedLong(bytes.getShort());
+        long mostSignificant = first << 32 | second << 16 | third;
+        long leastSignificant = bytes.order(ByteOrder.BIG_ENDIAN).getLong();
+        return new UUID(mostSignificant, leastSignificant);
     }
 }

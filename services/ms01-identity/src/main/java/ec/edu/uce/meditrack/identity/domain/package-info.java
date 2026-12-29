@@ -1,5 +1,6 @@
 /**
- * Business model of identity and access: accounts, roles, facility scopes and their rules.
+ * Business model of the patient registration: the new patient, its email verification and the
+ * events for n8n, with their rules.
  *
  * <p>Plain Java. It depends on no framework and on no other layer.
  */

@@ -16,7 +16,7 @@ import org.springframework.boot.health.contributor.HealthIndicator;
  * <p>A breaker that is not closed is reported as UNKNOWN, never as DOWN. The load balancer and the
  * Docker health check read the main health endpoint: if an open breaker made the service DOWN, a
  * directory that is down would take the whole service out of rotation, including the parts that
- * still work (public keys, service tokens). UNKNOWN keeps the main status UP and HTTP 200.
+ * still work (the verification links and the outbox). UNKNOWN keeps the main status UP and HTTP 200.
  */
 final class CircuitBreakersHealthIndicator implements HealthIndicator {
 

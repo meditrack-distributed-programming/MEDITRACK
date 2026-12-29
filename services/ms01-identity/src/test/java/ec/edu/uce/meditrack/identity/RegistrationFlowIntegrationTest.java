@@ -10,8 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import com.nimbusds.jwt.JWTClaimsSet;
-import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpServer;
 import ec.edu.uce.meditrack.identity.ports.in.RelayOutboxUseCase;
 import java.io.IOException;
@@ -55,12 +53,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 /**
  * The whole registration with nothing simulated except n8n: HTTP request, account created over LDAPS
  * by the delegated service account in Samba, pending account and outbox in PostgreSQL, delivery of the
- * events to a small HTTP server that plays the n8n webhook, verification link and sign-in. It is
- * skipped when Docker is not running.
+ * events to a small HTTP server that plays the n8n webhook, and verification link. The sign-in itself
+ * belongs to Keycloak. It is skipped when Docker is not running.
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {
-    "spring.flyway.locations=classpath:db/migration,classpath:db/seed",
     // The test runs the relay itself, so the scheduled rounds must not interfere
     "meditrack.outbox.webhook.poll-interval=1h"
 })
@@ -131,16 +128,14 @@ class RegistrationFlowIntegrationTest {
     }
 
     @Test
-    void registersVerifiesAndSignsInAPatient() throws Exception {
+    void registersAndVerifiesAPatient() throws Exception {
         String username = newUsername();
         register(username, PASSWORD, username + "@example.com")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.username").value(username))
                 .andExpect(jsonPath("$.status").value("PENDING_VERIFICATION"));
 
-        // Pending: the directory keeps the account disabled, so it cannot sign in yet
-        signIn(username, PASSWORD).andExpect(status().isUnauthorized());
-
+        // Pending: the directory keeps the account disabled, so Keycloak cannot sign it in yet.
         // The directory holds the whole patient (US-55): email, patient id and the patient group
         Attributes pending = directoryAccount(username);
         assertThat(pending.get("userAccountControl").get()).isEqualTo(DISABLED_ACCOUNT);
@@ -163,25 +158,19 @@ class RegistrationFlowIntegrationTest {
                 .andExpect(header().string("Referrer-Policy", "no-referrer"))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("is active")));
 
-        String body = signIn(username, PASSWORD).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        JWTClaimsSet claims = SignedJWT.parse(JsonPath.read(body, "$.access_token"))
-                .getJWTClaimsSet();
-        assertThat(claims.getStringListClaim("roles")).containsExactly("PATIENT");
-        assertThat(claims.getStringClaim("patient_id")).startsWith("PAT-REG-");
-        assertThat(claims.getClaim("facility_id")).isNull();
-
-        // The verification enabled the directory account, which keeps the same patient id
+        // The verification enabled the directory account, which keeps the same patient id, so
+        // Keycloak can now sign the patient in
         Attributes active = directoryAccount(username);
         assertThat(active.get("userAccountControl").get()).isEqualTo(NORMAL_ACCOUNT);
-        assertThat(active.get("employeeNumber").get()).isEqualTo(claims.getStringClaim("patient_id"));
+        assertThat(active.get("employeeNumber").get()).isEqualTo(pending.get("employeeNumber").get());
 
-        // The activation event reaches n8n, with the subject of the tokens of the patient
+        // The activation event reaches n8n, with the identifier of the account of the patient
+        String accountId = database.sql("SELECT id::text FROM app_accounts WHERE username = ?")
+                .param(username).query(String.class).single();
         assertThat(relay.relayDue()).isEqualTo(1);
         String activated = RECEIVED.getLast();
         assertThat((String) JsonPath.read(activated, "$.event_type")).isEqualTo("PatientActivated");
-        assertThat((String) JsonPath.read(activated, "$.data.account_id"))
-                .isEqualTo(claims.getSubject());
+        assertThat((String) JsonPath.read(activated, "$.data.account_id")).isEqualTo(accountId);
 
         // The link works once, and the delivered event no longer keeps it
         mockMvc.perform(get("/api/v1/auth/verify").param("token", token))
@@ -191,7 +180,7 @@ class RegistrationFlowIntegrationTest {
                         WHERE aggregate_id = ?::uuid AND status = 'PUBLISHED'
                           AND payload ->> 'verification_url' IS NOT NULL
                         """)
-                .param(claims.getSubject())
+                .param(accountId)
                 .query(Long.class).single()).isZero();
     }
 
@@ -244,12 +233,6 @@ class RegistrationFlowIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"" + username + "\",\"password\":\"" + password
                         + "\",\"email\":\"" + email + "\"}"));
-    }
-
-    private ResultActions signIn(String username, String password) throws Exception {
-        return mockMvc.perform(post("/api/v1/auth/login")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"));
     }
 
     /** The directory account of a patient, read with the registration account. */
