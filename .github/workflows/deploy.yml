@@ -134,12 +134,15 @@ jobs:
           ms03=$(tag_of services/ms03-referrals "${shared[@]}")
           ms06=$(tag_of services/ms06-notifications "${shared[@]}")
           samba=$(tag_of deploy/samba-ad)
+          keycloak=$(tag_of deploy/keycloak)
           for pair in "ms01-identity $ms01" "ms02-facilities $ms02" "ms03-referrals $ms03" "ms06-notifications $ms06"; do
             read -r name tag <<<"$pair"
             exists "$name" "$tag" || bash .github/scripts/gradle-retry.sh ":services:$name:bootJar" --no-daemon
             publish "$name" "$tag" "services/$name"
           done
           publish samba-ad "$samba" deploy/samba-ad
+          # Keycloak with the realm and the sign-in theme inside (deploy/keycloak/Dockerfile)
+          publish keycloak "$keycloak" deploy/keycloak
           mirror() { # <ECR repository> <tag> <official image>
             exists "$1" "$2" && return
             docker pull "$3:$2"
@@ -151,7 +154,7 @@ jobs:
           mirror rabbitmq "$RABBITMQ_VERSION" rabbitmq
           mirror opensearch "$OPENSEARCH_VERSION" opensearchproject/opensearch
           echo "SAMBA_TAG=$samba" >> "$GITHUB_ENV"
-          echo "TF_VAR_image_tags={\"ms01\":\"$ms01\",\"ms02\":\"$ms02\",\"ms03\":\"$ms03\",\"ms06\":\"$ms06\"}" >> "$GITHUB_ENV"
+          echo "TF_VAR_image_tags={\"ms01\":\"$ms01\",\"ms02\":\"$ms02\",\"ms03\":\"$ms03\",\"ms06\":\"$ms06\",\"keycloak\":\"$keycloak\"}" >> "$GITHUB_ENV"
 
       # MS-01 cannot start before the directory has published its certificate
       - name: First deployment, everything except the services
