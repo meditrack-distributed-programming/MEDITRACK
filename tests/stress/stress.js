@@ -1,12 +1,13 @@
 // Stress test (k6): raises the users step by step up to a spike and checks that the public routes
 // keep answering. It only uses routes without a session, so it also runs against QA or production.
 //
-// API_URL: address of the API. WEB_URL: address of the web client.
+// API_URL: address of the API. WEB_URL: address of the web client. KEYCLOAK_URL: address of Keycloak.
 import http from 'k6/http'
 import { check, sleep } from 'k6'
 
 const API = __ENV.API_URL
 const WEB = __ENV.WEB_URL
+const KEYCLOAK = __ENV.KEYCLOAK_URL
 
 export const options = {
   stages: [
@@ -26,8 +27,8 @@ export const options = {
 export default function () {
   check(http.get(`${WEB}/`), { 'web client answers 200': (r) => r.status === 200 })
 
-  check(http.get(`${API}/.well-known/jwks.json`), {
-    'MS-01 publishes its keys': (r) => r.status === 200,
+  check(http.get(`${KEYCLOAK}/realms/meditrack/protocol/openid-connect/certs`), {
+    'Keycloak publishes the keys of the realm': (r) => r.status === 200,
   })
 
   // Without a session the inbox must refuse; that answer is the expected one, not a failure
