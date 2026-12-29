@@ -65,17 +65,31 @@ The state is in the bucket `meditrack-tfstate-<env>-<account>`, which
 copies it under `backups/`. `terraform output` prints the VPC, subnets, load balancer, target
 groups, security groups, instance addresses and instance count.
 
-## The four microservices
+## The four microservices and Keycloak
 
 | Service | Port | Public routes (API Gateway) | Data |
 | --- | --- | --- | --- |
-| MS-01 identity | 8081 | `/api/v1/auth/*`, `/.well-known/jwks.json` | database `ms01`, as the RDS administrator |
+| MS-01 identity | 8081 | `/api/v1/auth/*` | database `ms01`, as the RDS administrator |
 | MS-02 facilities | 8082 | `/api/v1/facilities*` | database `ms02`, user `ms02` |
 | MS-03 referrals | 8083 | `/api/v1/referrals*` | database `ms03`, user `ms03` |
 | MS-06 notifications | 8086 | `/api/v1/notifications*` | DynamoDB table |
+| Keycloak (sign-in, tokens) | 8080 | `/realms/*`, `/resources/*` | database `keycloak`, user from the secret `keycloak` |
 
-MS-01, MS-02 and MS-03 share one RDS instance (one instance is what the Learner Lab budget
-allows), each with its own database and user. The three task security groups may reach the
+Keycloak signs people in against the directory and issues the tokens. The issuer of the tokens is
+the API Gateway address; MS-02, MS-03 and MS-06 read the keys of Keycloak inside the network,
+through the load balancer. Its administration console (`/admin`) is not published. Keycloak
+keeps a fixed number of tasks, larger in production:
+
+| | QA | Production |
+| --- | --- | --- |
+| Tasks | 1 | 2 in different zones, one cluster (sessions shared, they find each other through the database) |
+| CPU / memory per task | 0.5 vCPU / 1 GB | 1 vCPU / 2 GB |
+
+The realm is imported only when the database has no realm yet. A change of the realm file reaches
+an environment that already has one only through the console or after its database is recreated.
+
+MS-01, MS-02, MS-03 and Keycloak share one RDS instance (one instance is what the Learner Lab
+budget allows), each with its own database and user. Their task security groups may reach the
 server; what a service can open inside it is decided by its user. `infra/scripts/create-service-databases.sh`
 creates the users and databases, closes the databases to every other user and proves it: each
 service opens its own database and none can open another. The user names and passwords are in the
@@ -84,7 +98,7 @@ facilities through the internal load balancer, with the token of the caller.
 
 ## Adding a microservice
 
-Add one entry to `services`, `settings` and `public_routes` in `modules/stack/main.tf`, its
+Add one entry to `services` (port, routes and health path), `settings` and `public_routes` in `modules/stack/main.tf`, its
 repository in `modules/ecr`, and its image in the build step of `.github/workflows/deploy.yml`.
 If it has its own database, also add its secret in `modules/stack/main.tf`, its seed in
 `infra/scripts/seed-secrets.sh` and its name in `create-service-databases.sh`.
