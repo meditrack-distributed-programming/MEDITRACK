@@ -6,13 +6,13 @@ const patientPassword = process.env.E2E_PATIENT_PASSWORD!
 const patientId = process.env.E2E_PATIENT_ID!
 const clientSecret = process.env.E2E_CLIENT_SECRET!
 const notificationsDirect = 'http://localhost:18086'
+const keycloakToken = 'http://localhost:18180/realms/meditrack/protocol/openid-connect/token'
 
-/** Creates a notice for patient01 exactly as n8n does: service token, then MS-06. */
+/** Creates a notice for patient01 exactly as n8n does: service token of Keycloak, then MS-06. */
 async function createNoticeAsAutomation(request: APIRequestContext, title: string) {
   expect(patientId).toBeTruthy()
-  const service = await request.post('/api/v1/auth/token', {
-    headers: { Authorization: `Basic ${Buffer.from(`n8n:${clientSecret}`).toString('base64')}` },
-    form: { grant_type: 'client_credentials' },
+  const service = await request.post(keycloakToken, {
+    form: { grant_type: 'client_credentials', client_id: 'meditrack-n8n', client_secret: clientSecret },
   })
   expect(service.status()).toBe(200)
 
