@@ -13,7 +13,7 @@ Image: `quay.io/keycloak/keycloak:26.8.4`, in production mode with its own Postg
 
 ## What the realm contains
 
-**Directory (user federation).** Provider `samba-ad`, vendor Active Directory, `READ_ONLY`. It binds as `svc-keycloak` (created by Samba AD in its default Users container, outside `OU=MediTrack`, with no delegated right) and searches `OU=MediTrack`. The certificate authority of the directory is trusted through `/opt/keycloak/conf/truststores`. A disabled account in AD (a patient who has not verified the email) cannot sign in.
+**Directory (user federation).** Provider `samba-ad`, vendor Active Directory, `READ_ONLY`. It binds as `svc-keycloak` (created by Samba AD in its default Users container, outside `OU=MediTrack`, with no delegated right) and searches `OU=MediTrack`. The certificate authority of the directory is trusted through `/opt/keycloak/conf/truststores`. A disabled account in AD (a patient who has not verified the email) cannot sign in: the search filter (`customUserSearchFilter`) leaves out the accounts with the flag `ACCOUNTDISABLE` of `userAccountControl`, so Keycloak never copies such an account. Without the filter, a patient who tried to sign in before verifying was copied as disabled and stayed locked out after opening the link, because Keycloak does not read that flag again (found by the end-to-end test of MED-350).
 
 | Token claim | Comes from |
 | --- | --- |

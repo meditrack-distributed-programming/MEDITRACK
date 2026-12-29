@@ -364,6 +364,7 @@
           "bindCredential": ["${KC_LDAP_BIND_PASSWORD}"],
           "usersDn": ["OU=MediTrack,${KC_LDAP_BASE_DN:DC=meditrack,DC=local}"],
           "searchScope": ["2"],
+          "customUserSearchFilter": ["(!(userAccountControl:1.2.840.113556.1.4.803:=2))"],
           "usernameLDAPAttribute": ["sAMAccountName"],
           "rdnLDAPAttribute": ["cn"],
           "uuidLDAPAttribute": ["objectGUID"],

@@ -16,6 +16,8 @@ services:
       MEDITRACK_DIRECTORY_READTIMEOUT: 20s
       LDAP_CA_CERTIFICATE: /run/ci/ca.crt
       LDAP_REGISTRAR_PASSWORD: ${CI_REGISTRAR_PASSWORD:-}
+      # The verification link goes through the web client, the address the browser of the tests opens
+      REGISTRATION_VERIFICATION_URL: http://localhost:18080/api/v1/auth/verify
     volumes:
       - ${CI_CA_FILE:-./ca.crt}:/run/ci/ca.crt:ro
     depends_on:
