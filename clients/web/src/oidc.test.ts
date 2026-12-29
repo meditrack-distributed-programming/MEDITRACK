@@ -1,7 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { challengeOf, readAnswer, signInUrl } from './oidc'
 
-afterEach(() => sessionStorage.clear())
+afterEach(() => {
+  sessionStorage.clear()
+  vi.unstubAllGlobals()
+})
 
 describe('sign-in with Keycloak (PKCE)', () => {
   it('hashes the verifier with S256 as in the example of RFC 7636', async () => {
@@ -9,6 +12,16 @@ describe('sign-in with Keycloak (PKCE)', () => {
     expect(await challengeOf('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk')).toBe(
       'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
     )
+  })
+
+  it('gives the same challenge on a plain http page, where the browser has no crypto.subtle', async () => {
+    // One block, two blocks (more than 55 bytes) and empty
+    const verifiers = ['dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk', 'v'.repeat(128), '']
+    const expected = await Promise.all(verifiers.map(challengeOf))
+
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
+    expect(crypto.subtle).toBeUndefined()
+    expect(await Promise.all(verifiers.map(challengeOf))).toEqual(expected)
   })
 
   it('sends only the challenge and a state; the verifier stays in the tab', async () => {
