@@ -17,13 +17,11 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Stores pending patients. Each method that changes data runs in one transaction together with the
- * outbox event it produces, so the event exists if and only if the change exists.
+ * Stores the registered patients in one table, {@code email_verifications}. Each method that changes
+ * data runs in one transaction together with the outbox event it produces, so the event exists if
+ * and only if the change exists. The role and the patient id live in the directory.
  */
 class JdbcRegistrationRepository implements RegistrationRepositoryPort {
-
-    // Recorded as the author of the assignments of a self-registered account
-    private static final String SELF_REGISTRATION = "self-registration";
 
     private final JdbcClient database;
     private final TransactionTemplate transaction;
@@ -38,7 +36,7 @@ class JdbcRegistrationRepository implements RegistrationRepositoryPort {
 
     @Override
     public boolean usernameExists(String username) {
-        return run(() -> database.sql("SELECT count(*) FROM app_accounts WHERE username = ?")
+        return run(() -> database.sql("SELECT count(*) FROM email_verifications WHERE username = ?")
                 .param(username)
                 .query(Long.class)
                 .single() > 0);
@@ -49,30 +47,12 @@ class JdbcRegistrationRepository implements RegistrationRepositoryPort {
         try {
             run(() -> transaction.execute(status -> {
                 database.sql("""
-                                INSERT INTO app_accounts (id, ad_object_guid, username, status)
-                                VALUES (?, ?, ?, 'PENDING')
-                                """)
-                        .params(patient.accountId(), patient.directoryId(), patient.username())
-                        .update();
-                database.sql("""
-                                INSERT INTO role_assignments (account_id, role, changed_by)
-                                VALUES (?, 'PATIENT', ?)
-                                """)
-                        .params(patient.accountId(), SELF_REGISTRATION)
-                        .update();
-                database.sql("""
-                                INSERT INTO patient_links (account_id, patient_id, changed_by)
-                                VALUES (?, ?, ?)
-                                """)
-                        .params(patient.accountId(), patient.patientId(), SELF_REGISTRATION)
-                        .update();
-                database.sql("""
                                 INSERT INTO email_verifications
-                                    (account_id, email, token_hash, expires_at)
-                                VALUES (?, ?, ?, ?)
+                                    (account_id, username, email, token_hash, expires_at)
+                                VALUES (?, ?, ?, ?, ?)
                                 """)
-                        .params(patient.accountId(), patient.email(), patient.tokenHash(),
-                                Timestamp.from(patient.expiresAt()))
+                        .params(patient.accountId(), patient.username(), patient.email(),
+                                patient.tokenHash(), Timestamp.from(patient.expiresAt()))
                         .update();
                 outbox.insert(registered);
                 return null;
@@ -89,10 +69,9 @@ class JdbcRegistrationRepository implements RegistrationRepositoryPort {
     @Override
     public Optional<EmailVerification> findVerification(String tokenHash) {
         return run(() -> database.sql("""
-                        SELECT v.account_id, a.username, v.email, v.expires_at, v.verified_at
-                        FROM email_verifications v
-                        JOIN app_accounts a ON a.id = v.account_id
-                        WHERE v.token_hash = ?
+                        SELECT account_id, username, email, expires_at, verified_at
+                        FROM email_verifications
+                        WHERE token_hash = ?
                         """)
                 .param(tokenHash)
                 .query((row, number) -> new EmailVerification(
@@ -119,12 +98,6 @@ class JdbcRegistrationRepository implements RegistrationRepositoryPort {
             if (used == 0) {
                 return false;
             }
-            database.sql("""
-                            UPDATE app_accounts SET status = 'ACTIVE', updated_at = now()
-                            WHERE id = ? AND status = 'PENDING'
-                            """)
-                    .param(accountId)
-                    .update();
             outbox.insert(activated);
             return true;
         })));
