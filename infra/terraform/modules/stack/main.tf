@@ -78,6 +78,13 @@ locals {
     }
   }
 
+  # Seconds a new task has before the health checks count; a service not listed has 120. The
+  # first start of Keycloak creates its tables and imports the realm: several minutes with
+  # 0.5 vCPU, during which the realm answers 503
+  startup_seconds = {
+    keycloak = 900
+  }
+
   # Size and number of tasks of each service. Keycloak keeps a fixed number: its copies form one
   # cluster, so auto scaling does not add or remove them
   sizes = merge(
@@ -199,7 +206,8 @@ locals {
         KC_N8N_CLIENT_SECRET        = "${aws_secretsmanager_secret.this["automation"].arn}:client_secret::"
         LDAP_CA_PEM                 = "${aws_secretsmanager_secret.this["directory"].arn}:ca_certificate::"
       }
-      entry_point = ["/bin/bash", "-c", "printf '%s\\n' \"$LDAP_CA_PEM\" > /tmp/directory-ca.crt && exec /opt/keycloak/bin/kc.sh start --import-realm"]
+      # --optimized: start with the PostgreSQL build of the image, never rebuild (deploy/keycloak/Dockerfile)
+      entry_point = ["/bin/bash", "-c", "printf '%s\\n' \"$LDAP_CA_PEM\" > /tmp/directory-ca.crt && exec /opt/keycloak/bin/kc.sh start --optimized --import-realm"]
     }
   }
 }
@@ -495,6 +503,8 @@ module "service" {
   secrets            = local.settings[each.key].secrets
   entry_point        = local.settings[each.key].entry_point
   log_retention_days = var.log_retention_days
+
+  health_check_grace_period_seconds = lookup(local.startup_seconds, each.key, 120)
 
   # The target group must be attached to the load balancer before the service uses it
   depends_on = [module.load_balancer, aws_vpc_security_group_egress_rule.task, aws_route53_record.host]

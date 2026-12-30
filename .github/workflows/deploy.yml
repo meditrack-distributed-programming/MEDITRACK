@@ -254,7 +254,10 @@ jobs:
       - name: The services run the new version
         run: |
           names=(ms01 ms02 ms03 ms06 keycloak)
-          aws ecs wait services-stable --cluster "$CLUSTER" --services "${names[@]/#/meditrack-$ENVIRONMENT-}"
+          # One wait lasts 10 minutes; the first start of Keycloak (its tables and the realm) can
+          # need more, so a second wait is allowed before the step fails
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "${names[@]/#/meditrack-$ENVIRONMENT-}" ||
+            aws ecs wait services-stable --cluster "$CLUSTER" --services "${names[@]/#/meditrack-$ENVIRONMENT-}"
           # A failed version is rolled back by ECS, which also looks stable: compare the images
           for name in "${names[@]}"; do
             definition=$(aws ecs describe-services --cluster "$CLUSTER" --services "meditrack-$ENVIRONMENT-$name" \

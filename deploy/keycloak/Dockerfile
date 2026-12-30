@@ -15,10 +15,17 @@ RUN /opt/keycloak/bin/kc.sh build
 
 FROM quay.io/keycloak/keycloak:26.8.4
 
+# An ENV does not pass from one stage to the next: without these lines the final image has no
+# KC_DB, a plain start rebuilds Keycloak with the default database (H2) and the PostgreSQL URL is
+# refused ("Driver does not support the provided URL")
+ENV KC_DB=postgres \
+    KC_HEALTH_ENABLED=true
+
 COPY --from=build /opt/keycloak/ /opt/keycloak/
 COPY themes/meditrack /opt/keycloak/themes/meditrack
 COPY realm /opt/keycloak/data/import
 
-# Production mode with the realm of the folder above. The ECS task adds the certificate of the
-# directory before this command (see infra/terraform/modules/stack)
-CMD ["start", "--import-realm"]
+# Production mode with the realm of the folder above. --optimized uses the build above as it is
+# and never rebuilds on start. The ECS task adds the certificate of the directory before this
+# command (see infra/terraform/modules/stack)
+CMD ["start", "--optimized", "--import-realm"]

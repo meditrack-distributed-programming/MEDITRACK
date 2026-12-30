@@ -101,6 +101,12 @@ variable "entry_point" {
   default     = null
 }
 
+variable "health_check_grace_period_seconds" {
+  description = "Seconds a new task has to start before the health checks of the load balancer count. Keycloak needs more on its first start, while it creates its database tables."
+  type        = number
+  default     = 120
+}
+
 variable "log_retention_days" {
   description = "Days that the logs are kept."
   type        = number
