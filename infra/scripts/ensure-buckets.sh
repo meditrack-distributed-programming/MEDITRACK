@@ -42,6 +42,12 @@ for bucket in "$state_bucket" "$artifacts_bucket"; do
     aws s3api put-public-access-block --bucket "$bucket" --public-access-block-configuration \
         BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
 done
+# The website is public through its bucket policy (infra/terraform/modules/static-web). A new
+# bucket blocks public policies, and S3 applies a change of that block a few seconds late: when
+# Terraform lifted it and wrote the policy in the same second, the policy was refused (403). The
+# final values are set here, minutes before Terraform writes the policy; Terraform keeps them.
+aws s3api put-public-access-block --bucket "$web_bucket" --public-access-block-configuration \
+    BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=false,RestrictPublicBuckets=false
 aws s3api put-bucket-versioning --bucket "$state_bucket" \
     --versioning-configuration Status=Enabled
 
