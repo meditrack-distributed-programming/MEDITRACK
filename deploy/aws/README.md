@@ -29,7 +29,7 @@ creates the secrets empty.
 | Secret | Who writes it |
 | --- | --- |
 | Database administrator | Amazon RDS |
-| `meditrack-<env>/automation`, `/broker`, `/keycloak` (administrator), `/ms02-database`, `/ms03-database`, `/keycloak-database` | `infra/scripts/seed-secrets.sh`, once; the database users are created from them by `infra/scripts/create-service-databases.sh`, which the workflow runs on the bastion before the services start |
+| `meditrack-<env>/automation`, `/broker`, `/keycloak` (administrator), `/ms02-database`, `/ms03-database`, `/ms11-database`, `/keycloak-database` | `infra/scripts/seed-secrets.sh`, once; the database users are created from them by `infra/scripts/create-service-databases.sh`, which the workflow runs on the bastion before the services start |
 | `meditrack-<env>/synthetic-users` | `infra/scripts/seed-secrets.sh`, from `SYNTHETIC_USERS_SECRET` of the GitHub environment, each time it changes |
 | `meditrack-<env>/directory` | `directory/deploy-directory.sh`, from the directory: certificate authority, registration account (MS-01) and read-only account `svc-keycloak` (Keycloak) |
 | AWS credentials of GitHub Actions | Secrets of the GitHub environment |
@@ -73,7 +73,7 @@ Keycloak is published by the same API Gateway as the services, so every client u
 | What | Address |
 | --- | --- |
 | Sign-in page and tokens (issuer) | `<api endpoint>/realms/meditrack` |
-| Keys read by MS-02, MS-03 and MS-06 | `http://<internal load balancer>/realms/meditrack/protocol/openid-connect/certs` |
+| Keys read by MS-02, MS-03, MS-06 and MS-11 | `http://<internal load balancer>/realms/meditrack/protocol/openid-connect/certs` |
 | Token of n8n (client `meditrack-n8n`) | `http://<internal load balancer>/realms/meditrack/protocol/openid-connect/token` |
 
 The web client, the Windows installer and the APK are built with `VITE_KEYCLOAK_URL` set to the
