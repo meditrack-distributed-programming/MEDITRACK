@@ -4,8 +4,8 @@
  *
  * Internet -> API Gateway -> VPC Link -> internal load balancer -> ECS Fargate (private)
  *                                                                 -> RDS / DynamoDB
- * The four microservices (MS-01, MS-02, MS-03 and MS-06) run as ECS services. MS-01, MS-02 and
- * MS-03 share one RDS instance with one database and one user for each service (see
+ * The microservices (MS-01, MS-02, MS-03, MS-06 and MS-11) run as ECS services. MS-01, MS-02,
+ * MS-03 and MS-11 share one RDS instance with one database and one user for each service (see
  * infra/scripts/create-service-databases.sh); MS-06 uses DynamoDB. MS-03 asks MS-02 for the
  * facilities through the internal load balancer.
  * Keycloak signs people in and issues the tokens: one more ECS service, with its own database on
@@ -67,6 +67,14 @@ locals {
       paths       = ["/api/v1/referrals", "/api/v1/referrals/*"]
       health_path = "/actuator/health"
     }
+    # Administrative profile of the patients; only one patient at a time, so no list route
+    ms11 = {
+      repository  = "ms11-patients"
+      port        = 8091
+      priority    = 60
+      paths       = ["/api/v1/patients/*"]
+      health_path = "/actuator/health"
+    }
     # The sign-in pages and the token endpoints of the realm, and the styles of those pages. The
     # administration console (/admin) is not routed
     keycloak = {
@@ -109,6 +117,7 @@ locals {
     "ANY /api/v1/facilities/{proxy+}",
     "ANY /api/v1/referrals",
     "ANY /api/v1/referrals/{proxy+}",
+    "ANY /api/v1/patients/{proxy+}",
   ]
 
   settings = {
@@ -182,6 +191,22 @@ locals {
       }
       entry_point = null
     }
+    ms11 = {
+      environment = {
+        DB_URL = "jdbc:postgresql://${module.database.address}:${module.database.port}/ms11"
+        # The synthetic patients, whose ids match the patient_id of the synthetic accounts
+        FLYWAY_LOCATIONS  = "classpath:db/migration,classpath:db/seed"
+        KEYCLOAK_ISSUER   = local.keycloak_issuer
+        KEYCLOAK_JWKS_URI = local.keycloak_jwks_uri
+        # The "My profile" screen of the web client calls MS-11 from the browser
+        MEDITRACK_CORS_ALLOWED_ORIGINS = local.cors_origins
+      }
+      secrets = {
+        DB_USERNAME = "${aws_secretsmanager_secret.this["ms11-database"].arn}:username::"
+        DB_PASSWORD = "${aws_secretsmanager_secret.this["ms11-database"].arn}:password::"
+      }
+      entry_point = null
+    }
     keycloak = {
       environment = {
         KC_DB_URL = "jdbc:postgresql://${module.database.address}:${module.database.port}/keycloak"
@@ -240,7 +265,7 @@ module "ecr" {
 }
 
 # Secrets are created empty; the pipeline and the directory host write their values, so no
-# secret is ever in Git or in the Terraform state. ms02-database, ms03-database and
+# secret is ever in Git or in the Terraform state. ms02-database, ms03-database, ms11-database and
 # keycloak-database hold the user name and the password that each of those services uses on the
 # shared RDS instance, broker the user and the password of RabbitMQ, keycloak the password of its
 # administrator, and synthetic-users the secret from which the directory derives the fixed
@@ -248,7 +273,7 @@ module "ecr" {
 resource "aws_secretsmanager_secret" "this" {
   for_each = toset([
     "automation", "directory", "broker", "keycloak", "synthetic-users",
-    "ms02-database", "ms03-database", "keycloak-database",
+    "ms02-database", "ms03-database", "ms11-database", "keycloak-database",
   ])
 
   name                    = "${local.name}/${each.value}"
@@ -322,6 +347,7 @@ module "database" {
     ms01     = aws_security_group.task["ms01"].id
     ms02     = aws_security_group.task["ms02"].id
     ms03     = aws_security_group.task["ms03"].id
+    ms11     = aws_security_group.task["ms11"].id
     keycloak = aws_security_group.task["keycloak"].id
     bastion  = module.bastion.security_group_id
   }
