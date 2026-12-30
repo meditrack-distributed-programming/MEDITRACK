@@ -62,6 +62,7 @@ Fixed at build time; no secrets are involved. Without settings the local ports a
 | `VITE_FACILITIES_URL` | `http://localhost:8082` | MS-02 |
 | `VITE_REFERRALS_URL` | `http://localhost:8083` | MS-03 |
 | `VITE_NOTIFICATIONS_URL` | `http://localhost:8086` | MS-06 |
+| `VITE_PATIENTS_URL` | `http://localhost:8091` | MS-11 (the "My profile" screen of a patient) |
 | `VITE_KEYCLOAK_URL` | `http://localhost:8180` | Keycloak, as the browser reaches it (never through the gateway) |
 
 The services must allow the origin of the page (`MEDITRACK_CORS_ALLOWED_ORIGINS`); by default they

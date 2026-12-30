@@ -52,9 +52,7 @@ html, body, .login-pf body {
   background: url(../img/logo.svg) left center / contain no-repeat;
 }
 #kc-header-wrapper .mt-title { font-size: 30px; line-height: 1.25; color: var(--mt-text); font-weight: 700; margin: 24px 0 12px; }
-#kc-header-wrapper .mt-text,
-#kc-header-wrapper .mt-foot { color: var(--mt-muted); }
-#kc-header-wrapper .mt-foot { margin-top: 56px; font-size: 14px; }
+#kc-header-wrapper .mt-text { color: var(--mt-muted); }
 
 /* Form card */
 .login-pf-page .card-pf {

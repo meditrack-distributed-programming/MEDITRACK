@@ -35,7 +35,6 @@ export function Home({ onSignIn, onRegister }: { onSignIn: () => void; onRegiste
           ))}
         </section>
       </main>
-      <footer className="home-footer">{t('Academic project - synthetic data only')}</footer>
     </div>
   )
 }

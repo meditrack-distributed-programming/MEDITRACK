@@ -1,6 +1,7 @@
 <#--
-  Copy of the login template of Keycloak 26.8.4 (theme base). The only change is the link of the
-  MediTrack logo in the card, marked "MediTrack" below. Compare it again when Keycloak is upgraded.
+  Copy of the login template of Keycloak 26.8.4 (theme base). The changes are the link of the
+  MediTrack logo in the card and the tab icon, both marked "MediTrack" below. Compare it again when
+  Keycloak is upgraded.
 -->
 <#import "footer.ftl" as loginFooter>
 <#import "theme-resources.ftl" as themeResourceTags>
@@ -18,11 +19,8 @@
         </#list>
     </#if>
     <title>${title!}</title>
-    <#if themeResources?? && themeResources.favicons?has_content>
-        <@themeResourceTags.renderFavicons themeResources.favicons url.resourcesPath />
-    <#else>
-        <link rel="icon" href="${url.resourcesPath}/img/favicon.ico" />
-    </#if>
+    <#-- The MediTrack mark of the web client (clients/web/public/favicon.svg), not the Keycloak icon -->
+    <link rel="icon" type="image/svg+xml" href="${url.resourcesPath}/img/favicon.svg" />
     <#if themeResources?? && themeResources.stylesCommon?has_content>
         <@themeResourceTags.renderStyles themeResources.stylesCommon url.resourcesCommonPath />
     <#elseif properties.stylesCommon?has_content>

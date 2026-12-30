@@ -4,9 +4,9 @@ import { sessionOf } from './referrals/SampleReferrals'
 import { Shell } from './Shell'
 import { renderIn } from './test/helpers'
 
-function menuOf(role: string) {
+function menuOf(role: string, patientId: string | null = null) {
   renderIn(
-    <Shell session={sessionOf(role, null)} view="inbox" onNavigate={vi.fn()} onSignOut={vi.fn()}>
+    <Shell session={sessionOf(role, null, patientId)} view="inbox" onNavigate={vi.fn()} onSignOut={vi.fn()}>
       <main />
     </Shell>,
   )
@@ -20,5 +20,13 @@ describe('side menu', () => {
       document.body.innerHTML = ''
     }
     expect(menuOf('PATIENT')).not.toHaveTextContent('Facilities')
+  })
+
+  it('shows My profile to a patient, not to the staff or the administrator', () => {
+    expect(menuOf('PATIENT', 'PAT-SYN-0001')).toHaveTextContent('My profile')
+    for (const role of ['ORIGINATING_PHYSICIAN', 'RECEIVING_COORDINATOR', 'SUPERVISOR', 'ADMIN']) {
+      document.body.innerHTML = ''
+      expect(menuOf(role)).not.toHaveTextContent('My profile')
+    }
   })
 })

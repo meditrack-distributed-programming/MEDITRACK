@@ -17,7 +17,6 @@ const spanish: Record<string, string> = {
     'Los pacientes confirman su correo antes de iniciar sesión.',
   'Notification inbox': 'Bandeja de notificaciones',
   'Your notices in one place, newest first.': 'Tus avisos en un solo lugar, los más recientes primero.',
-  'Academic project - synthetic data only': 'Proyecto académico - solo datos sintéticos',
   'Welcome back. Enter your credentials.': 'Bienvenido de nuevo. Ingresa tus credenciales.',
   'Sign in with your MediTrack account.': 'Inicia sesión con tu cuenta de MediTrack.',
   'Register as a patient to access MediTrack.': 'Regístrate como paciente para acceder a MediTrack.',
@@ -223,6 +222,21 @@ const spanish: Record<string, string> = {
   CLOSED: 'Cerrada',
   INTERNAL: 'Interna',
   EXTERNAL: 'Externa',
+  'My profile': 'Mi perfil',
+  'Patient registry': 'Registro de pacientes',
+  'National ID': 'Cédula',
+  'Birth date': 'Fecha de nacimiento',
+  Sex: 'Sexo',
+  Phone: 'Teléfono',
+  Address: 'Dirección',
+  'Home facility': 'Centro de salud habitual',
+  'Not registered': 'No registrado',
+  'If something is wrong, ask the coordinator of your health center to correct it.':
+    'Si algo está mal, pide al coordinador de tu centro de salud que lo corrija.',
+  'We could not load your profile.': 'No pudimos cargar tu perfil.',
+  'Your profile is not in the patient registry yet.': 'Tu perfil aún no está en el registro de pacientes.',
+  FEMALE: 'Femenino',
+  MALE: 'Masculino',
 }
 
 const english: Record<string, string> = {
@@ -245,6 +259,8 @@ const english: Record<string, string> = {
   PRIMARY: 'Primary',
   SECONDARY: 'Secondary',
   TERTIARY: 'Tertiary',
+  FEMALE: 'Female',
+  MALE: 'Male',
 }
 
 type Translate = (text: string, values?: Record<string, string>) => string
