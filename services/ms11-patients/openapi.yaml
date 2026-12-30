@@ -1,0 +1,261 @@
+openapi: 3.0.3
+info:
+  title: MediTrack MS-11 Patient Registry API
+  version: 0.1.0
+  description: |
+    Administrative profile of each patient: the data of section I of the MSP referral form 053 that
+    MediTrack needs (identity card, names, birth date, sex, contact data, home facility and status).
+    **No clinical data** is kept here. MS-03 asks it whether a patient may be referred, and the web
+    client shows a patient their own profile.
+
+    **Patient id.** The id is the `patient_id` claim that Keycloak writes in the token of a patient
+    (the `employeeNumber` of the directory), for example `PAT-SYN-0001`, or `PAT-REG-...` for a
+    patient who registered through MS-01. No translation is needed between services.
+
+    **Status.** A patient is never deleted. The profile becomes `INACTIVE`; an inactive patient is
+    not eligible for a referral, and old referrals keep showing the name.
+
+    **Who may see what.** Decided from the claims of the token (`roles`, `patient_id`,
+    `facility_id`):
+    - `PATIENT`: only their own profile and eligibility. Any other id answers 403, whether that
+      patient exists or not.
+    - Physicians, coordinators and supervisors: the profiles of the patients whose home facility is
+      the facility where they work, and the eligibility of any patient (a patient can be referred
+      from a facility that is not their home facility; the answer is only yes or no).
+    - `ADMIN`: every profile.
+    - Coordinators (of the home facility of the patient) and `ADMIN` change contact data and status.
+
+    **Authentication.** Every operation needs a bearer token issued by the realm `meditrack` of
+    Keycloak (RS256, verified with its JWKS). Errors use problem details (RFC 9457).
+  contact:
+    name: MediTrack team
+servers:
+  - url: /
+    description: Same origin as the API gateway
+tags:
+  - name: Patients
+    description: Read and change the administrative profile of a patient
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/patients/{patientId}:
+    parameters:
+      - $ref: '#/components/parameters/PatientId'
+    get:
+      tags: [Patients]
+      operationId: getPatient
+      summary: Read the profile of a patient
+      description: |
+        Allowed: the patient themselves, staff of the home facility of the patient, and ADMIN.
+      x-allowed: "PATIENT (own), staff of the home facility, ADMIN"
+      responses:
+        '200':
+          description: The profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Patient'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    patch:
+      tags: [Patients]
+      operationId: changePatient
+      summary: Change the contact data or the status of a patient
+      description: |
+        Changes only the fields that are sent. The identity data never changes through the API; a
+        field that the schema does not describe is rejected with 400. To deactivate, send
+        `status=INACTIVE`. Allowed: coordinators of the home facility of the patient, and ADMIN.
+      x-allowed: "ORIGINATING_COORDINATOR, RECEIVING_COORDINATOR (home facility), ADMIN"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePatientRequest'
+            example:
+              status: INACTIVE
+      responses:
+        '200':
+          description: The profile after the change
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Patient'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/patients/{patientId}/eligibility:
+    parameters:
+      - $ref: '#/components/parameters/PatientId'
+    get:
+      tags: [Patients]
+      operationId: getEligibility
+      summary: Whether the patient may be referred
+      description: |
+        `eligible` is true only while the profile is `ACTIVE`. Allowed: the patient themselves, any
+        member of staff, and ADMIN.
+      x-allowed: "PATIENT (own), any staff role, ADMIN"
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Eligibility'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token issued by Keycloak. The roles are in the `roles` claim.
+  parameters:
+    PatientId:
+      name: patientId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/PatientId'
+  schemas:
+    PatientId:
+      type: string
+      maxLength: 40
+      pattern: '^PAT-[A-Z0-9]+(-[A-Z0-9]+)*$'
+      example: PAT-SYN-0001
+    PatientStatus:
+      type: string
+      enum: [ACTIVE, INACTIVE]
+    Patient:
+      type: object
+      required: [patientId, nationalId, givenNames, surnames, birthDate, sex, homeFacilityId, status]
+      properties:
+        patientId:
+          $ref: '#/components/schemas/PatientId'
+        nationalId:
+          type: string
+          description: Ecuadorian identity card, ten digits
+          example: '9900000001'
+        givenNames:
+          type: string
+          example: Daniela
+        surnames:
+          type: string
+          example: Guerrero
+        birthDate:
+          type: string
+          format: date
+          example: '1990-03-14'
+        sex:
+          type: string
+          enum: [FEMALE, MALE]
+        phone:
+          type: string
+          nullable: true
+          example: '0990000001'
+        email:
+          type: string
+          nullable: true
+          example: patient01@example.org
+        address:
+          type: string
+          nullable: true
+          example: Synthetic street 1, Quito
+        homeFacilityId:
+          type: string
+          description: Facility of MS-02 where the patient is usually seen
+          example: center-a
+        status:
+          $ref: '#/components/schemas/PatientStatus'
+    ChangePatientRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        phone:
+          type: string
+          pattern: '^[0-9]{7,15}$'
+        email:
+          type: string
+          maxLength: 254
+          pattern: '^[^@\s]+@[^@\s]+$'
+        address:
+          type: string
+          maxLength: 200
+        status:
+          $ref: '#/components/schemas/PatientStatus'
+    Eligibility:
+      type: object
+      required: [patientId, eligible]
+      properties:
+        patientId:
+          $ref: '#/components/schemas/PatientId'
+        eligible:
+          type: boolean
+    Problem:
+      type: object
+      description: Problem details (RFC 9457). The detail never reveals database or token internals.
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+          example: Not Found
+        status:
+          type: integer
+          example: 404
+        detail:
+          type: string
+          example: Patient not found
+  responses:
+    BadRequest:
+      description: Nothing to change, or a field has a wrong value or is not allowed
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: The token is missing, expired or not valid
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: The token is valid but the caller may not see or change this patient
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: There is no patient with that id
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unavailable:
+      description: The database does not answer. Nothing was changed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'

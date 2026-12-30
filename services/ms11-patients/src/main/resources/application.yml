@@ -14,6 +14,10 @@ spring:
   flyway:
     # Add classpath:db/seed to load the synthetic patients
     locations: ${FLYWAY_LOCATIONS:classpath:db/migration}
+  jackson:
+    deserialization:
+      # The contract rejects fields it does not describe, such as the identity card in a PATCH
+      fail-on-unknown-properties: true
 
 server:
   port: ${SERVER_PORT:8091}

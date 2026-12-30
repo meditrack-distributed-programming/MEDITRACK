@@ -1,6 +1,7 @@
 package ec.edu.uce.meditrack.patients.repository;
 
 import ec.edu.uce.meditrack.patients.model.Patient;
+import ec.edu.uce.meditrack.patients.model.PatientChanges;
 import ec.edu.uce.meditrack.patients.model.PatientStatus;
 import ec.edu.uce.meditrack.patients.model.PatientStoreUnavailableException;
 import ec.edu.uce.meditrack.patients.model.Sex;
@@ -44,6 +45,30 @@ class JdbcPatientRepository implements PatientRepository {
     public Optional<Patient> findById(String patientId) {
         try {
             return jdbc.sql("SELECT " + COLUMNS + " FROM patients WHERE patient_id = :patientId")
+                    .param("patientId", patientId)
+                    .query(PATIENT)
+                    .optional();
+        } catch (DataAccessException e) {
+            throw new PatientStoreUnavailableException(e);
+        }
+    }
+
+    @Override
+    public Optional<Patient> update(String patientId, PatientChanges changes) {
+        // COALESCE keeps the current value of every field that was not sent (null)
+        String status = changes.status() == null ? null : changes.status().name();
+        try {
+            return jdbc.sql("UPDATE patients SET "
+                            + "phone = COALESCE(:phone, phone), "
+                            + "email = COALESCE(:email, email), "
+                            + "address = COALESCE(:address, address), "
+                            + "status = COALESCE(:status, status), "
+                            + "updated_at = now() "
+                            + "WHERE patient_id = :patientId RETURNING " + COLUMNS)
+                    .param("phone", changes.phone())
+                    .param("email", changes.email())
+                    .param("address", changes.address())
+                    .param("status", status)
                     .param("patientId", patientId)
                     .query(PATIENT)
                     .optional();
