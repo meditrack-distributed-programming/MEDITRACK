@@ -4,7 +4,9 @@ const { app, BrowserWindow, ipcMain, Menu, net, protocol, safeStorage, shell } =
 const fs = require('node:fs/promises')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
-const { keycloakSignIn } = require('./keycloak.cjs')
+const { keycloakAddress, keycloakSignIn } = require('./keycloak.cjs')
+// Inside the installer, package.json also carries the Keycloak address of its environment
+const metadata = require('./package.json')
 
 const ORIGIN = 'app://meditrack'
 const ROOT = path.join(__dirname, 'renderer')
@@ -80,7 +82,7 @@ const isText = (value, max) => typeof value === 'string' && value.length > 0 && 
 // The page reaches Keycloak only through these three calls of preload.cjs
 function handleSignIn() {
   const keycloak = keycloakSignIn({
-    keycloakUrl: process.env.MEDITRACK_KEYCLOAK_URL || 'http://localhost:8180',
+    keycloakUrl: keycloakAddress(process.env, metadata),
     store: encryptedStore,
     // The network of Chromium, with the proxy and the certificates of Windows
     fetch: (address, options) => net.fetch(address, options),
