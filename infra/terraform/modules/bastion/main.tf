@@ -111,6 +111,12 @@ resource "aws_autoscaling_group" "bastion" {
   vpc_zone_identifier = var.public_subnet_ids
   health_check_type   = "EC2"
 
+  # On a new account the first launch can fail ("Authentication Failure") while AWS is still
+  # creating the service-linked role of Auto Scaling; the group retries by itself a minute later.
+  # Terraform keeps waiting for that retry (up to wait_for_capacity_timeout, 10 minutes) instead
+  # of failing on the first attempt. A launch that never works still fails at the timeout.
+  ignore_failed_scaling_activities = true
+
   launch_template {
     id      = aws_launch_template.bastion.id
     version = aws_launch_template.bastion.latest_version

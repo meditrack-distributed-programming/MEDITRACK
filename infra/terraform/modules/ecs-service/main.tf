@@ -47,7 +47,7 @@ resource "aws_ecs_service" "this" {
   # A new task must be healthy before an old one is stopped
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
-  health_check_grace_period_seconds  = 120
+  health_check_grace_period_seconds  = var.health_check_grace_period_seconds
 
   # Circuit breaker of the deployment: a version that does not start is rolled back
   deployment_circuit_breaker {
