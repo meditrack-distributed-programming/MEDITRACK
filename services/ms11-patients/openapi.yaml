@@ -27,6 +27,12 @@ info:
 
     **Authentication.** Every operation needs a bearer token issued by the realm `meditrack` of
     Keycloak (RS256, verified with its JWKS). Errors use problem details (RFC 9457).
+
+    **Internal API (registration Saga).** MS-01 creates the profile of a patient who registers and,
+    when the registration fails later, removes it again (the compensation). These operations are
+    reached only inside the network with the service token of MS-01; API Gateway does not publish
+    them and a token of a person is refused. Only self-registered patients (ids `PAT-REG-...`) can
+    be created or removed; the synthetic patients are never touched.
   contact:
     name: MediTrack team
 servers:
@@ -35,6 +41,8 @@ servers:
 tags:
   - name: Patients
     description: Read and change the administrative profile of a patient
+  - name: Internal
+    description: Steps of the registration Saga, called only by MS-01 inside the network
 security:
   - bearerAuth: []
 paths:
@@ -123,6 +131,70 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /internal/v1/patients/{patientId}:
+    parameters:
+      - $ref: '#/components/parameters/PatientId'
+      - name: X-Correlation-Id
+        in: header
+        required: false
+        description: Id of the registration in MS-01, written in the log of each step
+        schema:
+          type: string
+          pattern: '^[A-Za-z0-9-]{1,64}$'
+    put:
+      tags: [Internal]
+      operationId: createRegisteredPatient
+      summary: Step of the Saga - create the profile of a patient who registers
+      description: |
+        Idempotent: the same id with the same data answers 200 and creates nothing new, so MS-01
+        can retry a call whose answer it did not receive. The new profile is `ACTIVE`.
+      security:
+        - serviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewPatientRequest'
+      responses:
+        '200':
+          description: The same profile already existed (a retry)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Patient'
+        '201':
+          description: The profile was created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Patient'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    delete:
+      tags: [Internal]
+      operationId: removeRegisteredPatient
+      summary: Compensation of the Saga - remove the profile of a registration that failed
+      description: Answers 204 whether the profile existed or not, so it can be repeated.
+      security:
+        - serviceToken: []
+      responses:
+        '204':
+          description: The profile does not exist any more
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
 components:
   securitySchemes:
     bearerAuth:
@@ -130,6 +202,10 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: Access token issued by Keycloak. The roles are in the `roles` claim.
+    serviceToken:
+      type: http
+      scheme: bearer
+      description: Service token of MS-01 (secret meditrack-env/ms11-internal), for the internal API only
   parameters:
     PatientId:
       name: patientId
@@ -204,6 +280,38 @@ components:
           maxLength: 200
         status:
           $ref: '#/components/schemas/PatientStatus'
+    NewPatientRequest:
+      type: object
+      required: [nationalId, givenNames, surnames, birthDate, sex, email, homeFacilityId]
+      properties:
+        nationalId:
+          type: string
+          pattern: '^[0-9]{10}$'
+          example: '1712345678'
+        givenNames:
+          type: string
+          maxLength: 80
+          example: Ana
+        surnames:
+          type: string
+          maxLength: 80
+          example: Torres
+        birthDate:
+          type: string
+          format: date
+          example: '1995-06-01'
+        sex:
+          type: string
+          enum: [FEMALE, MALE]
+        email:
+          type: string
+          maxLength: 254
+          example: ana.torres@example.org
+        homeFacilityId:
+          type: string
+          maxLength: 40
+          description: Facility of MS-02 that the patient chose when registering
+          example: center-a
     Eligibility:
       type: object
       required: [patientId, eligible]
@@ -243,6 +351,12 @@ components:
             $ref: '#/components/schemas/Problem'
     Forbidden:
       description: The token is valid but the caller may not see or change this patient
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: The identity card belongs to another patient, or the id has a profile with other data
       content:
         application/problem+json:
           schema:
