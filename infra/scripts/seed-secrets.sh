@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Writes the first value of the secrets that Terraform created empty: the two values that MS-01,
-# n8n and Keycloak share, the user name and password that MS-02, MS-03 and Keycloak use on the
+# n8n and Keycloak share, the user name and password that MS-02, MS-03, MS-11 and Keycloak use on the
 # database, the user and password of RabbitMQ, and the password of the administrator of Keycloak.
 # An existing value is never replaced, so tokens and credentials survive every deployment.
 # Nothing secret is printed. (The secret of the directory is written by the directory host.)
@@ -31,7 +31,7 @@ else
 fi
 
 # The user is created in the database by create-service-databases.sh with this password
-for service in ms02 ms03 keycloak; do
+for service in ms02 ms03 ms11 keycloak; do
     if has_value "$NAME/$service-database"; then
         echo "Database user of $service: kept"
     else
