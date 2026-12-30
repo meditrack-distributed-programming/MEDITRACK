@@ -1,5 +1,5 @@
 # Local environment of MediTrack. MS-01 and MS-06 run on this computer (see automation/n8n/run-local.sh);
-# MS-02 and MS-03 run here as containers, the same images that later run on ECS, next to the
+# MS-02, MS-03 and MS-11 run here as containers, the same images that later run on ECS, next to the
 # message brokers (Kafka and RabbitMQ) and OpenSearch that MS-03 and n8n use.
 name: meditrack
 
@@ -162,6 +162,26 @@ services:
       retries: 10
     restart: unless-stopped
 
+  postgres-ms11:
+    # Database of MS-11 (patient registry), own user, never shared with another service
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ms11
+      POSTGRES_USER: ms11
+      # No default: export MS11_DB_PASSWORD before the first start
+      POSTGRES_PASSWORD: ${MS11_DB_PASSWORD:-}
+    ports:
+      # Reachable from this computer and not from the network
+      - "127.0.0.1:${MS11_DB_PORT:-5436}:5432"
+    volumes:
+      - postgres-ms11-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ms11 -d ms11"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   ms02:
     # Catalog of facilities. Build the jar first: ./gradlew :services:ms02-facilities:bootJar
     # The health check is defined in the image, so MS-03 can wait for service_healthy
@@ -216,6 +236,27 @@ services:
       kafka-init:
         condition: service_completed_successfully
       opensearch:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ms11:
+    # Patient registry. Build the jar first: ./gradlew :services:ms11-patients:bootJar
+    build: ../../services/ms11-patients
+    image: meditrack/ms11-patients:local
+    environment:
+      DB_URL: jdbc:postgresql://postgres-ms11:5432/ms11
+      DB_USERNAME: ms11
+      DB_PASSWORD: ${MS11_DB_PASSWORD:-}
+      # Loads the synthetic patients, the same ones as in the directory
+      FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/seed
+      # Keycloak is the only issuer of the tokens (US-57); start it with the profile keycloak
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: ${KEYCLOAK_URL:-http://localhost:8180}/realms/meditrack
+    ports:
+      # Reachable from this computer and not from the network
+      - "127.0.0.1:${MS11_PORT:-8091}:8091"
+    depends_on:
+      postgres-ms11:
         condition: service_healthy
     restart: unless-stopped
 
@@ -392,6 +433,7 @@ volumes:
   postgres-ms01-data:
   postgres-ms02-data:
   postgres-ms03-data:
+  postgres-ms11-data:
   kafka-data:
   rabbitmq-data:
   opensearch-data:
