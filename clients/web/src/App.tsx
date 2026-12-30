@@ -6,7 +6,9 @@ import { CheckEmail } from './screens/CheckEmail'
 import { Facilities } from './screens/Facilities'
 import { Home } from './screens/Home'
 import { referralRole } from './referrals/permissions'
+import { hasOwnProfile } from './patients/permissions'
 import { Inbox } from './screens/Inbox'
+import { Profile } from './screens/Profile'
 import { Referrals } from './screens/Referrals'
 import { Register } from './screens/Register'
 import { SignIn } from './screens/SignIn'
@@ -92,6 +94,8 @@ function Screens() {
       content = <Referrals session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
     } else if (view === 'facilities' && canSeeFacilities(session.roles)) {
       content = <Facilities session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
+    } else if (view === 'profile' && hasOwnProfile(session)) {
+      content = <Profile session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
     } else {
       content = <Inbox session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
     }

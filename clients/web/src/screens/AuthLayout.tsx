@@ -16,7 +16,6 @@ export function AuthLayout({ title, intro, children, onHome }: {
         <Brand />
         <h2>{t('Track medical referrals with confidence')}</h2>
         <p>{t('Administrative follow-up of traumatology referrals.')}</p>
-        <div className="panel-foot">{t('Academic project - synthetic data only')}</div>
       </aside>
       <main className="form-panel">
         <div className="form-card">
