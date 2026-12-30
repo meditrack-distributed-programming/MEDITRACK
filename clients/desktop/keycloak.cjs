@@ -71,4 +71,13 @@ function keycloakSignIn({ keycloakUrl, store, fetch }) {
   }
 }
 
-module.exports = { keycloakSignIn }
+/**
+ * Address of Keycloak, in this order: the variable MEDITRACK_KEYCLOAK_URL (development), the address
+ * the installer of each environment carries in its package.json (keycloakUrl, written by the deploy
+ * job), and the Keycloak of the local compose.
+ */
+function keycloakAddress(env, metadata) {
+  return env.MEDITRACK_KEYCLOAK_URL || metadata.keycloakUrl || 'http://localhost:8180'
+}
+
+module.exports = { keycloakAddress, keycloakSignIn }

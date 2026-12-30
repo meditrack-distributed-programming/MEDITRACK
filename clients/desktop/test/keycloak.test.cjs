@@ -1,7 +1,7 @@
 // Tests of the sign-in of the desktop app, with the test runner of Node (node --test)
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { keycloakSignIn } = require('../keycloak.cjs')
+const { keycloakAddress, keycloakSignIn } = require('../keycloak.cjs')
 
 function memoryStore(saved = null) {
   return {
@@ -45,4 +45,12 @@ test('signing out forgets the session here even when Keycloak cannot be reached'
 
   assert.equal(store.saved, null)
   assert.deepEqual(calls, ['http://localhost:8180/realms/meditrack/protocol/openid-connect/logout'])
+})
+
+test('the installer uses the Keycloak of its environment unless the variable says otherwise', () => {
+  const qa = { keycloakUrl: 'https://qa.example.test' }
+
+  assert.equal(keycloakAddress({}, qa), 'https://qa.example.test')
+  assert.equal(keycloakAddress({ MEDITRACK_KEYCLOAK_URL: 'http://localhost:9999' }, qa), 'http://localhost:9999')
+  assert.equal(keycloakAddress({}, {}), 'http://localhost:8180')
 })

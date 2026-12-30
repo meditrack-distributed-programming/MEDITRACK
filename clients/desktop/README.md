@@ -39,7 +39,12 @@ session.
 
 | Variable | Default | Use |
 | --- | --- | --- |
-| `MEDITRACK_KEYCLOAK_URL` | `http://localhost:8180` | Keycloak, as this computer reaches it |
+| `MEDITRACK_KEYCLOAK_URL` | `keycloakUrl` of `package.json`, else `http://localhost:8180` | Keycloak, as this computer reaches it |
+
+The installer of QA and production needs no variable: the deploy job writes the Keycloak address of
+its environment into the `package.json` of the installer (`-c.extraMetadata.keycloakUrl=...`), and
+`keycloakAddress` in `keycloak.cjs` uses it when the variable is not set. The variable still wins, for
+development against another Keycloak.
 
 ## Icon
 
