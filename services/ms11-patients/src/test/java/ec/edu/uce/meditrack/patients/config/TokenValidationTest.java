@@ -21,8 +21,8 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * The service starts, its health is public and only the tokens of the realm of Keycloak open the
- * API. The endpoints of the patients do not exist yet (T62.3), so a request that security lets
- * through answers 404 here; what matters is that it is not 401 or 403.
+ * API. This test loads no synthetic patients, so a request that security lets through answers 404
+ * or 400 here; what matters is that it is not 401 or 403.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
