@@ -1,0 +1,31 @@
+openapi: 3.0.3
+info:
+  title: MediTrack MS-09 Audit API
+  version: 0.1.0
+  description: |
+    Audit trail of MediTrack: who did what, to which resource and when. The service fills it from
+    the business events on Kafka (today the events of MS-03) and keeps no clinical data.
+
+    This version only has the health endpoint. The query API for the role `AUDITOR` comes with
+    MED-381.
+servers:
+  - url: http://localhost:8089
+paths:
+  /actuator/health:
+    get:
+      summary: Health of the service
+      operationId: getHealth
+      security: []
+      responses:
+        '200':
+          description: The service is up
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: UP
+        '503':
+          description: The service or its database is not ready

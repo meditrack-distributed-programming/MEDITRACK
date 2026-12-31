@@ -1,0 +1,12 @@
+{
+  "name": "meditrack-ms09-audit",
+  "version": "0.0.0",
+  "private": true,
+  "description": "MediTrack MS-09 audit service (Gradle project; this file only lets Turborepo run it)",
+  "scripts": {
+    "build": "node ../../scripts/gradle.cjs :services:ms09-audit:bootJar",
+    "test": "node ../../scripts/gradle.cjs :services:ms09-audit:test",
+    "test:unit": "node ../../scripts/gradle.cjs :services:ms09-audit:unitTest",
+    "test:functional": "node ../../scripts/gradle.cjs :services:ms09-audit:functionalTest"
+  }
+}

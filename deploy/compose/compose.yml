@@ -182,6 +182,26 @@ services:
       retries: 10
     restart: unless-stopped
 
+  postgres-ms09:
+    # Database of MS-09 (audit trail), own user, never shared with another service
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ms09
+      POSTGRES_USER: ms09
+      # No default: export MS09_DB_PASSWORD before the first start
+      POSTGRES_PASSWORD: ${MS09_DB_PASSWORD:-}
+    ports:
+      # Reachable from this computer and not from the network
+      - "127.0.0.1:${MS09_DB_PORT:-5437}:5432"
+    volumes:
+      - postgres-ms09-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ms09 -d ms09"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   ms02:
     # Catalog of facilities. Build the jar first: ./gradlew :services:ms02-facilities:bootJar
     # The health check is defined in the image, so MS-03 can wait for service_healthy
@@ -261,6 +281,27 @@ services:
     depends_on:
       postgres-ms11:
         condition: service_healthy
+    restart: unless-stopped
+
+  ms09:
+    # Audit trail. Build the jar first: ./gradlew :services:ms09-audit:bootJar
+    build: ../../services/ms09-audit
+    image: meditrack/ms09-audit:local
+    environment:
+      DB_URL: jdbc:postgresql://postgres-ms09:5432/ms09
+      DB_USERNAME: ms09
+      DB_PASSWORD: ${MS09_DB_PASSWORD:-}
+      # Reads the events of MS-03 from the topic with its own consumer group
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+    ports:
+      # Reachable from this computer and not from the network
+      - "127.0.0.1:${MS09_PORT:-8089}:8089"
+    depends_on:
+      postgres-ms09:
+        condition: service_healthy
+      # The topic of the referral events is created by kafka-init
+      kafka-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   kafka:
@@ -436,6 +477,7 @@ volumes:
   postgres-ms01-data:
   postgres-ms02-data:
   postgres-ms03-data:
+  postgres-ms09-data:
   postgres-ms11-data:
   kafka-data:
   rabbitmq-data:
