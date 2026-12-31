@@ -83,12 +83,19 @@ test('a patient reads a notice created by the automation and keeps the session',
 test('a new patient verifies the email, signs in through Keycloak and reads the welcome notice', async ({ page, request }) => {
   const username = `e2e${Date.now() % 100_000_000}`
   const password = `Synthetic-${Date.now()}`
+  // A new identity card each run (the synthetic patients use 99000000nn)
+  const nationalId = `8${String(Date.now()).slice(-9)}`
 
   // 1. Registration in the web client: MS-01 creates a disabled account in the directory
   await page.goto('/')
   await page.getByRole('button', { name: 'Create patient account' }).click()
   await page.getByLabel('Given name').fill('Ana')
   await page.getByLabel('Surname').fill('Torres')
+  await page.getByLabel('National ID').fill(nationalId)
+  await page.getByLabel('Birth date').fill('1990-03-14')
+  await page.getByLabel('Sex').selectOption('FEMALE')
+  // The list comes from the public catalog of MS-02, read without a token
+  await page.getByLabel('Which health center do you attend?').selectOption('center-a')
   await page.getByLabel('Username').fill(username)
   await page.getByLabel('Email').fill(`${username}@example.com`)
   await page.getByLabel('Password', { exact: true }).fill(password)
