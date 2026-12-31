@@ -94,11 +94,22 @@ temporary databases, MS-06, MS-01, MS-02 and MS-03, and shows the events until `
 Since US-58 n8n asks Keycloak for its service token. A n8n container created before that has no
 `MEDITRACK_KEYCLOAK_URL`; the script then stops and asks you to create the container again with
 `docker compose -f deploy/compose/compose.yml up -d n8n` (the volume `n8n-data` is kept; export
-`MEDITRACK_MAIL_FROM` first). In a second terminal, register a patient with an address you own:
+`MEDITRACK_MAIL_FROM` first). The registration also creates the profile of the patient in MS-11
+(US-63), so its container runs with the token the script gives to MS-01:
+
+```bash
+export MS11_INTERNAL_TOKEN="$(openssl rand -hex 32)"
+docker compose -f deploy/compose/compose.yml up -d ms11
+```
+
+In a second terminal, register a patient with an address you own and a new identity card of 10
+digits:
 
 ```bash
 curl -s http://localhost:8081/api/v1/auth/register -H 'Content-Type: application/json' \
-  -d '{"username":"<new user name>","password":"<patient password>","email":"you+patient1@gmail.com"}'
+  -d '{"username":"<new user name>","password":"<patient password>","email":"you+patient1@gmail.com",
+       "given_name":"Ana","family_name":"Torres","national_id":"<10 digits>","birth_date":"1990-03-14",
+       "sex":"FEMALE","home_facility_id":"center-a"}'
 ```
 
 Open the email **on the same computer** (the link points to `localhost`) and press the link once.

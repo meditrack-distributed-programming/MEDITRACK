@@ -6,12 +6,16 @@ import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -22,6 +26,9 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
  * own profile and that staff read only the patients of their facility). Only the coordinators and
  * the ADMIN role can change a profile. Everything else is denied. A missing or invalid token
  * answers 401; a valid token without the required role answers 403.
+ *
+ * <p>The internal API of the registration Saga (/internal/**) has its own chain: it accepts only
+ * the service token of MS-01 (InternalTokenFilter), never a token of a person.
  */
 @Configuration(proxyBeanMethods = false)
 class SecurityConfig {
@@ -37,7 +44,28 @@ class SecurityConfig {
         "ORIGINATING_COORDINATOR", "RECEIVING_COORDINATOR", "ADMIN"
     };
 
+    /** Internal API: only MS-01, with the shared service token; anything else answers 401. */
     @Bean
+    @Order(1)
+    SecurityFilterChain internalFilterChain(
+            HttpSecurity http, @Value("${meditrack.internal.token:}") String internalToken)
+            throws Exception {
+        return http
+                .securityMatcher("/internal/**")
+                .csrf(csrf -> csrf.disable())
+                .sessionManagement(session ->
+                        session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .addFilterBefore(new InternalTokenFilter(internalToken), AuthorizationFilter.class)
+                .authorizeHttpRequests(requests -> requests
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        .anyRequest().hasRole(InternalTokenFilter.ROLE))
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
+                .build();
+    }
+
+    @Bean
+    @Order(2)
     SecurityFilterChain securityFilterChain(
             HttpSecurity http, JwtAuthenticationConverter jwtAuthenticationConverter)
             throws Exception {

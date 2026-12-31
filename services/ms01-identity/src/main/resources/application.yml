@@ -47,6 +47,17 @@ meditrack:
     # Address of the verification link sent by email; it must be reachable from the patient's device
     verification-url: ${REGISTRATION_VERIFICATION_URL:http://localhost:8081/api/v1/auth/verify}
     link-lifetime: 24h
+    # Pause between two rounds of the cleanup of registrations whose link expired unopened
+    cleanup-interval: ${REGISTRATION_CLEANUP_INTERVAL:15m}
+  # Patient registry (MS-11), step 2 of the registration Saga (US-63). Its internal API is never
+  # published by API Gateway
+  patient-registry:
+    url: ${MS11_URL:http://localhost:8091}
+    # Shared service token, the same value as MS11_INTERNAL_TOKEN of MS-11; taken from a secret
+    # and never from Git. Empty makes every registration answer 503
+    token: ${MS11_INTERNAL_TOKEN:}
+    connect-timeout: 2s
+    read-timeout: 3s
   outbox:
     webhook:
       # n8n webhook that receives the outbox events; empty keeps them waiting

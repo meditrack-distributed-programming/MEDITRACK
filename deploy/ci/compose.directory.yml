@@ -1,5 +1,6 @@
 # Added to compose.yml for the end-to-end tests: the same system with its
-# real directory (Samba AD) and the synthetic accounts. tests/system/run.sh drives it.
+# real directory (Samba AD), the synthetic accounts and the patient registry (MS-11), the two other
+# steps of the registration saga (US-63). tests/system/run.sh drives it.
 services:
   samba-ad:
     build: ../samba-ad
@@ -8,8 +9,41 @@ services:
       - samba-config:/etc/samba
       - samba-data:/var/lib/samba
 
+  postgres-ms11:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ms11
+      POSTGRES_USER: ms11
+      POSTGRES_PASSWORD: ${CI_DB_PASSWORD:?set CI_DB_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ms11 -d ms11"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  ms11:
+    build: ../../services/ms11-patients
+    environment:
+      DB_URL: jdbc:postgresql://postgres-ms11:5432/ms11
+      DB_USERNAME: ms11
+      DB_PASSWORD: ${CI_DB_PASSWORD}
+      # The synthetic patients, the same ones as in the directory
+      FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/seed
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: http://localhost:18180/realms/meditrack
+      # Shared with MS-01 only: the token of the internal route that creates the profiles
+      MS11_INTERNAL_TOKEN: ${CI_MS11_TOKEN:?set CI_MS11_TOKEN}
+    depends_on:
+      postgres-ms11:
+        condition: service_healthy
+
   ms01:
     environment:
+      # Step 2 of the registration saga: the administrative profile in MS-11
+      MS11_URL: http://ms11:8091
+      MS11_INTERNAL_TOKEN: ${CI_MS11_TOKEN}
+      # A new MS-11 answers its first requests slowly on a busy test machine
+      MEDITRACK_PATIENTREGISTRY_READTIMEOUT: 20s
       LDAP_URL: ldaps://samba-ad:636
       # The directory answers slowly on a busy test machine
       MEDITRACK_DIRECTORY_CONNECTTIMEOUT: 20s
@@ -22,6 +56,8 @@ services:
       - ${CI_CA_FILE:-./ca.crt}:/run/ci/ca.crt:ro
     depends_on:
       samba-ad:
+        condition: service_healthy
+      ms11:
         condition: service_healthy
 
   keycloak:
@@ -45,6 +81,9 @@ services:
       - "127.0.0.1:18086:8086"
 
   web:
+    # Its proxy sends /api/v1/patients/ to MS-11 ("My profile")
+    depends_on:
+      - ms11
     build:
       args:
         # The browser of the tests opens the sign-in page of Keycloak at this address

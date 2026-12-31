@@ -17,32 +17,23 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 /**
- * HTTP security, as written in the contract ({@code openapi.yaml}): the health endpoints and the API
- * description are public; the catalog can be read by any person with a MediTrack role or by a service
- * token with the scope {@code facilities:read}; only the ADMIN role can change it; everything else is
- * denied. A missing or invalid token answers 401; a valid token without the required role or scope
- * answers 403.
+ * HTTP security, as written in the contract ({@code openapi.yaml}): the health endpoints, the API
+ * description and the reading of the catalog are public; only the ADMIN role can change the catalog;
+ * everything else is denied. A missing or invalid token answers 401; a valid token without the
+ * required role answers 403.
+ *
+ * <p>The catalog is read without a token because a person who registers is not signed in yet and
+ * must choose the facility where they are treated (US-63). The list of public facilities is public
+ * information in real life too (the GeoSalud map of the Ministry of Public Health). A request that
+ * sends an invalid token is still refused with 401.
  */
 @Configuration(proxyBeanMethods = false)
 class SecurityConfig {
-
-    // The roles that Keycloak gives to people (the role groups of the directory)
-    private static final String[] PEOPLE = {
-        "ROLE_ORIGINATING_PHYSICIAN", "ROLE_ORIGINATING_COORDINATOR", "ROLE_RECEIVING_COORDINATOR",
-        "ROLE_PATIENT", "ROLE_SUPERVISOR", "ROLE_ADMIN"
-    };
-
-    // The scope that Keycloak gives to clients that only read the catalog, such as the n8n workflow
-    static final String READ_FACILITIES = "SCOPE_facilities:read";
 
     @Bean
     SecurityFilterChain securityFilterChain(
             HttpSecurity http, JwtAuthenticationConverter jwtAuthenticationConverter)
             throws Exception {
-        String[] readers = new String[PEOPLE.length + 1];
-        System.arraycopy(PEOPLE, 0, readers, 0, PEOPLE.length);
-        readers[PEOPLE.length] = READ_FACILITIES;
-
         return http
                 // No cookies and no server session, so there is nothing a CSRF attack could reuse
                 .csrf(csrf -> csrf.disable())
@@ -59,7 +50,7 @@ class SecurityConfig {
                         .permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/facilities", "/api/v1/facilities/*")
-                        .hasAnyAuthority(readers)
+                        .permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/facilities").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/facilities/*").hasRole("ADMIN")
                         .anyRequest().denyAll())

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ec.edu.uce.meditrack.identity.domain.DirectoryUnavailableException;
 import ec.edu.uce.meditrack.identity.domain.PatientRegistration;
+import ec.edu.uce.meditrack.identity.domain.TestRegistrations;
 import ec.edu.uce.meditrack.identity.domain.UsernameTakenException;
 import ec.edu.uce.meditrack.identity.domain.WeakPasswordException;
 import ec.edu.uce.meditrack.identity.ports.out.DirectoryProvisioningPort;
@@ -46,7 +47,7 @@ class ResilientProvisioningPortTest {
     void undoingARegistrationIsNeverBlockedByTheBreaker() {
         createWith(Outcome.UNAVAILABLE, 10);
 
-        port.deletePatient("patient.ana");
+        port.deletePatient("patient.ana", "PAT-1");
 
         assertThat(directory.deleted).containsExactly("patient.ana");
     }
@@ -55,7 +56,7 @@ class ResilientProvisioningPortTest {
         directory.outcome = outcome;
         for (int i = 0; i < times; i++) {
             try {
-                port.createPatient(new PatientRegistration(
+                port.createPatient(TestRegistrations.of(
                         "patient." + i, "Secret-123", "patient" + i + "@example.com"), "PAT-" + i);
             } catch (DirectoryUnavailableException | UsernameTakenException
                     | WeakPasswordException expected) {
@@ -95,7 +96,7 @@ class ResilientProvisioningPortTest {
         }
 
         @Override
-        public void deletePatient(String username) {
+        public void deletePatient(String username, String patientId) {
             deleted.add(username);
         }
     }

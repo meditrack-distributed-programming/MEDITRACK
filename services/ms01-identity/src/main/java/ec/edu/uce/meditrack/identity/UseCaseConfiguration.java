@@ -1,15 +1,18 @@
 package ec.edu.uce.meditrack.identity;
 
+import ec.edu.uce.meditrack.identity.application.CleanExpiredRegistrationsService;
 import ec.edu.uce.meditrack.identity.application.OutboxRelayService;
 import ec.edu.uce.meditrack.identity.application.RegisterPatientService;
 import ec.edu.uce.meditrack.identity.application.VerificationTokens;
 import ec.edu.uce.meditrack.identity.application.VerifyEmailService;
+import ec.edu.uce.meditrack.identity.ports.in.CleanExpiredRegistrationsUseCase;
 import ec.edu.uce.meditrack.identity.ports.in.RegisterPatientUseCase;
 import ec.edu.uce.meditrack.identity.ports.in.RelayOutboxUseCase;
 import ec.edu.uce.meditrack.identity.ports.in.VerifyEmailUseCase;
 import ec.edu.uce.meditrack.identity.ports.out.DirectoryProvisioningPort;
 import ec.edu.uce.meditrack.identity.ports.out.EventPublisherPort;
 import ec.edu.uce.meditrack.identity.ports.out.OutboxPort;
+import ec.edu.uce.meditrack.identity.ports.out.PatientRegistryPort;
 import ec.edu.uce.meditrack.identity.ports.out.RegistrationRepositoryPort;
 import java.net.URI;
 import java.time.Clock;
@@ -24,11 +27,19 @@ class UseCaseConfiguration {
 
     @Bean
     RegisterPatientUseCase registerPatientUseCase(DirectoryProvisioningPort directory,
-            RegistrationRepositoryPort registrations,
+            PatientRegistryPort profiles, RegistrationRepositoryPort registrations,
             @Value("${meditrack.registration.verification-url}") URI verificationUrl,
             @Value("${meditrack.registration.link-lifetime:24h}") Duration linkLifetime) {
-        return new RegisterPatientService(directory, registrations, new VerificationTokens(),
-                verificationUrl, linkLifetime, Clock.systemUTC());
+        return new RegisterPatientService(directory, profiles, registrations,
+                new VerificationTokens(), verificationUrl, linkLifetime, Clock.systemUTC());
+    }
+
+    @Bean
+    CleanExpiredRegistrationsUseCase cleanExpiredRegistrationsUseCase(
+            DirectoryProvisioningPort directory, PatientRegistryPort profiles,
+            RegistrationRepositoryPort registrations) {
+        return new CleanExpiredRegistrationsService(directory, profiles, registrations,
+                Clock.systemUTC());
     }
 
     @Bean

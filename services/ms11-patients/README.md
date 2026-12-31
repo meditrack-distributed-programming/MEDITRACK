@@ -24,6 +24,24 @@ The API is described in [`openapi.yaml`](openapi.yaml).
 `eligible` is `true` only while the profile is `ACTIVE`. The PATCH changes the phone, the e-mail,
 the address or the status; the identity data never changes through the API.
 
+### Internal API of the registration Saga
+
+When a patient registers, MS-01 (the orchestrator of the Saga) creates the account in the
+directory and then asks MS-11 for the profile. If a later step fails, MS-01 removes the profile
+again (the compensation), so a registration never leaves an account without a profile or the
+opposite.
+
+| Operation | Answer |
+| --- | --- |
+| `PUT /internal/v1/patients/{patientId}` | `201` created, `200` the same profile already existed (a retry), `409` the identity card belongs to another patient |
+| `DELETE /internal/v1/patients/{patientId}` | `204` whether the profile existed or not |
+
+Only MS-01 can call them: they need the service token `MS11_INTERNAL_TOKEN` (the same value is
+given to MS-01) and API Gateway does not publish them. A token of a person, even of an
+administrator, answers `401`. Only self-registered patients (`PAT-REG-...`) can be created or
+removed; a synthetic patient answers `403`. Each step is logged as `registration_saga` with
+`saga_step` and the `correlation_id` that MS-01 sends in `X-Correlation-Id`.
+
 ## Run
 
 The service needs its PostgreSQL database. The simplest way is the local compose, from the
@@ -56,6 +74,7 @@ running. They cover:
 | `LayeredArchitectureTest` | Controller, service and repository only depend downwards |
 | `PatientsSchemaTest` | The migration, the seed and the constraints of the table |
 | `PatientApiTest` | Eligibility, who may see a profile, and a coordinator deactivating a patient |
+| `InternalPatientApiTest` | The Saga step and its compensation can be repeated, an identity card is registered once, only the service token of MS-01 opens the internal API |
 | `TokenValidationTest` | Token checks and the public health endpoint |
 
 ## Configuration
@@ -71,6 +90,7 @@ running. They cover:
 | `KEYCLOAK_ISSUER` | `http://localhost:8180/realms/meditrack` | Expected `iss` claim (the realm as the clients see it) |
 | `JWT_AUDIENCE` | `meditrack-api` | Value required in the `aud` claim |
 | `MEDITRACK_CORS_ALLOWED_ORIGINS` | the local web and desktop clients | Browser origins allowed to call the API |
+| `MS11_INTERNAL_TOKEN` | empty | Service token of MS-01 for the internal API; empty refuses every internal call. Never commit it |
 | `LOG_FORMAT` | `logstash` | Format of the structured logs |
 
 The database has a time budget: 3 seconds to connect and 5 seconds per statement. Past it the API

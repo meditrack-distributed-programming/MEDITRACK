@@ -12,4 +12,15 @@ public interface PatientRepository {
 
     /** Applies the changes and returns the profile after them, or empty if the id does not exist. */
     Optional<Patient> update(String patientId, PatientChanges changes);
+
+    /**
+     * Stores a new profile.
+     *
+     * @throws ec.edu.uce.meditrack.patients.model.ProfileConflictException if the id or the
+     *     identity card is already stored
+     */
+    void insert(Patient patient);
+
+    /** Removes the profile; true if there was one. */
+    boolean delete(String patientId);
 }

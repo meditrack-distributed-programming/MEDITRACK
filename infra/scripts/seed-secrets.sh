@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Writes the first value of the secrets that Terraform created empty: the two values that MS-01,
 # n8n and Keycloak share, the user name and password that MS-02, MS-03, MS-11 and Keycloak use on the
-# database, the user and password of RabbitMQ, and the password of the administrator of Keycloak.
+# database, the user and password of RabbitMQ, the password of the administrator of Keycloak, and
+# the token that MS-01 sends to the internal routes of MS-11.
 # An existing value is never replaced, so tokens and credentials survive every deployment.
 # Nothing secret is printed. (The secret of the directory is written by the directory host.)
 #
@@ -40,6 +41,15 @@ for service in ms02 ms03 ms11 keycloak; do
         echo "Database user of $service: created"
     fi
 done
+
+# token: MS-01 -> MS-11 (/internal/v1/patients), when a patient registers (US-63)
+if has_value "$NAME/ms11-internal"; then
+    echo "MS-11 internal token: kept"
+else
+    printf '{"token":"%s"}' "$(openssl rand -hex 32)" > "$work/ms11-internal.json"
+    put "$NAME/ms11-internal" "$work/ms11-internal.json"
+    echo "MS-11 internal token: created"
+fi
 
 # Read by the broker host (RabbitMQ) and later by n8n
 if has_value "$NAME/broker"; then

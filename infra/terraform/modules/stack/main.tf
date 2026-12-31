@@ -67,12 +67,14 @@ locals {
       paths       = ["/api/v1/referrals", "/api/v1/referrals/*"]
       health_path = "/actuator/health"
     }
-    # Administrative profile of the patients; only one patient at a time, so no list route
+    # Administrative profile of the patients; only one patient at a time, so no list route.
+    # /internal is used by MS-01 inside the network when a patient registers (US-63); API Gateway
+    # does not publish it
     ms11 = {
       repository  = "ms11-patients"
       port        = 8091
       priority    = 60
-      paths       = ["/api/v1/patients/*"]
+      paths       = ["/api/v1/patients/*", "/internal/v1/patients/*"]
       health_path = "/actuator/health"
     }
     # The sign-in pages and the token endpoints of the realm, and the styles of those pages. The
@@ -134,6 +136,9 @@ locals {
         MEDITRACK_CORS_ALLOWED_ORIGINS        = local.cors_origins
         # The website and the API are different sites, so the session cookie must travel across them
         MEDITRACK_SESSION_COOKIE_SAME_SITE = "None"
+        # The registration saga creates the profile of the patient in MS-11 through the internal
+        # load balancer (US-63)
+        MS11_URL = "http://${module.load_balancer.dns_name}"
       }
       secrets = {
         DB_USERNAME             = "${module.database.master_secret_arn}:username::"
@@ -141,6 +146,7 @@ locals {
         LDAP_CA_PEM             = "${aws_secretsmanager_secret.this["directory"].arn}:ca_certificate::"
         LDAP_REGISTRAR_PASSWORD = "${aws_secretsmanager_secret.this["directory"].arn}:registrar_password::"
         N8N_WEBHOOK_TOKEN       = "${aws_secretsmanager_secret.this["automation"].arn}:webhook_token::"
+        MS11_INTERNAL_TOKEN     = "${aws_secretsmanager_secret.this["ms11-internal"].arn}:token::"
       }
       entry_point = ["sh", "-c", "printf '%s\\n' \"$LDAP_CA_PEM\" > /tmp/ldap-ca.crt && exec java -jar /app/app.jar"]
     }
@@ -204,6 +210,8 @@ locals {
       secrets = {
         DB_USERNAME = "${aws_secretsmanager_secret.this["ms11-database"].arn}:username::"
         DB_PASSWORD = "${aws_secretsmanager_secret.this["ms11-database"].arn}:password::"
+        # The same value as MS-01: only MS-01 may create or remove a profile
+        MS11_INTERNAL_TOKEN = "${aws_secretsmanager_secret.this["ms11-internal"].arn}:token::"
       }
       entry_point = null
     }
@@ -268,12 +276,13 @@ module "ecr" {
 # secret is ever in Git or in the Terraform state. ms02-database, ms03-database, ms11-database and
 # keycloak-database hold the user name and the password that each of those services uses on the
 # shared RDS instance, broker the user and the password of RabbitMQ, keycloak the password of its
-# administrator, and synthetic-users the secret from which the directory derives the fixed
-# passwords of the synthetic users
+# administrator, synthetic-users the secret from which the directory derives the fixed
+# passwords of the synthetic users, and ms11-internal the token that MS-01 sends to the internal
+# routes of MS-11
 resource "aws_secretsmanager_secret" "this" {
   for_each = toset([
     "automation", "directory", "broker", "keycloak", "synthetic-users",
-    "ms02-database", "ms03-database", "ms11-database", "keycloak-database",
+    "ms02-database", "ms03-database", "ms11-database", "keycloak-database", "ms11-internal",
   ])
 
   name                    = "${local.name}/${each.value}"
