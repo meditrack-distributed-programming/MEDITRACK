@@ -22,6 +22,8 @@ dependencies {
     // Circuit breaker (MED-183) around the calls to other systems. Only the core module: the
     // decorators are plain code, with no annotations or aspects. The outbox has its own retry
     implementation 'io.github.resilience4j:resilience4j-circuitbreaker:2.4.0'
+    // Retry of the calls to the patient registry (MS-11), whose operations can be repeated
+    implementation 'io.github.resilience4j:resilience4j-retry:2.4.0'
 
     // API description and Swagger UI; this line of releases targets Spring Boot 4.1
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1'

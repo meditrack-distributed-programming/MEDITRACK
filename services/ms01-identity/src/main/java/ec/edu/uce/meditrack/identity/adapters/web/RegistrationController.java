@@ -4,7 +4,9 @@ import ec.edu.uce.meditrack.identity.domain.AccountStoreUnavailableException;
 import ec.edu.uce.meditrack.identity.domain.DirectoryUnavailableException;
 import ec.edu.uce.meditrack.identity.domain.InvalidRegistrationException;
 import ec.edu.uce.meditrack.identity.domain.InvalidVerificationException;
+import ec.edu.uce.meditrack.identity.domain.NationalIdTakenException;
 import ec.edu.uce.meditrack.identity.domain.PatientRegistration;
+import ec.edu.uce.meditrack.identity.domain.PatientRegistryUnavailableException;
 import ec.edu.uce.meditrack.identity.domain.UsernameTakenException;
 import ec.edu.uce.meditrack.identity.domain.WeakPasswordException;
 import ec.edu.uce.meditrack.identity.ports.in.RegisterPatientUseCase;
@@ -14,6 +16,8 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,16 +52,20 @@ class RegistrationController {
 
     @Operation(
             summary = "Register a patient account",
-            description = "Creates the account in Active Directory and a pending MediTrack account "
-                    + "with the PATIENT role, and sends a verification link to the email. The "
-                    + "account can sign in only after the link is opened.")
+            description = "Runs the registration Saga (US-63): creates the account in Active "
+                    + "Directory, the patient profile in MS-11 and a pending MediTrack account "
+                    + "with the PATIENT role, and sends a verification link to the email. If a "
+                    + "step fails, the steps already done are undone. The account can sign in "
+                    + "only after the link is opened.")
     @ApiResponse(responseCode = "201", description = "Registered; the verification email is sent")
     @ApiResponse(responseCode = "400",
             description = "Invalid field, or a password refused by the password policy",
             content = @Content(schema = @Schema(implementation = ProblemDetail.class)))
-    @ApiResponse(responseCode = "409", description = "Username not available",
+    @ApiResponse(responseCode = "409",
+            description = "Username not available, or the identity card is already registered",
             content = @Content(schema = @Schema(implementation = ProblemDetail.class)))
-    @ApiResponse(responseCode = "503", description = "The directory or the database cannot answer",
+    @ApiResponse(responseCode = "503",
+            description = "The directory, the patient registry or the database cannot answer",
             content = @Content(schema = @Schema(implementation = ProblemDetail.class)))
     @PostMapping(
             path = "/register",
@@ -68,7 +76,8 @@ class RegistrationController {
         try {
             PatientRegistration registration = new PatientRegistration(
                     request.username(), request.password(), request.email(),
-                    request.givenName(), request.familyName());
+                    request.givenName(), request.familyName(), request.nationalId(),
+                    birthDate(request.birthDate()), request.sex(), request.homeFacilityId());
             register.register(registration);
             result = "SUCCESS";
             return ResponseEntity.status(HttpStatus.CREATED).body(new RegisterResponse(
@@ -77,10 +86,11 @@ class RegistrationController {
         } catch (InvalidRegistrationException | WeakPasswordException e) {
             result = "INVALID";
             throw e;
-        } catch (UsernameTakenException e) {
+        } catch (UsernameTakenException | NationalIdTakenException e) {
             result = "TAKEN";
             throw e;
-        } catch (DirectoryUnavailableException | AccountStoreUnavailableException e) {
+        } catch (DirectoryUnavailableException | PatientRegistryUnavailableException
+                | AccountStoreUnavailableException e) {
             result = "UNAVAILABLE";
             throw e;
         } finally {
@@ -130,6 +140,15 @@ class RegistrationController {
                 // The address holds the token: it must not be sent to other sites
                 .header("Referrer-Policy", "no-referrer")
                 .body(html);
+    }
+
+    /** A date like 1990-03-14; anything else is a mistake in the form. */
+    private static LocalDate birthDate(String value) {
+        try {
+            return value == null ? null : LocalDate.parse(value);
+        } catch (DateTimeParseException e) {
+            throw new InvalidRegistrationException("birth date must be a date like 1990-03-14");
+        }
     }
 
     private static String loggable(String username) {

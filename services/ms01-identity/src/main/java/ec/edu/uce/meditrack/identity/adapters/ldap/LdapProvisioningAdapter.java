@@ -96,10 +96,13 @@ class LdapProvisioningAdapter implements DirectoryProvisioningPort {
     }
 
     @Override
-    public void deletePatient(String username) {
+    public void deletePatient(String username, String patientId) {
         DirContext context = connect();
         try {
-            destroy(context, dn(username));
+            LdapName name = dn(username);
+            if (patientId == null || patientId.equals(patientIdOf(context, name))) {
+                destroy(context, name);
+            }
         } catch (NamingException e) {
             throw new DirectoryUnavailableException(e);
         } finally {
@@ -141,6 +144,17 @@ class LdapProvisioningAdapter implements DirectoryProvisioningPort {
         } catch (NameAlreadyBoundException taken) {
             // The same name exists in this unit, or as sAMAccountName anywhere in the domain
             throw new UsernameTakenException();
+        }
+    }
+
+    /** The patient id written in the account, or {@code null} if the account does not exist. */
+    private static String patientIdOf(DirContext context, LdapName name) throws NamingException {
+        try {
+            Attribute id = context.getAttributes(name, new String[] {"employeeNumber"})
+                    .get("employeeNumber");
+            return id == null ? null : (String) id.get();
+        } catch (javax.naming.NameNotFoundException gone) {
+            return null;
         }
     }
 

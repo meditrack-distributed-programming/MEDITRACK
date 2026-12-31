@@ -28,6 +28,14 @@ public interface DirectoryProvisioningPort {
     /** Lets a patient created by {@link #createPatient} sign in, once the email is verified. */
     void enablePatient(String username);
 
-    /** Removes a patient account created by {@link #createPatient}; used to undo a registration. */
-    void deletePatient(String username);
+    /**
+     * Removes a patient account created by {@link #createPatient}; used to undo a registration. The
+     * account is removed only if it holds that patient id, so undoing a registration whose account
+     * was never confirmed cannot remove the account of another person with the same name. A missing
+     * account counts as removed.
+     *
+     * @param patientId the patient id given to {@link #createPatient}; {@code null} for registrations
+     *     made before the registration Saga, whose account is removed without this check
+     */
+    void deletePatient(String username, String patientId);
 }
