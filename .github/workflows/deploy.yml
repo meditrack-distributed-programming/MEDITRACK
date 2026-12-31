@@ -309,6 +309,7 @@ jobs:
           check 401 "$API_ENDPOINT/api/v1/patients/PAT-SYN-0001"
           # Internal routes are never published
           check 404 "$API_ENDPOINT/internal/v1/notices"
+          check 404 "$API_ENDPOINT/internal/v1/patients/PAT-SYN-0001"
 
   desktop:
     needs: infrastructure
