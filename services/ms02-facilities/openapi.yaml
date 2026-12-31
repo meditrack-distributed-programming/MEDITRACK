@@ -22,8 +22,12 @@ info:
     appearing in the default list, but it can still be read by id so that old referrals keep
     showing its name.
 
-    **Authentication.** Every operation needs a bearer token issued by the realm `meditrack` of
-    Keycloak (RS256, verified with its JWKS). Errors use problem details (RFC 9457), the same format as MS-06.
+    **Authentication.** Reading the catalog is public: a person who registers is not signed in yet
+    and must choose the facility where they are treated (US-63), and the list of public facilities
+    is public information in real life (the GeoSalud map of the Ministry of Public Health). Changing
+    the catalog needs a bearer token issued by the realm `meditrack` of Keycloak (RS256, verified
+    with its JWKS). A request that sends an invalid token is refused, even when it only reads.
+    Errors use problem details (RFC 9457), the same format as MS-06.
   contact:
     name: MediTrack team
 servers:
@@ -31,7 +35,7 @@ servers:
     description: Same origin as the API gateway
 tags:
   - name: Facilities
-    description: Read the catalog (any signed-in user or service with `facilities:read`)
+    description: Read the catalog (public, no token needed)
   - name: Facilities administration
     description: Change the catalog (role ADMIN only)
 security:
@@ -44,8 +48,9 @@ paths:
       summary: List facilities
       description: |
         Returns the facilities ordered by name. By default only active facilities are returned.
-        Allowed: any valid user token, or a service token with the scope `facilities:read`.
-      x-allowed: "any user role, or scope facilities:read"
+        Allowed: anyone, without a token.
+      x-allowed: "anyone, no token needed"
+      security: []
       parameters:
         - name: active
           in: query
@@ -82,7 +87,11 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          description: A token was sent but it is expired or not valid. A request without a token is allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '503':
           $ref: '#/components/responses/Unavailable'
     post:
@@ -139,9 +148,9 @@ paths:
       summary: Read one facility
       description: |
         Active and inactive facilities can be read, so a referral made before a deactivation keeps
-        showing the facility name. Allowed: any valid user token, or a service token with the
-        scope `facilities:read`.
-      x-allowed: "any user role, or scope facilities:read"
+        showing the facility name. Allowed: anyone, without a token.
+      x-allowed: "anyone, no token needed"
+      security: []
       responses:
         '200':
           description: The facility
@@ -150,7 +159,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/Facility'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          description: A token was sent but it is expired or not valid. A request without a token is allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '404':
           $ref: '#/components/responses/NotFound'
         '503':

@@ -99,11 +99,17 @@ class TokenValidationTest {
     // --- what makes a token valid
 
     @Test
-    void refusesARequestWithoutToken() throws Exception {
-        mockMvc.perform(get(LIST))
+    void theCatalogIsReadWithoutTokenButNotChanged() throws Exception {
+        // A person who registers is not signed in yet and chooses their facility (US-63)
+        mockMvc.perform(get(LIST)).andExpect(status().isOk());
+        assertPassesSecurity(mockMvc.perform(get(LIST + "/hospital-b")));
+        // Creating or changing a facility still needs a token
+        mockMvc.perform(post(LIST).contentType("application/json").content("{}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().string("WWW-Authenticate",
                         org.hamcrest.Matchers.startsWith("Bearer")));
+        mockMvc.perform(patch(LIST + "/hospital-b").contentType("application/json").content("{}"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

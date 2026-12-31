@@ -117,12 +117,12 @@ change in the catalog.
 
 ## API
 
-Every operation needs `Authorization: Bearer <token>` with a token of Keycloak. Errors are problem
-details (RFC 9457).
+Reading the catalog is public. Creating or changing a facility needs `Authorization: Bearer <token>`
+with a token of Keycloak. Errors are problem details (RFC 9457).
 
 | Method and path | Who | Description |
 | --- | --- | --- |
-| `GET /api/v1/facilities` | Any person with a role, or a service token with `facilities:read` | Facilities ordered by name. Filters: `active` (default `true`), `traumatologyEnabled`, `networkId` |
+| `GET /api/v1/facilities` | Anyone, no token needed | Facilities ordered by name. Filters: `active` (default `true`), `traumatologyEnabled`, `networkId` |
 | `GET /api/v1/facilities/{id}` | The same | One facility, active or not, so an old referral keeps showing its name |
 | `POST /api/v1/facilities` | ADMIN | Adds a facility, created active. Answers `201` with `Location` |
 | `PATCH /api/v1/facilities/{id}` | ADMIN | Changes only the fields that were sent; `active=false` deactivates. The id never changes |
@@ -141,7 +141,7 @@ There is no delete operation.
 | Status | Meaning |
 | --- | --- |
 | `400` | A field is missing, wrong or not allowed, a filter is wrong, or a PATCH has nothing to change |
-| `401` | Missing or invalid token |
+| `401` | Missing token on a change, or an invalid token on any request |
 | `403` | Valid token without the required role or scope |
 | `404` | There is no facility with that id |
 | `409` | A facility with that id already exists |
@@ -149,9 +149,13 @@ There is no delete operation.
 
 ## Security
 
-`/actuator/health` and its probes, Swagger UI and the OpenAPI document are public. Everything under
-`/api` needs a token issued by Keycloak. Reading is open to the six roles of the directory and to a service token
-with the scope `facilities:read`; changing is only for `ADMIN`. Every other path is denied.
+`/actuator/health` and its probes, Swagger UI, the OpenAPI document and the reading of the catalog
+are public. Changing the catalog needs a token issued by Keycloak with the role `ADMIN`. Every other
+path is denied. A request that sends an invalid token is refused with `401`, even when it only reads.
+
+Why reading is public (US-63): a person who registers is not signed in yet and must choose the
+facility where they are treated. The list of public facilities is public information in real life
+too (the GeoSalud map of the Ministry of Public Health), and the catalog holds no patient data.
 
 MS-02 checks each token itself, with no call to Keycloak per request: signature (RS256, keys published
 by the realm), `iss` (`KEYCLOAK_ISSUER`), `aud` (`meditrack-api`) and expiry. The keys are downloaded
