@@ -98,6 +98,11 @@ secrets `meditrack-<env>/ms02-database`, `meditrack-<env>/ms03-database`, `medit
 `meditrack-<env>/keycloak-database`. MS-03 asks MS-02 for the
 facilities through the internal load balancer, with the token of the caller.
 
+When a patient registers, MS-01 creates the profile in MS-11 through the internal load balancer
+(`MS11_URL`, route `/internal/v1/patients/*`), with the token in `meditrack-<env>/ms11-internal`
+(US-63). The load balancer routes that path, but API Gateway does not publish it: from the
+internet it answers 404, and the smoke test of the deployment checks it.
+
 ## Adding a microservice
 
 Add one entry to `services` (port, routes and health path), `settings` and `public_routes` in `modules/stack/main.tf`, its
