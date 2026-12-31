@@ -284,6 +284,11 @@ export interface Registration {
   email: string
   givenName: string
   familyName: string
+  // Data of the patient profile in MS-11 (form 053), created by the registration Saga (US-63)
+  nationalId: string
+  birthDate: string
+  sex: 'FEMALE' | 'MALE'
+  homeFacilityId: string
 }
 
 export function registerPatient(person: Registration) {
@@ -296,6 +301,10 @@ export function registerPatient(person: Registration) {
       email: person.email,
       given_name: person.givenName,
       family_name: person.familyName,
+      national_id: person.nationalId,
+      birth_date: person.birthDate,
+      sex: person.sex,
+      home_facility_id: person.homeFacilityId,
     }),
   })
 }

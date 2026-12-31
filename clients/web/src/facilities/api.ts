@@ -14,6 +14,15 @@ export async function listFacilityCatalog(token: string, filters: FacilityFilter
   return page.items
 }
 
+/**
+ * The active facilities, read without a token: a person who registers is not signed in yet and
+ * chooses the facility where they are treated (US-63).
+ */
+export async function listPublicFacilities() {
+  const page = await call<{ items: Facility[] }>(`${facilities}?active=true`)
+  return page.items
+}
+
 /** Active and inactive facilities can be read, so an old referral keeps showing its facility. */
 export function getFacility(token: string, id: string) {
   return call<Facility>(`${facilities}/${encodeURIComponent(id)}`, { headers: bearer(token) })

@@ -235,6 +235,14 @@ const spanish: Record<string, string> = {
     'Si algo está mal, pide al coordinador de tu centro de salud que lo corrija.',
   'We could not load your profile.': 'No pudimos cargar tu perfil.',
   'Your profile is not in the patient registry yet.': 'Tu perfil aún no está en el registro de pacientes.',
+  '10 digits, without hyphens': '10 dígitos, sin guiones',
+  'Enter the 10 digits of your identity card': 'Ingresa los 10 dígitos de tu cédula',
+  'This identity card is already registered': 'Esta cédula ya está registrada',
+  'Enter a valid birth date': 'Ingresa una fecha de nacimiento válida',
+  'Which health center do you attend?': '¿En qué centro de salud te atiendes?',
+  'Choose a health center': 'Elige un centro de salud',
+  'We could not load the health centers. Please try again in a few minutes.':
+    'No pudimos cargar los centros de salud. Inténtalo de nuevo en unos minutos.',
   FEMALE: 'Femenino',
   MALE: 'Masculino',
 }
