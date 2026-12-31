@@ -303,7 +303,8 @@ jobs:
           # The administration console is not published
           check 404 "$API_ENDPOINT/admin/"
           check 401 "$API_ENDPOINT/api/v1/notifications"
-          check 401 "$API_ENDPOINT/api/v1/facilities/hospital-b"
+          # The facility catalog is public: a person who registers chooses their facility (US-63)
+          check 200 "$API_ENDPOINT/api/v1/facilities/hospital-b"
           check 401 "$API_ENDPOINT/api/v1/referrals"
           check 401 "$API_ENDPOINT/api/v1/patients/PAT-SYN-0001"
           # Internal routes are never published
