@@ -21,7 +21,7 @@ gradle=false; has gradlew settings.gradle build.gradle && gradle=true
 
 filters=() compile=()
 declare -A delivered
-for service in ms01-identity ms02-facilities ms03-referrals ms06-notifications ms11-patients; do
+for service in ms01-identity ms02-facilities ms03-referrals ms06-notifications ms09-audit ms11-patients; do
     found=false
     if [[ $npm == true && $gradle == true ]] && has "services/$service/package.json" "services/$service/Dockerfile"; then
         found=true
