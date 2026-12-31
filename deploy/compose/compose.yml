@@ -252,6 +252,9 @@ services:
       # Keycloak is the only issuer of the tokens (US-57); start it with the profile keycloak
       KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs
       KEYCLOAK_ISSUER: ${KEYCLOAK_URL:-http://localhost:8180}/realms/meditrack
+      # Token of the internal route that MS-01 calls when a patient registers (US-63). Without it
+      # that route refuses every call
+      MS11_INTERNAL_TOKEN: ${MS11_INTERNAL_TOKEN:-}
     ports:
       # Reachable from this computer and not from the network
       - "127.0.0.1:${MS11_PORT:-8091}:8091"

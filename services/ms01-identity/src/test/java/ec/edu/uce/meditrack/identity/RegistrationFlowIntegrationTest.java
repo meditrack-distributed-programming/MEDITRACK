@@ -53,10 +53,11 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * The whole registration with nothing simulated except n8n: HTTP request, account created over LDAPS
- * by the delegated service account in Samba, pending account and outbox in PostgreSQL, delivery of the
- * events to a small HTTP server that plays the n8n webhook, and verification link. The sign-in itself
- * belongs to Keycloak. It is skipped when Docker is not running.
+ * The whole registration with nothing simulated except n8n and MS-11: HTTP request, account created
+ * over LDAPS by the delegated service account in Samba, profile sent to a small HTTP server that
+ * plays the internal API of MS-11, pending account and outbox in PostgreSQL, delivery of the events
+ * to another one that plays the n8n webhook, and verification link. The sign-in itself belongs to
+ * Keycloak. It is skipped when Docker is not running.
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {
@@ -76,6 +77,7 @@ class RegistrationFlowIntegrationTest {
     private static final String NORMAL_ACCOUNT = "512";
     private static final String DISABLED_ACCOUNT = "514";
     private static final String WEBHOOK_TOKEN = "test-" + UUID.randomUUID();
+    private static final String MS11_TOKEN = "test-" + UUID.randomUUID();
 
     @Container
     private static final GenericContainer<?> SAMBA = TestDirectory.newContainer();
@@ -84,6 +86,11 @@ class RegistrationFlowIntegrationTest {
     private static final List<String> TOKENS_RECEIVED = new CopyOnWriteArrayList<>();
     private static final AtomicInteger WEBHOOK_STATUS = new AtomicInteger(200);
     private static final HttpServer N8N = startWebhook();
+    // What the internal API of MS-11 received ("PUT /internal/v1/patients/PAT-REG-..."), and its answer
+    private static final List<String> PROFILE_CALLS = new CopyOnWriteArrayList<>();
+    private static final List<String> MS11_TOKENS_RECEIVED = new CopyOnWriteArrayList<>();
+    private static final AtomicInteger MS11_STATUS = new AtomicInteger(201);
+    private static final HttpServer MS11 = startPatientRegistry();
 
     private static String certificateAuthority;
 
@@ -107,6 +114,9 @@ class RegistrationFlowIntegrationTest {
         registry.add("meditrack.outbox.webhook.url",
                 () -> "http://localhost:" + N8N.getAddress().getPort() + "/webhook/meditrack");
         registry.add("meditrack.outbox.webhook.token", () -> WEBHOOK_TOKEN);
+        registry.add("meditrack.patient-registry.url",
+                () -> "http://localhost:" + MS11.getAddress().getPort());
+        registry.add("meditrack.patient-registry.token", () -> MS11_TOKEN);
     }
 
     @BeforeAll
@@ -115,8 +125,9 @@ class RegistrationFlowIntegrationTest {
     }
 
     @AfterAll
-    static void stopTheWebhook() {
+    static void stopTheWebhookAndTheRegistry() {
         N8N.stop(0);
+        MS11.stop(0);
     }
 
     @BeforeEach
@@ -127,6 +138,9 @@ class RegistrationFlowIntegrationTest {
         RECEIVED.clear();
         TOKENS_RECEIVED.clear();
         WEBHOOK_STATUS.set(200);
+        PROFILE_CALLS.clear();
+        MS11_TOKENS_RECEIVED.clear();
+        MS11_STATUS.set(201);
     }
 
     @Test
@@ -144,6 +158,11 @@ class RegistrationFlowIntegrationTest {
         assertThat(pending.get("mail").get()).isEqualTo(username + "@example.com");
         assertThat((String) pending.get("employeeNumber").get()).startsWith("PAT-REG-");
         assertThat(pending.get("memberOf").get()).isEqualTo(PATIENT_GROUP);
+        // Step 2 of the Saga: the profile was created in MS-11 with the same patient id and the
+        // service token of MS-01
+        assertThat(PROFILE_CALLS).containsExactly(
+                "PUT /internal/v1/patients/" + pending.get("employeeNumber").get());
+        assertThat(MS11_TOKENS_RECEIVED).containsExactly("Bearer " + MS11_TOKEN);
 
         assertThat(relay.relayDue()).isEqualTo(1);
         String registered = RECEIVED.getFirst();
@@ -184,6 +203,28 @@ class RegistrationFlowIntegrationTest {
                         """)
                 .param(accountId)
                 .query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void removesTheDirectoryAccountWhenThePatientRegistryFails() throws Exception {
+        MS11_STATUS.set(503);
+        String username = newUsername();
+
+        register(username, PASSWORD, username + "@example.com")
+                .andExpect(status().isServiceUnavailable());
+
+        // MS-11 was tried 3 times (the retry), then the compensation removed the directory account.
+        // A 503 does not say whether MS-11 created the profile, so the registration is left to the
+        // cleanup, already expired; no email is sent
+        assertThat(PROFILE_CALLS).hasSize(3);
+        assertThatThrownBy(() -> directoryAccount(username))
+                .isInstanceOf(javax.naming.NameNotFoundException.class);
+        assertThat(database.sql("""
+                        SELECT count(*) FROM email_verifications
+                        WHERE username = ? AND verified_at IS NULL AND expires_at <= now()
+                        """)
+                .param(username).query(Long.class).single()).isOne();
+        assertThat(relay.relayDue()).isZero();
     }
 
     @Test
@@ -235,7 +276,10 @@ class RegistrationFlowIntegrationTest {
         return mockMvc.perform(post("/api/v1/auth/register")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"" + username + "\",\"password\":\"" + password
-                        + "\",\"email\":\"" + email + "\"}"));
+                        + "\",\"email\":\"" + email + "\",\"given_name\":\"Ana\","
+                        + "\"family_name\":\"Torres\",\"national_id\":\"1712345678\","
+                        + "\"birth_date\":\"1990-03-14\",\"sex\":\"FEMALE\","
+                        + "\"home_facility_id\":\"center-a\"}"));
     }
 
     /** The directory account of a patient, read with the registration account. */
@@ -312,6 +356,25 @@ class RegistrationFlowIntegrationTest {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
+        }
+    }
+
+    /** Plays the internal API of MS-11: remembers each call and answers with MS11_STATUS. */
+    private static HttpServer startPatientRegistry() {
+        try {
+            HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+            server.createContext("/internal/v1/patients/", exchange -> {
+                exchange.getRequestBody().readAllBytes();
+                PROFILE_CALLS.add(exchange.getRequestMethod() + " " + exchange.getRequestURI());
+                MS11_TOKENS_RECEIVED.add(exchange.getRequestHeaders().getFirst("Authorization"));
+                exchange.sendResponseHeaders(
+                        "DELETE".equals(exchange.getRequestMethod()) ? 204 : MS11_STATUS.get(), -1);
+                exchange.close();
+            });
+            server.start();
+            return server;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 

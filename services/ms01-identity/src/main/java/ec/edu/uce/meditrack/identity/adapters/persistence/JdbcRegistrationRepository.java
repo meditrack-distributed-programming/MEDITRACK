@@ -8,6 +8,7 @@ import ec.edu.uce.meditrack.identity.domain.UsernameTakenException;
 import ec.edu.uce.meditrack.identity.ports.out.RegistrationRepositoryPort;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -46,14 +47,7 @@ class JdbcRegistrationRepository implements RegistrationRepositoryPort {
     public void savePending(PendingPatient patient, OutboxEvent registered) {
         try {
             run(() -> transaction.execute(status -> {
-                database.sql("""
-                                INSERT INTO email_verifications
-                                    (account_id, username, email, token_hash, expires_at)
-                                VALUES (?, ?, ?, ?, ?)
-                                """)
-                        .params(patient.accountId(), patient.username(), patient.email(),
-                                patient.tokenHash(), Timestamp.from(patient.expiresAt()))
-                        .update();
+                insert(patient);
                 outbox.insert(registered);
                 return null;
             }));
@@ -64,6 +58,23 @@ class JdbcRegistrationRepository implements RegistrationRepositoryPort {
             }
             throw e;
         }
+    }
+
+    @Override
+    public void saveForCleanup(PendingPatient patient) {
+        run(() -> insert(patient));
+    }
+
+    private int insert(PendingPatient patient) {
+        return database.sql("""
+                        INSERT INTO email_verifications
+                            (account_id, username, email, token_hash, expires_at, patient_id)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """)
+                .params(patient.accountId(), patient.username(), patient.email(),
+                        patient.tokenHash(), Timestamp.from(patient.expiresAt()),
+                        patient.patientId())
+                .update();
     }
 
     @Override
@@ -101,6 +112,35 @@ class JdbcRegistrationRepository implements RegistrationRepositoryPort {
             outbox.insert(activated);
             return true;
         })));
+    }
+
+    @Override
+    public List<PendingPatient> findExpiredUnverified(Instant now, int limit) {
+        return run(() -> database.sql("""
+                        SELECT account_id, username, email, token_hash, expires_at, patient_id
+                        FROM email_verifications
+                        WHERE verified_at IS NULL AND expires_at < ?
+                        ORDER BY expires_at
+                        LIMIT ?
+                        """)
+                .params(Timestamp.from(now), limit)
+                .query((row, number) -> new PendingPatient(
+                        row.getObject("account_id", UUID.class),
+                        row.getString("username"),
+                        row.getString("email"),
+                        row.getString("token_hash"),
+                        row.getTimestamp("expires_at").toInstant(),
+                        row.getString("patient_id")))
+                .list());
+    }
+
+    @Override
+    public void deleteUnverified(UUID accountId) {
+        // The condition protects an account that was verified in the meantime
+        run(() -> database.sql(
+                        "DELETE FROM email_verifications WHERE account_id = ? AND verified_at IS NULL")
+                .param(accountId)
+                .update());
     }
 
     private static <T> T run(Supplier<T> query) {

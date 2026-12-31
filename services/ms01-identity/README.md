@@ -76,7 +76,7 @@ Then register a patient as shown in "Patient registration". The patient signs in
 
 | Method and path | Access | Description |
 | --- | --- | --- |
-| `POST /api/v1/auth/register` | Public | Creates a patient account; body `{"username","password","email"}` |
+| `POST /api/v1/auth/register` | Public | Creates a patient account and its profile in MS-11 (see Patient registration) |
 | `GET /api/v1/auth/verify?token=...` | Public | Link of the verification email; activates the account |
 | `GET /actuator/health` | Public | State of the service |
 | `GET /actuator/health/resilience` | Public | State of the circuit breakers |
@@ -92,29 +92,64 @@ contain a password or a verification token.
 
 ## Patient registration
 
-A patient creates an account with a user name, a password and an email address. Only the `PATIENT`
-role can be obtained this way: staff accounts are created by an administrator in Active Directory.
+A patient creates an account with a user name, a password, an email address and the data of the
+administrative profile: names, identity card (10 digits), birth date, sex and the health center they
+attend (a facility of the public catalog of MS-02). Only the `PATIENT` role can be obtained this way:
+staff accounts are created by an administrator in Active Directory.
+
+The registration touches three systems that have no shared transaction: Active Directory, MS-11 and
+the database of MS-01. MS-01 coordinates them as an **orchestrated saga** (US-63): it runs the steps
+in order and, when one fails, undoes the steps already done in reverse order (compensations).
 
 ```text
-POST /api/v1/auth/register  {"username", "password", "email"}
+POST /api/v1/auth/register  {"username", "password", "email", "given_name", "family_name",
+                             "national_id", "birth_date", "sex", "home_facility_id"}
   1. MS-01 creates the user in OU=Patients over LDAPS, signed in as svc-register:
      disabled, with its email, its patient_id (employeeNumber) and membership of
-     the PATIENT group; a refused password or a failed step leaves nothing
-  2. One PostgreSQL transaction: pending row with the objectGUID, user name, email and
-     SHA-256 of the verification token + outbox event PatientRegistered
-     (if it fails, the directory user is deleted again)
-  3. The outbox relay sends PatientRegistered to the n8n webhook, which emails the link
+     the PATIENT group; a refused password or a failed step leaves nothing (with
+     no answer in time, the registration is left to the cleanup, see below)
+  2. MS-01 creates the profile in MS-11: PUT /internal/v1/patients/{patient_id} with
+     MS11_INTERNAL_TOKEN (idempotent, so it is retried; see Circuit breaker)
+     - identity card already registered -> the directory user is deleted -> 409
+     - MS-11 unreachable or failing     -> the directory user is deleted, and the
+       registration is left to the cleanup (see below) -> 503
+  3. One PostgreSQL transaction: pending row with the objectGUID, patient_id, user name,
+     email and SHA-256 of the verification token + outbox event PatientRegistered
+     (if it fails, the profile in MS-11 and then the directory user are deleted)
+  4. The outbox relay sends PatientRegistered to the n8n webhook, which emails the link
 GET /api/v1/auth/verify?token=...
-  4. The directory user is enabled, then the link is marked as used and the event
+  5. The directory user is enabled, then the link is marked as used and the event
      PatientActivated is stored in the outbox (if the directory fails, the link
      stays valid and can be opened again)
-  5. n8n sends the welcome email and creates the welcome notice in MS-06
-From step 4 on, Keycloak can sign the patient in: the directory account is enabled
+  6. n8n sends the welcome email and creates the welcome notice in MS-06
+From step 5 on, Keycloak can sign the patient in: the directory account is enabled
 ```
+
+**Timeout compensation.** A registration whose link expires without being opened is undone by a
+scheduled job every 15 minutes (`REGISTRATION_CLEANUP_INTERVAL`), 50 at a time, in this order: the
+profile in MS-11, the directory user, then the pending row. The row goes last, so a step that fails
+is tried again in the next round. An expired link can no longer activate the account, so the job
+never races with a verification. Verified patients and the synthetic users are never touched: they
+have no pending row, and the job deletes only inside OU=Patients.
+
+**Unknown outcomes.** A call that gets no answer in time does not say whether it was done: a slow
+directory may create or delete the account, and MS-11 may create the profile, after MS-01 stopped
+waiting. In those cases MS-01 stores the registration already expired, with no email and a link that
+is never sent, and the cleanup repeats the compensations in its next round. Both removals can be
+repeated safely (MS-11 answers `204` for a missing profile, and a missing directory user counts as
+removed). The cleanup deletes a directory user only if its `employeeNumber` is the patient id of that
+registration, so a failed attempt with the name of another person, such as a synthetic user, never
+removes their account. Until then the user name stays taken; the identity card may too.
+
+Every step and every compensation writes one log line with `event=registration_saga`, `saga_step`,
+`patientId` and the `correlation_id` of the request, which MS-01 also sends to MS-11 in
+`X-Correlation-Id`, so one registration can be followed across both services.
 
 ```bash
 curl -s http://localhost:8081/api/v1/auth/register -H 'Content-Type: application/json' \
-  -d '{"username":"patient.demo1","password":"<a password>","email":"you+demo1@example.com"}'
+  -d '{"username":"patient.demo1","password":"<a password>","email":"you+demo1@example.com",
+       "given_name":"Ana","family_name":"Torres","national_id":"1712345678",
+       "birth_date":"1990-03-14","sex":"FEMALE","home_facility_id":"center-a"}'
 ```
 
 ```json
@@ -126,8 +161,8 @@ curl -s http://localhost:8081/api/v1/auth/register -H 'Content-Type: application
 | --- | --- |
 | `201` | Registered; the verification email is on its way |
 | `400` | Invalid field, or a password refused by the password policy of Active Directory |
-| `409` | Username not available (MediTrack or directory account); nothing about it is reported |
-| `503` | The directory or the database cannot answer, or `LDAP_REGISTRAR_PASSWORD` is not set |
+| `409` | Username not available (MediTrack or directory account), or identity card already registered |
+| `503` | The directory, MS-11 or the database cannot answer, or `LDAP_REGISTRAR_PASSWORD` is not set; nothing is left behind |
 
 The verification link works once and expires after 24 hours (`link-lifetime`). Only the SHA-256 of
 its token is stored, and the link is erased from the outbox once the event is delivered. The page of
@@ -167,7 +202,9 @@ and only if its change exists, and a failure of n8n never loses a registration. 
 
 The tests that start the application use a temporary PostgreSQL, so Docker must be running.
 `RegistrationFlowIntegrationTest` also builds a temporary domain controller from `deploy/samba-ad`,
-which takes a few minutes; it is skipped when Docker is not running. The tests without Docker run
+which takes a few minutes; it is skipped when Docker is not running. It answers for MS-11 with a
+small local HTTP server and checks both ends of the saga: the profile is created with the token,
+and when MS-11 fails the directory user is deleted and no row or event is left. The tests without Docker run
 with `./gradlew :services:ms01-identity:unitTest`.
 
 ## Configuration
@@ -189,6 +226,9 @@ with `./gradlew :services:ms01-identity:unitTest`.
 | `REGISTRATION_VERIFICATION_URL` | `http://localhost:8081/api/v1/auth/verify` | Address of the link sent by email |
 | `N8N_WEBHOOK_URL` | empty | n8n webhook of the outbox events; empty keeps them waiting |
 | `N8N_WEBHOOK_TOKEN` | empty | Shared secret sent to the webhook, from a secret |
+| `MS11_URL` | `http://localhost:8091` | MS-11 Patient Registry, step 2 of the registration |
+| `MS11_INTERNAL_TOKEN` | empty | Token shared with MS-11 for its internal route, from a secret; empty makes MS-11 refuse every registration (`503`) |
+| `REGISTRATION_CLEANUP_INTERVAL` | `15m` | How often the expired registrations are undone |
 | `LOG_FORMAT` | `logstash` | Format of the structured logs |
 | `API_DOCS_ENABLED` | `true` | Publishes Swagger UI and the OpenAPI description |
 
@@ -201,7 +241,7 @@ stored, and the role and the patient id live in Active Directory.
 
 | Table | Content |
 | --- | --- |
-| `email_verifications` | One row per registered patient: account id, user name (unique), email, SHA-256 of its link token, expiry and use |
+| `email_verifications` | One row per registered patient: account id, patient id, user name (unique), email, SHA-256 of its link token, expiry and use |
 | `outbox_events` | Transactional outbox: events for n8n, their status, attempts and next attempt |
 
 The account id is the `objectGUID` of the directory account, the same value that Keycloak puts in
@@ -212,7 +252,8 @@ Migration `V5` (US-57) moved the registration to this one table: it copied the u
 `objectGUID` of the pending patients, so the links already sent keep working, and dropped the tables
 of the old sign-in (`app_accounts`, `role_assignments`, `facility_scopes`, `patient_links`,
 `refresh_tokens`, `service_clients`). V1 to V4 are not changed, because Flyway checks their
-checksums.
+checksums. Migration `V6` (US-63) adds `patient_id`, so the cleanup job knows which profile of MS-11
+to remove; rows from before the saga have none and have no profile to remove.
 
 ## Circuit breaker
 
@@ -244,6 +285,8 @@ it, so the use cases do not change and the core never depends on Resilience4j
 flowchart LR
     Register[RegisterPatientService] --> PP[DirectoryProvisioningPort]
     PP -.-> RPP[ResilientProvisioningPort<br/>breaker: directory-provisioning] --> LPA[LdapProvisioningAdapter] --> AD
+    Register --> PRP[PatientRegistryPort]
+    PRP -.-> RPR[ResilientPatientRegistry<br/>breaker: patient-registry + retry] --> REST[RestPatientRegistry] --> MS11[(MS-11)]
     Relay[OutboxRelayService] --> EP[EventPublisherPort]
     EP -.-> REP[ResilientEventPublisher<br/>breaker: n8n-webhook] --> WEP[WebhookEventPublisher] --> N8N[(n8n)]
 ```
@@ -251,11 +294,13 @@ flowchart LR
 | Breaker | Protects | Counts as failure | Not counted | While open |
 | --- | --- | --- | --- | --- |
 | `directory-provisioning` | Creation of patient accounts | Directory unreachable or slow | Name in use, weak password | `503`; removing an account to undo a registration is never blocked |
+| `patient-registry` | Creation of profiles in MS-11 | MS-11 unreachable, slow or `5xx`, after 3 tries 200 ms apart | Identity card taken (`409`), any other `4xx` (never retried) | `503` and the directory user is deleted; removing a profile to undo a registration is never blocked |
 | `n8n-webhook` | Delivery of outbox events | No answer or an answer other than 2xx | | The events wait in the outbox without spending attempts; it goes to `HALF_OPEN` by itself |
 
-The account creation is never retried, because it is not idempotent.
+The account creation is never retried, because it is not idempotent. The profile in MS-11 is
+retried, because the same `PUT` twice leaves one profile.
 
-The values are shared by the two breakers and can be changed without rebuilding:
+The values are shared by the breakers and can be changed without rebuilding:
 
 | Setting | Value | Meaning |
 | --- | --- | --- |
@@ -298,6 +343,8 @@ Base package: `ec.edu.uce.meditrack.identity`.
 | `adapters.ldap` | Active Directory over LDAPS |
 | `adapters.persistence` | PostgreSQL storage |
 | `adapters.messaging` | Outbox relay and delivery to n8n |
+| `adapters.registry` | MS-11 Patient Registry over HTTP, with its breaker and retry |
+| `adapters.scheduling` | Scheduled cleanup of the expired registrations |
 | `resilience` | Shared circuit breaker values, registry and health report; used by the adapters only |
 
 Dependencies point inwards. `HexagonalArchitectureTest` fails the build when the core depends on an adapter, on a framework or on Resilience4j.

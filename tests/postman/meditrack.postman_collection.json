@@ -232,7 +232,7 @@
         "url": "{{base_url}}/api/v1/auth/register",
         "body": {
           "mode": "raw",
-          "raw": "{\"username\":\"postman1\",\"password\":\"123\",\"given_name\":\"A\",\"family_name\":\"B\",\"email\":\"postman1@example.com\"}"
+          "raw": "{\"username\":\"postman1\",\"password\":\"123\",\"given_name\":\"A\",\"family_name\":\"B\",\"email\":\"postman1@example.com\",\"national_id\":\"1712345678\",\"birth_date\":\"1990-03-14\",\"sex\":\"FEMALE\",\"home_facility_id\":\"center-a\"}"
         }
       },
       "event": [

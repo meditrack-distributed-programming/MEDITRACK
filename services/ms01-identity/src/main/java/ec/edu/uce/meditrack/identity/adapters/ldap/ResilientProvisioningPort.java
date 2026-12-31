@@ -58,8 +58,8 @@ final class ResilientProvisioningPort implements DirectoryProvisioningPort {
     }
 
     @Override
-    public void deletePatient(String username) {
-        directory.deletePatient(username);
+    public void deletePatient(String username, String patientId) {
+        directory.deletePatient(username, patientId);
     }
 
     private <T> T guarded(Supplier<T> call) {

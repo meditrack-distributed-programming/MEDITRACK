@@ -5,6 +5,8 @@
 #
 # Before the first run: n8n is up (see automation/n8n/README.md) and has the Google credential
 # "MediTrack Gmail API", and RABBITMQ_PASSWORD holds the password RabbitMQ was started with.
+# The registration also creates the profile of the patient in MS-11 (US-63): its container runs
+# and MS11_INTERNAL_TOKEN holds the token it was started with.
 # The secrets of this run are kept in memory and in n8n; only Keycloak writes its own to
 # build/keycloak, readable only by you (see deploy/keycloak/start-local.sh).
 # EXIT_WHEN_READY=1 stops as soon as everything is healthy, to check the setup.
@@ -45,6 +47,9 @@ trap cleanup EXIT
 # Waits for n8n, which can still be starting after "docker start"
 healthy http://localhost:5678/healthz || fail "n8n is not running: docker start meditrack-n8n-1"
 [[ -n "${RABBITMQ_PASSWORD:-}" ]] || fail "export RABBITMQ_PASSWORD, the password RabbitMQ was started with"
+[[ -n "${MS11_INTERNAL_TOKEN:-}" ]] || fail "export MS11_INTERNAL_TOKEN, the token MS-11 was started with:
+  export MS11_INTERNAL_TOKEN=\"\$(openssl rand -hex 32)\"
+  docker compose -f deploy/compose/compose.yml up -d ms11"
 # A container created before US-58 does not have this setting; only a new container gets it
 [[ -n "$(n8n_exec printenv MEDITRACK_KEYCLOAK_URL | tr -d '\r')" ]] ||
     fail "n8n does not know Keycloak yet. Create its container again (its data stays):
@@ -142,12 +147,20 @@ healthy http://localhost:8086/actuator/health || fail "MS-06 did not start, see 
 echo "MS-06 healthy"
 
 say "5/6 Starting MS-01 (identity)"
+# Step 2 of the registration saga: MS-01 creates the profile of the new patient in MS-11. This
+# computer runs the whole system, so the directory and MS-11 may answer slowly: MS-01 waits up to
+# 20 s for each, as in the end-to-end tests of the pipeline
+ms11_url="http://localhost:${MS11_PORT:-8091}"
+healthy "$ms11_url/actuator/health" || fail "MS-11 is not running: docker compose -f deploy/compose/compose.yml up -d ms11"
 # n8n answers after its last step. MS-01 must wait longer than the slowest run: if it gives up
 # earlier it sends the event again while the first run goes on, and the email is sent twice
 DB_URL=jdbc:postgresql://localhost:5499/ms01 DB_PASSWORD="$db_password" \
     LDAP_CA_CERTIFICATE="$(pwd -W 2>/dev/null || pwd)/$OUT/ca.crt" \
     LDAP_REGISTRAR_PASSWORD="$registrar_password" \
     N8N_WEBHOOK_URL=http://localhost:5678/webhook/meditrack MEDITRACK_OUTBOX_WEBHOOK_READ_TIMEOUT=90s \
+    MS11_URL="$ms11_url" MS11_INTERNAL_TOKEN="$MS11_INTERNAL_TOKEN" \
+    MEDITRACK_PATIENTREGISTRY_READTIMEOUT=20s \
+    MEDITRACK_DIRECTORY_CONNECTTIMEOUT=20s MEDITRACK_DIRECTORY_READTIMEOUT=20s \
     java -Xmx256m -jar "$(jar_of ms01-identity)" >"$OUT/ms01.log" 2>&1 &
 ms01_pid=$!
 healthy http://localhost:8081/actuator/health || fail "MS-01 did not start, see $OUT/ms01.log"
@@ -191,10 +204,12 @@ echo "MS-03 healthy"
 say "MediTrack is ready"
 cat <<'EOF'
 Leave this window open. In a SECOND terminal register a patient with a new user name, a
-password of your choice and an address you own:
+password of your choice, an address you own and a new identity card of 10 digits:
 
 curl -s http://localhost:8081/api/v1/auth/register -H 'Content-Type: application/json' \
-  -d '{"username":"<new user name>","password":"<patient password>","email":"you+patient1@gmail.com"}'
+  -d '{"username":"<new user name>","password":"<patient password>","email":"you+patient1@gmail.com",
+       "given_name":"Ana","family_name":"Torres","national_id":"<10 digits>","birth_date":"1990-03-14",
+       "sex":"FEMALE","home_facility_id":"center-a"}'
 
 Then open the email on this computer and press the link. Press Ctrl+C here to stop.
 EOF

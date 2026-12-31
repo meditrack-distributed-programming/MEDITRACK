@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Starts the whole system (web client, MS-01, MS-06, MS-02 and MS-03 when they are in the branch, their
+# Starts the whole system (web client, MS-01, MS-06, MS-11, MS-02 and MS-03 when they are in the branch, their
 # databases, Kafka, OpenSearch, the directory and Keycloak) with
 # Docker Compose and runs the end-to-end tests against it.
 #
 # Usage: run.sh
-# The jars must be built first: ./gradlew :services:ms01-identity:bootJar :services:ms02-facilities:bootJar :services:ms03-referrals:bootJar :services:ms06-notifications:bootJar
+# The jars must be built first: ./gradlew :services:ms01-identity:bootJar :services:ms02-facilities:bootJar :services:ms03-referrals:bootJar :services:ms06-notifications:bootJar :services:ms11-patients:bootJar
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export MSYS_NO_PATHCONV=1
@@ -18,12 +18,14 @@ work="$(mktemp -d)"
 CI_DB_PASSWORD="$(openssl rand -hex 16)"
 CI_CLIENT_SECRET="$(openssl rand -hex 24)"
 CI_KEYCLOAK_DB_PASSWORD="$(openssl rand -hex 16)"
+# Shared by MS-01 and MS-11 only: the token of the internal route of the registration saga
+CI_MS11_TOKEN="$(openssl rand -hex 32)"
 CI_CA_FILE="$(cd "$work" && (pwd -W 2>/dev/null || pwd))/ca.crt"
-export CI_DB_PASSWORD CI_CLIENT_SECRET CI_KEYCLOAK_DB_PASSWORD CI_CA_FILE
+export CI_DB_PASSWORD CI_CLIENT_SECRET CI_KEYCLOAK_DB_PASSWORD CI_MS11_TOKEN CI_CA_FILE
 
 cleanup() {
     status=$?
-    if (( status != 0 )); then compose logs --tail 60 samba-ad keycloak ms01 ms02 ms03 ms06 web || true; fi
+    if (( status != 0 )); then compose logs --tail 60 samba-ad keycloak ms01 ms02 ms03 ms06 ms11 web || true; fi
     # Volumes are removed only on the disposable machine of the pipeline
     if [[ "${CI:-}" == true ]]; then compose down -v --remove-orphans >/dev/null 2>&1 || true
     else compose down --remove-orphans >/dev/null 2>&1 || true; fi

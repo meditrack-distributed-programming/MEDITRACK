@@ -3,6 +3,8 @@ package ec.edu.uce.meditrack.identity.adapters.web;
 import ec.edu.uce.meditrack.identity.domain.AccountStoreUnavailableException;
 import ec.edu.uce.meditrack.identity.domain.DirectoryUnavailableException;
 import ec.edu.uce.meditrack.identity.domain.InvalidRegistrationException;
+import ec.edu.uce.meditrack.identity.domain.NationalIdTakenException;
+import ec.edu.uce.meditrack.identity.domain.PatientRegistryUnavailableException;
 import ec.edu.uce.meditrack.identity.domain.UsernameTakenException;
 import ec.edu.uce.meditrack.identity.domain.WeakPasswordException;
 import org.slf4j.Logger;
@@ -38,7 +40,14 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.CONFLICT, "Username not available");
     }
 
-    @ExceptionHandler({DirectoryUnavailableException.class, AccountStoreUnavailableException.class})
+    /** The web client shows it on the field of the identity card ("identity card" in the text). */
+    @ExceptionHandler(NationalIdTakenException.class)
+    ResponseEntity<ProblemDetail> nationalIdTaken() {
+        return problem(HttpStatus.CONFLICT, "The identity card is already registered");
+    }
+
+    @ExceptionHandler({DirectoryUnavailableException.class, PatientRegistryUnavailableException.class,
+            AccountStoreUnavailableException.class})
     ResponseEntity<ProblemDetail> unavailable(RuntimeException failure) {
         log.error("A dependency of the registration is unavailable", failure);
         return problem(HttpStatus.SERVICE_UNAVAILABLE, "Registration is temporarily unavailable");

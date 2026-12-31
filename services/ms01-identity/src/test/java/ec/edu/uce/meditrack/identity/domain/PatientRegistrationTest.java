@@ -15,27 +15,27 @@ class PatientRegistrationTest {
 
     @Test
     void keepsTheUsernameInLowercase() {
-        assertThat(new PatientRegistration("Patient.Demo", PASSWORD, EMAIL).username())
+        assertThat(TestRegistrations.of("Patient.Demo", PASSWORD, EMAIL).username())
                 .isEqualTo("patient.demo");
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"ab", "1patient", "patient demo", "patient,demo"})
     void refusesAUsernameThatCannotBeADirectoryName(String username) {
-        assertThatThrownBy(() -> new PatientRegistration(username, PASSWORD, EMAIL))
+        assertThatThrownBy(() -> TestRegistrations.of(username, PASSWORD, EMAIL))
                 .isInstanceOf(InvalidRegistrationException.class)
                 .hasMessageStartingWith("username");
     }
 
     @Test
     void refusesAPasswordThatContainsTheUsername() {
-        assertThatThrownBy(() -> new PatientRegistration("patient.demo", "Patient.Demo-2026", EMAIL))
+        assertThatThrownBy(() -> TestRegistrations.of("patient.demo", "Patient.Demo-2026", EMAIL))
                 .isInstanceOf(WeakPasswordException.class);
     }
 
     @Test
     void neverShowsThePasswordOrTheEmail() {
-        String text = new PatientRegistration("patient.demo", PASSWORD, EMAIL).toString();
+        String text = TestRegistrations.of("patient.demo", PASSWORD, EMAIL).toString();
 
         assertThat(text).contains("patient.demo").doesNotContain(PASSWORD).doesNotContain(EMAIL);
     }
