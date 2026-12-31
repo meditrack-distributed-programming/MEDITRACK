@@ -4,10 +4,12 @@ import ec.edu.uce.meditrack.patients.model.Patient;
 import ec.edu.uce.meditrack.patients.model.PatientChanges;
 import ec.edu.uce.meditrack.patients.model.PatientStatus;
 import ec.edu.uce.meditrack.patients.model.PatientStoreUnavailableException;
+import ec.edu.uce.meditrack.patients.model.ProfileConflictException;
 import ec.edu.uce.meditrack.patients.model.Sex;
 import java.time.LocalDate;
 import java.util.Optional;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -72,6 +74,43 @@ class JdbcPatientRepository implements PatientRepository {
                     .param("patientId", patientId)
                     .query(PATIENT)
                     .optional();
+        } catch (DataAccessException e) {
+            throw new PatientStoreUnavailableException(e);
+        }
+    }
+
+    @Override
+    public void insert(Patient patient) {
+        try {
+            jdbc.sql("INSERT INTO patients (" + COLUMNS + ") VALUES (:patientId, :nationalId, "
+                            + ":givenNames, :surnames, :birthDate, :sex, :phone, :email, :address, "
+                            + ":homeFacilityId, :status)")
+                    .param("patientId", patient.patientId())
+                    .param("nationalId", patient.nationalId())
+                    .param("givenNames", patient.givenNames())
+                    .param("surnames", patient.surnames())
+                    .param("birthDate", patient.birthDate())
+                    .param("sex", patient.sex().name())
+                    .param("phone", patient.phone())
+                    .param("email", patient.email())
+                    .param("address", patient.address())
+                    .param("homeFacilityId", patient.homeFacilityId())
+                    .param("status", patient.status().name())
+                    .update();
+        } catch (DuplicateKeyException e) {
+            // The primary key or the unique identity card: either way the profile cannot be created
+            throw new ProfileConflictException();
+        } catch (DataAccessException e) {
+            throw new PatientStoreUnavailableException(e);
+        }
+    }
+
+    @Override
+    public boolean delete(String patientId) {
+        try {
+            return jdbc.sql("DELETE FROM patients WHERE patient_id = :patientId")
+                    .param("patientId", patientId)
+                    .update() > 0;
         } catch (DataAccessException e) {
             throw new PatientStoreUnavailableException(e);
         }

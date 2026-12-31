@@ -3,6 +3,7 @@ package ec.edu.uce.meditrack.patients.controller;
 import ec.edu.uce.meditrack.patients.model.PatientAccessDeniedException;
 import ec.edu.uce.meditrack.patients.model.PatientNotFoundException;
 import ec.edu.uce.meditrack.patients.model.PatientStoreUnavailableException;
+import ec.edu.uce.meditrack.patients.model.ProfileConflictException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -25,6 +26,12 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(PatientAccessDeniedException.class)
     ProblemDetail accessDenied(PatientAccessDeniedException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, "Not allowed for this patient");
+    }
+
+    @ExceptionHandler(ProfileConflictException.class)
+    ProblemDetail profileConflict(ProfileConflictException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "The identity card or the patient id is already registered");
     }
 
     @ExceptionHandler(PatientStoreUnavailableException.class)
