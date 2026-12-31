@@ -30,6 +30,7 @@ creates the secrets empty.
 | --- | --- |
 | Database administrator | Amazon RDS |
 | `meditrack-<env>/automation`, `/broker`, `/keycloak` (administrator), `/ms02-database`, `/ms03-database`, `/ms11-database`, `/keycloak-database` | `infra/scripts/seed-secrets.sh`, once; the database users are created from them by `infra/scripts/create-service-databases.sh`, which the workflow runs on the bastion before the services start |
+| `meditrack-<env>/ms11-internal` | `infra/scripts/seed-secrets.sh`, once: the token that MS-01 sends to `/internal/v1/patients` of MS-11 when a patient registers (US-63); both services read it |
 | `meditrack-<env>/synthetic-users` | `infra/scripts/seed-secrets.sh`, from `SYNTHETIC_USERS_SECRET` of the GitHub environment, each time it changes |
 | `meditrack-<env>/directory` | `directory/deploy-directory.sh`, from the directory: certificate authority, registration account (MS-01) and read-only account `svc-keycloak` (Keycloak) |
 | AWS credentials of GitHub Actions | Secrets of the GitHub environment |
