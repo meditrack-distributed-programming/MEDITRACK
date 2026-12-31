@@ -20,10 +20,12 @@ class FakeProvisioning implements DirectoryProvisioningPort {
     final Map<String, String> patientIds = new HashMap<>();
     final Set<String> enabled = new HashSet<>();
     RuntimeException failure;
+    /** The directory creates the account, but its answer does not arrive in time (a timeout). */
+    boolean createsBeforeFailing;
 
     @Override
     public UUID createPatient(PatientRegistration registration, String patientId) {
-        if (failure != null) {
+        if (failure != null && !createsBeforeFailing) {
             throw failure;
         }
         String username = registration.username();
@@ -34,6 +36,9 @@ class FakeProvisioning implements DirectoryProvisioningPort {
         accounts.put(username, id);
         passwords.put(username, registration.password());
         patientIds.put(username, patientId);
+        if (failure != null) {
+            throw failure;
+        }
         return id;
     }
 
@@ -46,7 +51,10 @@ class FakeProvisioning implements DirectoryProvisioningPort {
     }
 
     @Override
-    public void deletePatient(String username) {
+    public void deletePatient(String username, String patientId) {
+        if (patientId != null && !patientId.equals(patientIds.get(username))) {
+            return;
+        }
         accounts.remove(username);
         passwords.remove(username);
         patientIds.remove(username);

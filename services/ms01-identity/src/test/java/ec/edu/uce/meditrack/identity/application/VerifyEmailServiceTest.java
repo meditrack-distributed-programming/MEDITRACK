@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ec.edu.uce.meditrack.identity.domain.DirectoryUnavailableException;
 import ec.edu.uce.meditrack.identity.domain.InvalidVerificationException;
 import ec.edu.uce.meditrack.identity.domain.OutboxEvent;
-import ec.edu.uce.meditrack.identity.domain.PatientRegistration;
+import ec.edu.uce.meditrack.identity.domain.TestRegistrations;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
@@ -28,10 +28,10 @@ class VerifyEmailServiceTest {
 
     @BeforeEach
     void registerAPatient() {
-        accountId = new RegisterPatientService(directory, registrations,
+        accountId = new RegisterPatientService(directory, new FakePatientRegistry(), registrations,
                 new VerificationTokens(), URI.create("http://localhost/verify"),
                 Duration.ofHours(24), Clock.fixed(REGISTERED, ZoneOffset.UTC))
-                .register(new PatientRegistration(
+                .register(TestRegistrations.of(
                         "patient.ana", "Synthetic-Pass-2026", "ana+demo@example.com"));
         String link = registrations.events.getFirst().data().get("verification_url");
         token = link.substring(link.indexOf("token=") + 6);
