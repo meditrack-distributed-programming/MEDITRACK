@@ -4,10 +4,11 @@
  *
  * Internet -> API Gateway -> VPC Link -> internal load balancer -> ECS Fargate (private)
  *                                                                 -> RDS / DynamoDB
- * The microservices (MS-01, MS-02, MS-03, MS-06 and MS-11) run as ECS services. MS-01, MS-02,
- * MS-03 and MS-11 share one RDS instance with one database and one user for each service (see
- * infra/scripts/create-service-databases.sh); MS-06 uses DynamoDB. MS-03 asks MS-02 for the
- * facilities through the internal load balancer.
+ * The microservices (MS-01, MS-02, MS-03, MS-06, MS-09 and MS-11) run as ECS services. MS-01,
+ * MS-02, MS-03, MS-09 and MS-11 share one RDS instance with one database and one user for each
+ * service (see infra/scripts/create-service-databases.sh); MS-06 uses DynamoDB. MS-03 asks MS-02
+ * for the facilities through the internal load balancer. MS-09 reads the events of MS-03 from
+ * Kafka and keeps the audit trail.
  * Keycloak signs people in and issues the tokens: one more ECS service, with its own database on
  * the same RDS instance, published by API Gateway on /realms and /resources. The services read
  * its keys inside the network, through the load balancer.
@@ -77,6 +78,14 @@ locals {
       paths       = ["/api/v1/patients/*", "/internal/v1/patients/*"]
       health_path = "/actuator/health"
     }
+    # Audit trail (US-67, US-68): one read route, searched by referral or by request
+    ms09 = {
+      repository  = "ms09-audit"
+      port        = 8089
+      priority    = 70
+      paths       = ["/api/v1/audit"]
+      health_path = "/actuator/health"
+    }
     # The sign-in pages and the token endpoints of the realm, and the styles of those pages. The
     # administration console (/admin) is not routed
     keycloak = {
@@ -120,6 +129,7 @@ locals {
     "ANY /api/v1/referrals",
     "ANY /api/v1/referrals/{proxy+}",
     "ANY /api/v1/patients/{proxy+}",
+    "ANY /api/v1/audit",
   ]
 
   settings = {
@@ -215,6 +225,22 @@ locals {
       }
       entry_point = null
     }
+    ms09 = {
+      environment = {
+        DB_URL            = "jdbc:postgresql://${module.database.address}:${module.database.port}/ms09"
+        KEYCLOAK_ISSUER   = local.keycloak_issuer
+        KEYCLOAK_JWKS_URI = local.keycloak_jwks_uri
+        # The "Audit trail" screen of the web client calls MS-09 from the browser
+        MEDITRACK_CORS_ALLOWED_ORIGINS = local.cors_origins
+        # Reads the events of MS-03 on the private broker host, with its own consumer group
+        KAFKA_BOOTSTRAP_SERVERS = "broker.${local.zone}:9092"
+      }
+      secrets = {
+        DB_USERNAME = "${aws_secretsmanager_secret.this["ms09-database"].arn}:username::"
+        DB_PASSWORD = "${aws_secretsmanager_secret.this["ms09-database"].arn}:password::"
+      }
+      entry_point = null
+    }
     keycloak = {
       environment = {
         KC_DB_URL = "jdbc:postgresql://${module.database.address}:${module.database.port}/keycloak"
@@ -273,16 +299,17 @@ module "ecr" {
 }
 
 # Secrets are created empty; the pipeline and the directory host write their values, so no
-# secret is ever in Git or in the Terraform state. ms02-database, ms03-database, ms11-database and
-# keycloak-database hold the user name and the password that each of those services uses on the
-# shared RDS instance, broker the user and the password of RabbitMQ, keycloak the password of its
-# administrator, synthetic-users the secret from which the directory derives the fixed
-# passwords of the synthetic users, and ms11-internal the token that MS-01 sends to the internal
-# routes of MS-11
+# secret is ever in Git or in the Terraform state. ms02-database, ms03-database, ms09-database,
+# ms11-database and keycloak-database hold the user name and the password that each of those
+# services uses on the shared RDS instance, broker the user and the password of RabbitMQ, keycloak
+# the password of its administrator, synthetic-users the secret from which the directory derives
+# the fixed passwords of the synthetic users, and ms11-internal the token that MS-01 sends to the
+# internal routes of MS-11
 resource "aws_secretsmanager_secret" "this" {
   for_each = toset([
     "automation", "directory", "broker", "keycloak", "synthetic-users",
-    "ms02-database", "ms03-database", "ms11-database", "keycloak-database", "ms11-internal",
+    "ms02-database", "ms03-database", "ms09-database", "ms11-database", "keycloak-database",
+    "ms11-internal",
   ])
 
   name                    = "${local.name}/${each.value}"
@@ -356,6 +383,7 @@ module "database" {
     ms01     = aws_security_group.task["ms01"].id
     ms02     = aws_security_group.task["ms02"].id
     ms03     = aws_security_group.task["ms03"].id
+    ms09     = aws_security_group.task["ms09"].id
     ms11     = aws_security_group.task["ms11"].id
     keycloak = aws_security_group.task["keycloak"].id
     bastion  = module.bastion.security_group_id
@@ -407,9 +435,9 @@ module "automation_host" {
   client_security_group_ids = { ms01 = aws_security_group.task["ms01"].id }
 }
 
-# Kafka (events of MS-03), RabbitMQ (work queue of n8n) and OpenSearch (read model of MS-03). One
-# host, no high availability: the size is chosen for the budget of the lab. The port of the module
-# is Kafka; the rules below open the other two only to the service that uses each one
+# Kafka (events of MS-03, read by MS-09), RabbitMQ (work queue of n8n) and OpenSearch (read model
+# of MS-03). One host, no high availability: the size is chosen for the budget of the lab. The port
+# of the module is Kafka; the rules below open the other two only to the service that uses each one
 module "broker_host" {
   source = "../docker-host"
 
@@ -422,6 +450,7 @@ module "broker_host" {
   service_port              = 9092
   client_security_group_ids = {
     ms03 = aws_security_group.task["ms03"].id
+    ms09 = aws_security_group.task["ms09"].id
     n8n  = module.automation_host.security_group_id
   }
 }
