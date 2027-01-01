@@ -215,6 +215,15 @@ button:disabled { cursor: not-allowed; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 12px; }
 
 /* Narrow windows and phones: the sidebar becomes a menu and the detail covers the list */
+/* Audit trail: one search and a table read in chronological order */
+.audit-search { display: grid; grid-template-columns: 200px minmax(0, 1fr) auto; gap: 12px; align-items: end; max-width: 760px; }
+.audit-search .btn { margin-bottom: 16px; }
+.audit-table-wrap { overflow-x: auto; margin-bottom: 16px; }
+.audit-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.audit-table th { text-align: left; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.audit-table td { padding: 10px 12px; border-bottom: 1px solid #edf0f1; vertical-align: top; }
+.audit-table code { font-size: 12px; overflow-wrap: anywhere; }
+
 @media (max-width: 900px) {
   .auth-layout { grid-template-columns: 1fr; }
   .brand-panel { display: none; }
@@ -251,6 +260,7 @@ button:disabled { cursor: not-allowed; }
   .field-row { grid-template-columns: 1fr; gap: 0; }
   .filter-row { grid-template-columns: 1fr 1fr; }
   .filter-row .field:first-child { grid-column: 1 / -1; }
+  .audit-search { grid-template-columns: 1fr; gap: 0; }
   .center-state { padding: 16px; }
   .state-card { padding: 24px 20px 28px; }
   .btn { min-height: 48px; }
