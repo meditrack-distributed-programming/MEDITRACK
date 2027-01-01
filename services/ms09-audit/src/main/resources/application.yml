@@ -18,6 +18,14 @@ server:
   port: ${SERVER_PORT:8089}
 
 meditrack:
+  tokens:
+    # Public keys of the realm of Keycloak, the only issuer; the tokens themselves are checked locally
+    jwks-uri: ${KEYCLOAK_JWKS_URI:http://localhost:8180/realms/meditrack/protocol/openid-connect/certs}
+    # The address of the realm as the clients see it (the iss claim of its tokens)
+    issuer: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/meditrack}
+    audience: ${JWT_AUDIENCE:meditrack-api}
+    connect-timeout: 2s
+    read-timeout: 3s
   audit:
     # Kafka; empty = the consumer does not run and nothing is recorded
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:}

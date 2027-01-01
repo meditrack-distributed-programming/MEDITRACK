@@ -1,0 +1,37 @@
+# Added to compose.yml and compose.referrals.yml when MS-09 is in the branch: the audit trail, with
+# its own PostgreSQL (the password is the random one of the run). It reads the topic of MS-03 with
+# its own consumer group and checks the tokens of Keycloak, so the end-to-end test can sign in as an
+# auditor and read the trail of the referral it walked through.
+services:
+  postgres-ms09:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ms09
+      POSTGRES_USER: ms09
+      POSTGRES_PASSWORD: ${CI_DB_PASSWORD:?set CI_DB_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ms09 -d ms09"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  ms09:
+    build: ../../services/ms09-audit
+    environment:
+      DB_URL: jdbc:postgresql://postgres-ms09:5432/ms09
+      DB_USERNAME: ms09
+      DB_PASSWORD: ${CI_DB_PASSWORD}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      # Keycloak is the only issuer of the tokens (US-57)
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: http://localhost:18180/realms/meditrack
+    depends_on:
+      postgres-ms09:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+
+  web:
+    # Its proxy sends /api/v1/audit to MS-09 ("Audit trail")
+    depends_on:
+      - ms09

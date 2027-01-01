@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { canSeeAuditTrail, isOnlyAuditor } from './audit/permissions'
 import { Avatar, Brand, LanguageSwitch } from './components'
 import { canSeeFacilities } from './facilities/permissions'
 import { useLanguage } from './i18n'
@@ -6,7 +7,7 @@ import { hasOwnProfile } from './patients/permissions'
 import { referralRole } from './referrals/permissions'
 import type { Session } from './session'
 
-export type View = 'referrals' | 'facilities' | 'inbox' | 'profile'
+export type View = 'referrals' | 'facilities' | 'inbox' | 'profile' | 'audit'
 
 /**
  * The frame of every signed-in screen: side menu (a drawer on phones), the person, the language and
@@ -49,8 +50,10 @@ export function Shell({ session, view, onNavigate, inboxUnread = 0, onSignOut, c
   const entries: Array<{ view: View; icon: string; label: string }> = []
   if (referralRole(session.roles)) entries.push({ view: 'referrals', icon: '⇄', label: 'Referrals' })
   if (canSeeFacilities(session.roles)) entries.push({ view: 'facilities', icon: '⌂', label: 'Facilities' })
-  entries.push({ view: 'inbox', icon: '✉', label: 'Inbox' })
+  // MS-06 keeps no notices for an auditor, so their menu has no inbox
+  if (!isOnlyAuditor(session.roles)) entries.push({ view: 'inbox', icon: '✉', label: 'Inbox' })
   if (hasOwnProfile(session)) entries.push({ view: 'profile', icon: '☺', label: 'My profile' })
+  if (canSeeAuditTrail(session.roles)) entries.push({ view: 'audit', icon: '☰', label: 'Audit trail' })
 
   return (
     <div className="shell">

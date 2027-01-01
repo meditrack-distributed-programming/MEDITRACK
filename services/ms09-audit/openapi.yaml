@@ -1,16 +1,68 @@
 openapi: 3.0.3
 info:
   title: MediTrack MS-09 Audit API
-  version: 0.1.0
+  version: 0.2.0
   description: |
     Audit trail of MediTrack: who did what, to which resource and when. The service fills it from
-    the business events on Kafka (today the events of MS-03) and keeps no clinical data.
+    the business events on Kafka (today the events of MS-03) and keeps **no clinical data**: no
+    summary, no reason, no patient id. Nobody can change or remove an entry, not even through the
+    database.
 
-    This version only has the health endpoint. The query API for the role `AUDITOR` comes with
-    MED-381.
+    **Order.** Chronological, oldest first (the time of the event, then the order in which it was
+    recorded): a trail reads like a story.
+
+    **Who may read it.** Only the roles `AUDITOR` and `ADMIN` of the token. Any other role answers
+    403; a missing or invalid token answers 401.
+
+    **Authentication.** Every operation except the health check needs a bearer token issued by the
+    realm `meditrack` of Keycloak (RS256, verified with its JWKS). Errors use problem details
+    (RFC 9457).
 servers:
   - url: http://localhost:8089
+security:
+  - bearerAuth: []
 paths:
+  /api/v1/audit:
+    get:
+      summary: Read the trail of one referral or of one request
+      description: |
+        Send exactly one of `resourceId` (for example the id of a referral) or `correlationId`
+        (one request followed across the services). The whole trail is never returned at once.
+      operationId: searchAuditTrail
+      parameters:
+        - name: resourceId
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+          example: 0b7f3c1e-2a4d-4e6f-9a8b-1c2d3e4f5a6b
+        - name: correlationId
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: One page of the trail, oldest first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditPage' }
+        '400':
+          description: No filter, both filters, a value that cannot be an id, or a wrong page
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: The token has neither the role AUDITOR nor ADMIN
+        '503':
+          description: The database of the trail is not available
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
   /actuator/health:
     get:
       summary: Health of the service
@@ -24,8 +76,55 @@ paths:
               schema:
                 type: object
                 properties:
-                  status:
-                    type: string
-                    example: UP
+                  status: { type: string, example: UP }
         '503':
           description: The service or its database is not ready
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Id:
+      type: string
+      pattern: '^[A-Za-z0-9-]{1,64}$'
+    AuditPage:
+      type: object
+      required: [items, page, size, hasMore]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AuditEntry' }
+        page: { type: integer, example: 0 }
+        size: { type: integer, example: 50 }
+        hasMore:
+          type: boolean
+          description: Whether the next page has more entries
+    AuditEntry:
+      type: object
+      required: [eventId, occurredAt, sourceService, action, resourceType, resourceId, actorSubject, actorRole]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+          description: The event id of the envelope; each event is recorded once
+        occurredAt: { type: string, format: date-time }
+        sourceService: { type: string, example: ms03 }
+        action:
+          type: string
+          description: The event type in upper case
+          example: REFERRAL_SUBMITTED
+        resourceType: { type: string, example: referral }
+        resourceId: { type: string, example: 0b7f3c1e-2a4d-4e6f-9a8b-1c2d3e4f5a6b }
+        actorSubject:
+          type: string
+          description: The subject of the token of the person, or `system` for an automatic event
+        actorRole: { type: string, example: ORIGINATING_PHYSICIAN }
+        correlationId: { type: string, nullable: true }
+    Problem:
+      type: object
+      properties:
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }

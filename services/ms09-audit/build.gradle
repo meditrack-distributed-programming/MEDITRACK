@@ -10,9 +10,12 @@ dependencies {
     // The Spring Boot BOM manages the versions of the libraries below
     implementation platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
 
-    // Only the health endpoint for now; the query API comes with MED-381
+    // The query API of the trail, for the roles AUDITOR and ADMIN
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    // Verifies the access tokens of Keycloak with its public keys
+    implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
 
     // PostgreSQL with versioned schema migrations
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
@@ -28,6 +31,7 @@ dependencies {
     annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'com.tngtech.archunit:archunit-junit5:1.5.1'
     // A temporary PostgreSQL and a temporary Kafka in Docker for the functional tests
     testImplementation 'org.springframework.boot:spring-boot-testcontainers'

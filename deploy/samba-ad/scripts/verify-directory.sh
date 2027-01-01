@@ -73,19 +73,21 @@ check rejected "Password sent without TLS" \
     ldapwhoami -x -o nettimeout=3 -H ldap://localhost:389 \
     -D "physician01@$DNS_DOMAIN" -w "$(password_of physician01)"
 
-count 6 "Role organizational units" \
+count 7 "Role organizational units" \
     "(&(objectClass=organizationalUnit)(!(ou=MediTrack))(!(ou=Groups)))"
-count 24 "Synthetic users" "(&(objectClass=user)$SYNTHETIC_USERS)"
+count 28 "Synthetic users" "(&(objectClass=user)$SYNTHETIC_USERS)"
 count 3 "Disabled synthetic users" \
     "(&(objectClass=user)(userAccountControl:1.2.840.113556.1.4.803:=2)$SYNTHETIC_USERS)"
 
 # The directory is the only source of the people (US-55)
-count 6 "Role groups" "(objectClass=group)"
+count 7 "Role groups" "(objectClass=group)"
 count 1 "Physician in its role group with its facility" \
     "(&(sAMAccountName=physician01)(department=center-a)(memberOf=CN=ORIGINATING_PHYSICIAN,$GROUPS_DN))"
+count 1 "Auditor in its role group" \
+    "(&(sAMAccountName=auditor01)(memberOf=CN=AUDITOR,$GROUPS_DN))"
 count 1 "Patient in its role group with its patient id" \
     "(&(sAMAccountName=patient01)(employeeNumber=PAT-SYN-0001)(memberOf=CN=PATIENT,$GROUPS_DN))"
-count 23 "Synthetic users with a role" "(&(objectClass=user)(memberOf=*)$SYNTHETIC_USERS)"
+count 27 "Synthetic users with a role" "(&(objectClass=user)(memberOf=*)$SYNTHETIC_USERS)"
 
 # The account of Keycloak reads the directory and cannot change it
 check accepted "Keycloak account reads the directory" \
