@@ -136,10 +136,11 @@ jobs:
           ms02=$(tag_of services/ms02-facilities "${shared[@]}")
           ms03=$(tag_of services/ms03-referrals "${shared[@]}")
           ms06=$(tag_of services/ms06-notifications "${shared[@]}")
+          ms09=$(tag_of services/ms09-audit "${shared[@]}")
           ms11=$(tag_of services/ms11-patients "${shared[@]}")
           samba=$(tag_of deploy/samba-ad)
           keycloak=$(tag_of deploy/keycloak)
-          for pair in "ms01-identity $ms01" "ms02-facilities $ms02" "ms03-referrals $ms03" "ms06-notifications $ms06" "ms11-patients $ms11"; do
+          for pair in "ms01-identity $ms01" "ms02-facilities $ms02" "ms03-referrals $ms03" "ms06-notifications $ms06" "ms09-audit $ms09" "ms11-patients $ms11"; do
             read -r name tag <<<"$pair"
             exists "$name" "$tag" || bash .github/scripts/gradle-retry.sh ":services:$name:bootJar" --no-daemon
             publish "$name" "$tag" "services/$name"
@@ -158,7 +159,7 @@ jobs:
           mirror rabbitmq "$RABBITMQ_VERSION" rabbitmq
           mirror opensearch "$OPENSEARCH_VERSION" opensearchproject/opensearch
           echo "SAMBA_TAG=$samba" >> "$GITHUB_ENV"
-          echo "TF_VAR_image_tags={\"ms01\":\"$ms01\",\"ms02\":\"$ms02\",\"ms03\":\"$ms03\",\"ms06\":\"$ms06\",\"ms11\":\"$ms11\",\"keycloak\":\"$keycloak\"}" >> "$GITHUB_ENV"
+          echo "TF_VAR_image_tags={\"ms01\":\"$ms01\",\"ms02\":\"$ms02\",\"ms03\":\"$ms03\",\"ms06\":\"$ms06\",\"ms09\":\"$ms09\",\"ms11\":\"$ms11\",\"keycloak\":\"$keycloak\"}" >> "$GITHUB_ENV"
 
       # MS-01 and Keycloak cannot start before the directory has published its certificate and
       # the passwords of their accounts. An environment created before Keycloak has the secret
@@ -177,7 +178,7 @@ jobs:
             "$ARTIFACTS_BUCKET" deploy/aws/directory deploy-directory.sh \
             "$ENVIRONMENT" "$AWS_REGION" "${{ steps.ecr.outputs.registry }}" "$SAMBA_TAG"
 
-      # MS-02, MS-03 and MS-11 share the RDS server of MS-01 but each has its own database and
+      # MS-02, MS-03, MS-09 and MS-11 share the RDS server of MS-01 but each has its own database and
       # user, which must exist before their ECS services start. The bastion is the host that
       # reaches the database; the script can be repeated and never prints a password
       - name: One database and one user for each service
@@ -254,7 +255,7 @@ jobs:
 
       - name: The services run the new version
         run: |
-          names=(ms01 ms02 ms03 ms06 ms11 keycloak)
+          names=(ms01 ms02 ms03 ms06 ms09 ms11 keycloak)
           # One wait lasts 10 minutes; the first start of Keycloak (its tables and the realm) can
           # need more, so a second wait is allowed before the step fails
           aws ecs wait services-stable --cluster "$CLUSTER" --services "${names[@]/#/meditrack-$ENVIRONMENT-}" ||
@@ -307,6 +308,8 @@ jobs:
           check 200 "$API_ENDPOINT/api/v1/facilities/hospital-b"
           check 401 "$API_ENDPOINT/api/v1/referrals"
           check 401 "$API_ENDPOINT/api/v1/patients/PAT-SYN-0001"
+          # The audit trail is read only with the token of an auditor or an administrator
+          check 401 "$API_ENDPOINT/api/v1/audit?resourceId=REF-0001"
           # Internal routes are never published
           check 404 "$API_ENDPOINT/internal/v1/notices"
           check 404 "$API_ENDPOINT/internal/v1/patients/PAT-SYN-0001"
