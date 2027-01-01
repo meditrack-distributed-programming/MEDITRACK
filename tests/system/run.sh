@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
-# Starts the whole system (web client, MS-01, MS-06, MS-11, MS-02 and MS-03 when they are in the branch, their
-# databases, Kafka, OpenSearch, the directory and Keycloak) with
+# Starts the whole system (web client, MS-01, MS-06, MS-11, MS-02, MS-03 and MS-09 when they are in the branch,
+# their databases, Kafka, OpenSearch, the directory and Keycloak) with
 # Docker Compose and runs the end-to-end tests against it.
 #
 # Usage: run.sh
-# The jars must be built first: ./gradlew :services:ms01-identity:bootJar :services:ms02-facilities:bootJar :services:ms03-referrals:bootJar :services:ms06-notifications:bootJar :services:ms11-patients:bootJar
+# The jars must be built first: ./gradlew :services:ms01-identity:bootJar :services:ms02-facilities:bootJar :services:ms03-referrals:bootJar :services:ms06-notifications:bootJar :services:ms09-audit:bootJar :services:ms11-patients:bootJar
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export MSYS_NO_PATHCONV=1
 
 # MS-02 and MS-03 join the system when both are in the branch
 referrals=(); [[ -e services/ms02-facilities/Dockerfile && -e services/ms03-referrals/Dockerfile ]] && referrals=(-f deploy/ci/compose.referrals.yml)
-compose() { docker compose -f deploy/ci/compose.yml "${referrals[@]}" -f deploy/ci/compose.directory.yml "$@"; }
+# MS-09 reads the events of MS-03, so it joins only together with them
+audit=(); [[ ${#referrals[@]} -gt 0 && -e services/ms09-audit/Dockerfile ]] && audit=(-f deploy/ci/compose.audit.yml)
+compose() { docker compose -f deploy/ci/compose.yml "${referrals[@]}" "${audit[@]}" -f deploy/ci/compose.directory.yml "$@"; }
 
 work="$(mktemp -d)"
 # Random secrets for this run only
@@ -25,7 +27,8 @@ export CI_DB_PASSWORD CI_CLIENT_SECRET CI_KEYCLOAK_DB_PASSWORD CI_MS11_TOKEN CI_
 
 cleanup() {
     status=$?
-    if (( status != 0 )); then compose logs --tail 60 samba-ad keycloak ms01 ms02 ms03 ms06 ms11 web || true; fi
+    logged=(samba-ad keycloak ms01 ms02 ms03 ms06 ms11 web); (( ${#audit[@]} )) && logged+=(ms09)
+    if (( status != 0 )); then compose logs --tail 60 "${logged[@]}" || true; fi
     # Volumes are removed only on the disposable machine of the pipeline
     if [[ "${CI:-}" == true ]]; then compose down -v --remove-orphans >/dev/null 2>&1 || true
     else compose down --remove-orphans >/dev/null 2>&1 || true; fi
@@ -67,5 +70,5 @@ KEYCLOAK_URL=http://localhost:18180 VERIFY_WEB_URL=http://localhost:18080 VERIFY
 E2E_PATIENT_PASSWORD="$patient_password" E2E_PATIENT_ID="$(guid_of patient01)" E2E_CLIENT_SECRET="$CI_CLIENT_SECRET" \
     E2E_PHYSICIAN_PASSWORD="$(password_of physician01)" E2E_ORIGIN_COORDINATOR_PASSWORD="$(password_of origcoord01)" \
     E2E_RECEIVING_COORDINATOR_PASSWORD="$(password_of recvcoord01)" E2E_ADMIN_PASSWORD="$(password_of mtadmin01)" \
-    E2E_REFERRALS="${#referrals[@]}" \
+    E2E_AUDITOR_PASSWORD="$(password_of auditor01)" E2E_REFERRALS="${#referrals[@]}" E2E_AUDIT="${#audit[@]}" \
     npm exec --workspace=meditrack-web -- playwright test --config playwright.system.config.ts
