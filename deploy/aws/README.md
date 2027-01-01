@@ -13,7 +13,7 @@ push to qa or main ─▶ ci: the same tests ─▶ deploy.yml
 
 | Part | Where it runs | Folder |
 | --- | --- | --- |
-| MS-01, MS-02, MS-03, MS-06 and Keycloak | ECS Fargate in private subnets | `infra/terraform/modules/ecs-service`; the image of Keycloak is built from `deploy/keycloak` |
+| MS-01, MS-02, MS-03, MS-06, MS-09, MS-11 and Keycloak | ECS Fargate in private subnets | `infra/terraform/modules/ecs-service`; the image of Keycloak is built from `deploy/keycloak` |
 | Web client | Amazon S3 website | `infra/terraform/modules/static-web` |
 | Directory (Samba AD) | Private EC2 host | `directory/` |
 | n8n | Private EC2 host | `n8n/` |
@@ -29,7 +29,7 @@ creates the secrets empty.
 | Secret | Who writes it |
 | --- | --- |
 | Database administrator | Amazon RDS |
-| `meditrack-<env>/automation`, `/broker`, `/keycloak` (administrator), `/ms02-database`, `/ms03-database`, `/ms11-database`, `/keycloak-database` | `infra/scripts/seed-secrets.sh`, once; the database users are created from them by `infra/scripts/create-service-databases.sh`, which the workflow runs on the bastion before the services start |
+| `meditrack-<env>/automation`, `/broker`, `/keycloak` (administrator), `/ms02-database`, `/ms03-database`, `/ms09-database`, `/ms11-database`, `/keycloak-database` | `infra/scripts/seed-secrets.sh`, once; the database users are created from them by `infra/scripts/create-service-databases.sh`, which the workflow runs on the bastion before the services start |
 | `meditrack-<env>/ms11-internal` | `infra/scripts/seed-secrets.sh`, once: the token that MS-01 sends to `/internal/v1/patients` of MS-11 when a patient registers (US-63); both services read it |
 | `meditrack-<env>/synthetic-users` | `infra/scripts/seed-secrets.sh`, from `SYNTHETIC_USERS_SECRET` of the GitHub environment, each time it changes |
 | `meditrack-<env>/directory` | `directory/deploy-directory.sh`, from the directory: certificate authority, registration account (MS-01) and read-only account `svc-keycloak` (Keycloak) |
@@ -74,7 +74,7 @@ Keycloak is published by the same API Gateway as the services, so every client u
 | What | Address |
 | --- | --- |
 | Sign-in page and tokens (issuer) | `<api endpoint>/realms/meditrack` |
-| Keys read by MS-02, MS-03, MS-06 and MS-11 | `http://<internal load balancer>/realms/meditrack/protocol/openid-connect/certs` |
+| Keys read by MS-02, MS-03, MS-06, MS-09 and MS-11 | `http://<internal load balancer>/realms/meditrack/protocol/openid-connect/certs` |
 | Token of n8n (client `meditrack-n8n`) | `http://<internal load balancer>/realms/meditrack/protocol/openid-connect/token` |
 
 The web client, the Windows installer and the APK are built with `VITE_KEYCLOAK_URL` set to the
@@ -108,4 +108,5 @@ Run the `destroy` workflow by hand and write the environment name twice. The buc
 - The website itself is HTTP on S3; HTTPS comes from the Cloudflare domain.
 - The brokers are one host without high availability. If it stops, MS-03 still writes every event
   to its outbox table first, so none is lost, and the jobs already queued stay on the disk of
-  RabbitMQ.
+  RabbitMQ. MS-09 resumes from the last event it recorded (its consumer group keeps the position),
+  so the audit trail only arrives later.
