@@ -10,9 +10,13 @@ dependencies {
     // The Spring Boot BOM manages the versions of the libraries below
     implementation platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
 
-    // Only the health endpoint is served over HTTP: MS-05 has no public API
+    // HTTP: the health endpoint and the list of the receiving coordinators
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
+
+    // The list checks the access tokens of Keycloak (the only issuer), as MS-03 and MS-09 do
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
 
     // PostgreSQL with versioned schema migrations
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
@@ -28,6 +32,8 @@ dependencies {
     annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    // MockMvc, to call the list with a token in the functional tests
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'com.tngtech.archunit:archunit-junit5:1.5.1'
     // A temporary PostgreSQL and a temporary Kafka in Docker for the functional tests
     testImplementation 'org.springframework.boot:spring-boot-testcontainers'
