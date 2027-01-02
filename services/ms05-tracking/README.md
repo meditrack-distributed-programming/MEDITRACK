@@ -3,7 +3,8 @@
 Spring Boot service (Java 21, hexagonal and event-driven) that follows every referral of MediTrack
 through the events of MS-03, keeps for each one its **current stage and since when it waits
 there**, and publishes **`DeadlineExceeded` once per referral, version and stage** when it waits
-too long. It owns a PostgreSQL database and has no public API: it only uses Kafka.
+too long. It owns a PostgreSQL database. Its only public operation is the list of the receiving
+coordinators, `GET /api/v1/tracking/pending` (SRS FR-028).
 
 ## Deadlines
 
@@ -24,8 +25,27 @@ of MS-03 is off (`RECEIPT_OVERDUE_ENABLED=false`), so a warning never comes twic
 
 **Who is warned.** n8n turns each `DeadlineExceeded` into one notice in the inbox of the physician
 who sent the referral (`RECEIPT_OVERDUE` or `REVIEW_OVERDUE`, see `automation/n8n/README.md`). The
-coordinators of the destination, who have to act, see the overdue referrals of their facility in
-their own list and get them live over MQTT (the next parts of MS-05).
+receiving coordinators of the destination, who have to act, see the pending and overdue referrals
+of their facility in their own list (below); the live alert over MQTT is the next part of MS-05.
+
+## The list of the receiving coordinator (FR-028)
+
+`GET /api/v1/tracking/pending` answers the referrals that wait for the facility of the caller:
+`SUBMITTED` (waits for the receipt) and `RECEIVED` (waits for the review), the earliest deadline
+first, so every overdue referral comes before the ones still in time. It is the query side of
+CQRS: it reads `referral_tracking` and never asks MS-03.
+
+- **Who.** Only the role `RECEIVING_COORDINATOR` (401 without a valid token of Keycloak, 403 with
+  another role). The token is checked locally, as in MS-03 and MS-09.
+- **Which facility.** Only the `facility_id` claim of the token, which Keycloak reads from the
+  directory; there is no parameter, so a coordinator never sees another facility. A token without
+  it answers 403.
+- **Each line.** Referral id, stage, waiting since, deadline, elapsed hours, overdue yes or no,
+  origin facility. No patient data. The deadline comes from the same `DeadlinePolicy` as the
+  alerts, so the list and the alerts always agree. At most 200 lines.
+
+The list is kept by MS-05, so a coordinator who was not connected still finds every overdue
+referral when they come back. The web client shows it in the screen "Pending and overdue".
 
 ## What is kept, and what is not
 
@@ -84,13 +104,15 @@ Hexagonal packages, as in MS-03, protected by `HexagonalArchitectureTest`:
 
 | Package | Holds |
 | --- | --- |
-| `domain` | `Stage`, `TrackedReferral` (which state is newer), `DeadlinePolicy` (the limit of each stage) and `DeadlineAlert`. No framework |
-| `ports.in` | `TrackReferral` and `CheckDeadlines`, the two use cases |
+| `domain` | `Stage`, `TrackedReferral` (which state is newer), `DeadlinePolicy` (the limit of each stage), `DeadlineAlert` and `PendingReferral` (a line of the list, overdue or not). No framework |
+| `ports.in` | `TrackReferral`, `CheckDeadlines` and `ListPendingReferrals`, the three use cases |
 | `ports.out` | `ReferralTrackingStore`, `DeadlineAlerts` (the outbox) and `AlertPublisher` (where an alert is sent) |
-| `application` | `TrackReferralService` and `CheckDeadlinesService`, only with the domain and the ports |
+| `application` | `TrackReferralService`, `CheckDeadlinesService` and `ListPendingReferralsService`, only with the domain and the ports |
 | `adapters.messaging` | The Kafka consumer of MS-03 and `KafkaAlertPublisher`, which sends `DeadlineExceeded` |
 | `adapters.persistence` | The PostgreSQL stores of the view and of the alerts |
 | `adapters.scheduling` | The timer of the deadline check |
+| `adapters.web` | `PendingReferralsController`, the list of the receiving coordinators |
+| `adapters.security` | The check of the tokens of Keycloak and who may call the list |
 
 `AlertPublisher` is a port on purpose: a second channel, such as MQTT, is one more adapter, and
 the deadline rule does not change.
@@ -134,12 +156,13 @@ must be running.
 | `ReferralEventConsumerTest` | Against Kafka and PostgreSQL: a submitted then received referral is kept as `RECEIVED` since the receipt; a broken message and the overdue alert do not hold back the next events |
 | `CheckDeadlinesServiceTest` | With 72 hours per stage: a referral received in time but not reviewed gets one alert for `RECEIVED`; one handled in time gets none; an alert that Kafka did not take is sent once at the next check, with the same event id |
 | `DeadlineExceededFlowTest` | Against Kafka and PostgreSQL: a referral not received in time produces exactly one `DeadlineExceeded`, although the check runs every half second, and it has no patient data |
+| `PendingReferralsApiTest` | Against PostgreSQL, with signed test tokens: a receiving coordinator sees only the referrals that wait for their facility; an overdue one is marked and listed first; another role, or a token without a facility, gets 403 |
 
 ## Configuration
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `SERVER_PORT` | `8085` | HTTP port of the service (only `/actuator/health`) |
+| `SERVER_PORT` | `8085` | HTTP port of the service (`/actuator/health` and the list) |
 | `DB_URL` | `jdbc:postgresql://localhost:5438/ms05` | Own PostgreSQL database |
 | `DB_USERNAME` | `ms05` | Own database user |
 | `DB_PASSWORD` | empty | Password of that user; never commit it |
@@ -150,6 +173,10 @@ must be running.
 | `DEADLINE_SUBMITTED` | `72h` | Limit to confirm the receipt |
 | `DEADLINE_RECEIVED` | `72h` | Limit to accept or return a received referral |
 | `DEADLINE_CHECK_EVERY` | `1m` | Pause between two deadline checks |
+| `KEYCLOAK_JWKS_URI` | `http://localhost:8180/realms/meditrack/protocol/openid-connect/certs` | Public keys of the realm of Keycloak |
+| `KEYCLOAK_ISSUER` | `http://localhost:8180/realms/meditrack` | Expected `iss` of the tokens (the realm as the clients see it) |
+| `JWT_AUDIENCE` | `meditrack-api` | Value the `aud` claim must contain |
+| `MEDITRACK_CORS_ALLOWED_ORIGINS` | the local web client and the desktop client | Browsers that may call the list |
 | `LOG_FORMAT` | `logstash` | Format of the structured logs |
 
 The database has a time budget: 3 seconds to connect and 5 seconds per statement.

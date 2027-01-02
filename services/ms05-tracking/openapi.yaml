@@ -1,17 +1,45 @@
 openapi: 3.0.3
 info:
   title: MediTrack MS-05 Tracking and Deadlines API
-  version: 0.1.0
+  version: 0.2.0
   description: |
     MS-05 follows every referral through the events of MS-03, keeps its current stage and since
     when it waits, and publishes DeadlineExceeded on Kafka (topic meditrack.deadlines.v1, contract
-    events/deadline-exceeded.schema.json) when it waits too long. It has no public API: it only
-    uses Kafka.
+    events/deadline-exceeded.schema.json) when it waits too long.
 
-    This file only describes the health endpoint.
+    Its only public operation is the list of the receiving coordinators (SRS FR-028): the
+    referrals that wait for the receipt or the review of their facility, the overdue ones first.
+    The facility comes only from the token of Keycloak, never from a parameter. No patient data.
 servers:
   - url: http://localhost:8085
 paths:
+  /api/v1/tracking/pending:
+    get:
+      summary: The pending and overdue referrals of the facility of the caller
+      description: |
+        Only for the role RECEIVING_COORDINATOR. The facility is the facility_id claim of the
+        token. SUBMITTED waits for the receipt, RECEIVED for the review. The earliest deadline comes
+        first, so every overdue referral comes before the ones still in time. At most 200 lines.
+      operationId: listPendingReferrals
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The referrals that wait for the facility, possibly none
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PendingReferral'
+        '401':
+          description: Missing or invalid token
+        '403':
+          description: The token is not of a receiving coordinator, or has no facility
   /actuator/health:
     get:
       summary: Health of the service
@@ -30,3 +58,42 @@ paths:
                     example: UP
         '503':
           description: The service or its database is not ready
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token of the realm meditrack of Keycloak (RS256)
+  schemas:
+    PendingReferral:
+      type: object
+      required: [referralId, stage, waitingSince, deadline, elapsedHours, overdue, originFacilityId]
+      properties:
+        referralId:
+          type: string
+          format: uuid
+        stage:
+          type: string
+          enum: [SUBMITTED, RECEIVED]
+          description: SUBMITTED waits for the receipt, RECEIVED for the review
+        waitingSince:
+          type: string
+          format: date-time
+          description: When the referral entered this stage
+        deadline:
+          type: string
+          format: date-time
+          description: When the limit of the stage ends (72 hours by default)
+        elapsedHours:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Whole hours it has waited so far
+        overdue:
+          type: boolean
+          description: True once the deadline has passed
+        originFacilityId:
+          type: string
+          description: The facility that sent it
+          example: hosp-a
