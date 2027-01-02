@@ -36,8 +36,10 @@ docker compose run --rm kafka-init
 docker compose run --rm rabbitmq-init
 
 say "5/5 What is running"
-docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:19092 \
-    --describe --topic meditrack.referrals.v1 | sed -n 1p
+for topic in meditrack.referrals.v1 meditrack.deadlines.v1; do
+    docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:19092 \
+        --describe --topic "$topic" | sed -n 1p
+done
 docker compose exec -T rabbitmq rabbitmqctl -q list_queues -p meditrack name messages
 curl -fsS 'http://localhost:9200/_cluster/health?filter_path=status,number_of_nodes'; echo
 docker compose ps --format 'table {{.Service}}\t{{.Status}}'
