@@ -58,6 +58,9 @@ export function watchLiveAlerts(
         // MS-05 accepts only client ids that start with the facility and a dot
         clientId: `${facilityId}.${Math.random().toString(36).slice(2, 12)}`,
         clean: true,
+        // A ping every 30 seconds: RabbitMQ closes a WebSocket that sends nothing for 60 seconds,
+        // and an alert published while the client reconnects would be lost
+        keepalive: 30,
         connectTimeout: 5_000,
         reconnectPeriod: 5_000,
       })
