@@ -311,8 +311,11 @@ services:
       DB_URL: jdbc:postgresql://postgres-ms05:5432/ms05
       DB_USERNAME: ms05
       DB_PASSWORD: ${MS05_DB_PASSWORD:-}
-      # Reads the events of MS-03 from the topic with its own consumer group
+      # Reads the events of MS-03 with its own consumer group and publishes DeadlineExceeded
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      # 72 hours per stage; a few minutes show the alert live (for example 2m)
+      DEADLINE_SUBMITTED: ${MS05_DEADLINE_SUBMITTED:-72h}
+      DEADLINE_RECEIVED: ${MS05_DEADLINE_RECEIVED:-72h}
     ports:
       # Reachable from this computer and not from the network
       - "127.0.0.1:${MS05_PORT:-8085}:8085"
@@ -385,18 +388,22 @@ services:
     restart: unless-stopped
 
   kafka-init:
-    # Creates the topic and stops. Running it again changes nothing
+    # Creates the topics and stops. Running it again changes nothing
     image: apache/kafka:3.9.0
     depends_on:
       kafka:
         condition: service_healthy
     entrypoint: ["/bin/sh", "-c"]
     # Three partitions: the events of one referral stay in one partition, so they keep their order.
-    # Seven days of retention: the read model can be rebuilt by reading the topic again
+    # Seven days of retention: the read model can be rebuilt by reading the topic again.
+    # meditrack.referrals.v1 carries the facts of MS-03, meditrack.deadlines.v1 the alerts of MS-05
     command:
       - >-
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists
         --topic meditrack.referrals.v1 --partitions 3 --replication-factor 1
+        --config retention.ms=604800000 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists
+        --topic meditrack.deadlines.v1 --partitions 3 --replication-factor 1
         --config retention.ms=604800000
     restart: "no"
 
