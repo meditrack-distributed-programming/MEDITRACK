@@ -12,21 +12,21 @@ Compose files for the local environment.
 | `ms02` | MS-02 Healthcare Facilities (catalog of facilities), container | `http://localhost:8082` |
 | `ms03` | MS-03 Referral Management, container | `http://localhost:8083` |
 | `postgres-ms05` | PostgreSQL database of MS-05, own user | `localhost:5438` |
-| `ms05` | MS-05 Tracking and Deadlines (stage of each referral, from the events of MS-03, and the list of the receiving coordinators), container | `http://localhost:8085` |
+| `ms05` | MS-05 Tracking and Deadlines (stage of each referral, from the events of MS-03, the list of the receiving coordinators and their live alerts), container | `http://localhost:8085` |
 | `postgres-ms09` | PostgreSQL database of MS-09, own user | `localhost:5437` |
 | `ms09` | MS-09 Audit (trail of the events of MS-03), container | `http://localhost:8089` |
 | `postgres-ms11` | PostgreSQL database of MS-11, own user | `localhost:5436` |
 | `ms11` | MS-11 Patient Registry (administrative profile of the patients), container | `http://localhost:8091` |
 | `kafka` | Kafka 3.9 in KRaft mode, one node. Events of MS-03 | `localhost:9092` |
 | `kafka-init` | One-shot job: creates the topic `meditrack.referrals.v1` (3 partitions) and exits | none |
-| `rabbitmq` | RabbitMQ 4 with the management plugin, vhost `meditrack` | AMQP `localhost:5672`, console `http://localhost:15672` |
-| `rabbitmq-init` | One-shot job: imports the queues of [`rabbitmq-definitions.json`](rabbitmq-definitions.json) and exits | none |
+| `rabbitmq` | RabbitMQ 4 with the management, MQTT, Web MQTT and HTTP authorization plugins, vhost `meditrack`. MQTT settings in [`rabbitmq-mqtt.conf`](rabbitmq-mqtt.conf) | AMQP `localhost:5672`, console `http://localhost:15672`, MQTT `localhost:1883`, Web MQTT `ws://localhost:15675/ws` |
+| `rabbitmq-init` | One-shot job: imports the queues of [`rabbitmq-definitions.json`](rabbitmq-definitions.json) and the user `ms05-mqtt` of [`rabbitmq-mqtt-user.json`](rabbitmq-mqtt-user.json), and exits | none |
 | `opensearch` | OpenSearch 2.17, one node, security plugin off (local only): read model of the referrals | `http://localhost:9200` |
 | `n8n` | Patient emails, see [automation/n8n](../../automation/n8n/README.md) | `http://localhost:5678` |
 | `keycloak` | Keycloak 26.8.4, realm `meditrack` federated with `samba-ad`. Profile `keycloak`, see [deploy/keycloak](../keycloak/README.md) | `http://localhost:8180` |
 | `postgres-keycloak` | PostgreSQL database of Keycloak, in memory. Profile `keycloak` | none |
 
-MS-01 and MS-06 run on this computer as jars, started by [`run-local.sh`](../../automation/n8n/run-local.sh). MS-02, MS-03, MS-05, MS-09 and MS-11 run here as containers: they are the same images that later run on ECS in AWS. MS-03 asks MS-02 for the facilities at `http://ms02:8082`. MS-02, MS-03, MS-05, MS-09 and MS-11 check the tokens with the public keys of Keycloak (`http://keycloak:8080`), so they start even if Keycloak is not running yet (a request with a token then needs the profile `keycloak`). When a patient registers, MS-01 creates the profile in MS-11 through its internal route (US-63); both get the same `MS11_INTERNAL_TOKEN`. MS-05 and MS-09 read the topic of MS-03, each with its own consumer group: MS-05 keeps the stage of every referral and MS-09 the audit trail, each in its own database.
+MS-01 and MS-06 run on this computer as jars, started by [`run-local.sh`](../../automation/n8n/run-local.sh). MS-02, MS-03, MS-05, MS-09 and MS-11 run here as containers: they are the same images that later run on ECS in AWS. MS-03 asks MS-02 for the facilities at `http://ms02:8082`. MS-02, MS-03, MS-05, MS-09 and MS-11 check the tokens with the public keys of Keycloak (`http://keycloak:8080`), so they start even if Keycloak is not running yet (a request with a token then needs the profile `keycloak`). When a patient registers, MS-01 creates the profile in MS-11 through its internal route (US-63); both get the same `MS11_INTERNAL_TOKEN`. MS-05 and MS-09 read the topic of MS-03, each with its own consumer group: MS-05 keeps the stage of every referral and MS-09 the audit trail, each in its own database. MS-05 also publishes the live deadline alerts on the MQTT plugin of RabbitMQ, and RabbitMQ asks MS-05 (`http://ms05:8085/internal/v1/mqtt/*`) whether a receiving coordinator may read them; without `ms05` running, RabbitMQ refuses those connections and everything else keeps working.
 
 ## Commands
 
@@ -44,6 +44,9 @@ export MS11_DB_PASSWORD='choose-another-local-password'
 export MS11_INTERNAL_TOKEN="$(openssl rand -hex 32)"
 # Password of the RabbitMQ user `meditrack`; required, there is no default
 export RABBITMQ_PASSWORD='choose-another-local-password'
+# Password of `ms05-mqtt`, the RabbitMQ user that publishes the live alerts of MS-05 (letters and
+# digits only); empty = no live alerts
+export MS05_MQTT_PASSWORD="$(openssl rand -hex 16)"
 # Receives the warnings of n8n; needed whenever the n8n container is created
 export MEDITRACK_MAIL_FROM='you@gmail.com'
 

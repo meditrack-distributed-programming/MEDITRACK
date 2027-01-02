@@ -323,6 +323,9 @@ services:
       # profile keycloak)
       KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs
       KEYCLOAK_ISSUER: ${KEYCLOAK_URL:-http://localhost:8180}/realms/meditrack
+      # Live alerts on the MQTT plugin of RabbitMQ, with the own user created by rabbitmq-init
+      MQTT_URL: tcp://rabbitmq:1883
+      MQTT_PASSWORD: ${MS05_MQTT_PASSWORD:-}
     ports:
       # Reachable from this computer and not from the network
       - "127.0.0.1:${MS05_PORT:-8085}:8085"
@@ -415,9 +418,10 @@ services:
     restart: "no"
 
   rabbitmq:
-    # Work queue between the two workflows of n8n (AMQP). The exchange and the queues are imported
-    # by rabbitmq-init: a broker that loads a definitions file when it starts does not create its
-    # default user
+    # Work queue between the two workflows of n8n (AMQP) and the live deadline alerts of MS-05 (MQTT,
+    # Web MQTT for the browser). The exchange, the queues and the user of MS-05 are imported by
+    # rabbitmq-init: a broker that loads a definitions file when it starts does not create its
+    # default user. RabbitMQ asks MS-05 whether a receiving coordinator may connect
     image: rabbitmq:4.0-management-alpine
     hostname: rabbitmq
     environment:
@@ -429,9 +433,13 @@ services:
       # Reachable from this computer and not from the network
       - "127.0.0.1:${RABBITMQ_AMQP_PORT:-5672}:5672"
       - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+      # MQTT for MS-05 started with Gradle, and Web MQTT for the web client started with npm
+      - "127.0.0.1:${RABBITMQ_MQTT_PORT:-1883}:1883"
+      - "127.0.0.1:${RABBITMQ_WEB_MQTT_PORT:-15675}:15675"
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
       - ./rabbitmq.conf:/etc/rabbitmq/conf.d/10-meditrack.conf:ro
+      - ./rabbitmq-mqtt.conf:/etc/rabbitmq/conf.d/20-mqtt.conf:ro
       - ./rabbitmq-enabled-plugins:/etc/rabbitmq/enabled_plugins:ro
     healthcheck:
       test: ["CMD-SHELL", "rabbitmq-diagnostics -q check_running && rabbitmq-diagnostics -q check_local_alarms"]
@@ -441,8 +449,9 @@ services:
     restart: unless-stopped
 
   rabbitmq-init:
-    # Imports the exchange, the work queue, the three retry queues (10, 30 and 90 seconds) and the
-    # dead-letter queue, and stops. Running it again changes nothing
+    # Imports the exchange, the work queue, the three retry queues (10, 30 and 90 seconds), the
+    # dead-letter queue and the user of MS-05 (it may only publish the live alerts), and stops.
+    # Running it again changes nothing
     image: rabbitmq:4.0-management-alpine
     depends_on:
       rabbitmq:
@@ -450,19 +459,30 @@ services:
     environment:
       RABBITMQ_USER: ${RABBITMQ_USER:-meditrack}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-}
+      # Letters and digits only. Empty: MS-05 sends no live alerts
+      MS05_MQTT_PASSWORD: ${MS05_MQTT_PASSWORD:-}
     volumes:
       - ./rabbitmq-definitions.json:/definitions.json:ro
+      - ./rabbitmq-mqtt-user.json:/mqtt-user.json:ro
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
         [ -n "$$RABBITMQ_PASSWORD" ] || { echo "export RABBITMQ_PASSWORD before starting the broker"; exit 1; }
         auth=$$(printf '%s:%s' "$$RABBITMQ_USER" "$$RABBITMQ_PASSWORD" | base64)
-        for i in $$(seq 1 30); do
-          wget -q -O /dev/null --header "Authorization: Basic $$auth" --header 'Content-Type: application/json' \
-            --post-file /definitions.json http://rabbitmq:15672/api/definitions && echo "topology imported" && exit 0
-          sleep 2
-        done
-        echo "the topology was not imported"; exit 1
+        post_definitions() {
+          for i in $$(seq 1 30); do
+            wget -q -O /dev/null --header "Authorization: Basic $$auth" --header 'Content-Type: application/json' \
+              --post-file "$$1" http://rabbitmq:15672/api/definitions && return 0
+            sleep 2
+          done
+          return 1
+        }
+        post_definitions /definitions.json || { echo "the topology was not imported"; exit 1; }
+        echo "topology imported"
+        [ -n "$$MS05_MQTT_PASSWORD" ] || { echo "MS05_MQTT_PASSWORD is empty: MS-05 sends no live alerts"; exit 0; }
+        sed "s/@MS05_MQTT_PASSWORD@/$$MS05_MQTT_PASSWORD/" /mqtt-user.json > /tmp/mqtt-user.json
+        post_definitions /tmp/mqtt-user.json || { echo "the user of MS-05 was not created"; exit 1; }
+        echo "user ms05-mqtt ready"
     restart: "no"
 
   opensearch:

@@ -1,0 +1,17 @@
+{
+  "users": [
+    { "name": "ms05-mqtt", "password": "@MS05_MQTT_PASSWORD@", "tags": [] }
+  ],
+  "permissions": [
+    { "user": "ms05-mqtt", "vhost": "meditrack", "configure": "^$", "write": "^amq\\.topic$", "read": "^$" }
+  ],
+  "topic_permissions": [
+    {
+      "user": "ms05-mqtt",
+      "vhost": "meditrack",
+      "exchange": "amq.topic",
+      "write": "^meditrack\\.deadlines\\.escalations\\..+$",
+      "read": "^$"
+    }
+  ]
+}
