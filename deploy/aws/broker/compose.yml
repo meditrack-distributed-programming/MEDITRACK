@@ -1,9 +1,10 @@
 # Message brokers and OpenSearch of one AWS environment, on their own private host. Started by
-# deploy-broker.sh, which exports REGISTRY (the ECR address), the image tags, BROKER_ADDRESS and
-# the RabbitMQ user. rabbitmq.conf, rabbitmq-enabled-plugins and rabbitmq-definitions.json are
-# copied by the pipeline from deploy/compose, so local and AWS use the same topology.
-# The security group of the host decides who reaches each port: Kafka 9092 (MS-03 and n8n),
-# RabbitMQ 5672 (n8n) and OpenSearch 9200 (MS-03).
+# deploy-broker.sh, which exports REGISTRY (the ECR address), the image tags, BROKER_ADDRESS, the
+# RabbitMQ user and the password of the MS-05 user. rabbitmq.conf, rabbitmq-mqtt.conf,
+# rabbitmq-enabled-plugins, rabbitmq-definitions.json and rabbitmq-mqtt-user.json are copied by
+# the pipeline from deploy/compose, so local and AWS use the same topology.
+# The security group of the host decides who reaches each port: Kafka 9092 (MS-03, MS-05, MS-09
+# and n8n), RabbitMQ 5672 (n8n), MQTT 1883 (MS-05) and OpenSearch 9200 (MS-03).
 name: meditrack-broker
 
 services:
@@ -58,7 +59,8 @@ services:
     restart: "no"
 
   rabbitmq:
-    # Work queue between the two workflows of n8n
+    # Work queue between the two workflows of n8n, and MQTT of the live alerts of MS-05. RabbitMQ
+    # asks MS-05, through the internal load balancer, whether a coordinator may read them
     image: ${REGISTRY}/meditrack/rabbitmq:${RABBITMQ_TAG}
     hostname: rabbitmq
     environment:
@@ -67,11 +69,13 @@ services:
       RABBITMQ_DEFAULT_VHOST: meditrack
     ports:
       - "5672:5672"
+      - "1883:1883"
       # The console only on the host: open it with a Session Manager port forwarding
       - "127.0.0.1:15672:15672"
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
       - ./rabbitmq.conf:/etc/rabbitmq/conf.d/10-meditrack.conf:ro
+      - ./rabbitmq-mqtt.conf:/etc/rabbitmq/conf.d/20-mqtt.conf:ro
       - ./rabbitmq-enabled-plugins:/etc/rabbitmq/enabled_plugins:ro
     healthcheck:
       test: ["CMD-SHELL", "rabbitmq-diagnostics -q check_running && rabbitmq-diagnostics -q check_local_alarms"]
@@ -81,7 +85,8 @@ services:
     restart: unless-stopped
 
   rabbitmq-init:
-    # Imports the exchange, the work queue, the retry queues and the dead-letter queue, and stops
+    # Imports the exchange, the work queue, the retry queues, the dead-letter queue and the user of
+    # MS-05 (it may only publish the live alerts), and stops. Running it again changes nothing
     image: ${REGISTRY}/meditrack/rabbitmq:${RABBITMQ_TAG}
     depends_on:
       rabbitmq:
@@ -89,18 +94,28 @@ services:
     environment:
       RABBITMQ_USER: ${RABBITMQ_USER}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      # Letters and digits only (seed-secrets.sh)
+      MS05_MQTT_PASSWORD: ${MS05_MQTT_PASSWORD}
     volumes:
       - ./rabbitmq-definitions.json:/definitions.json:ro
+      - ./rabbitmq-mqtt-user.json:/mqtt-user.json:ro
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
         auth=$$(printf '%s:%s' "$$RABBITMQ_USER" "$$RABBITMQ_PASSWORD" | base64)
-        for i in $$(seq 1 30); do
-          wget -q -O /dev/null --header "Authorization: Basic $$auth" --header 'Content-Type: application/json' \
-            --post-file /definitions.json http://rabbitmq:15672/api/definitions && echo "topology imported" && exit 0
-          sleep 2
-        done
-        echo "the topology was not imported"; exit 1
+        post_definitions() {
+          for i in $$(seq 1 30); do
+            wget -q -O /dev/null --header "Authorization: Basic $$auth" --header 'Content-Type: application/json' \
+              --post-file "$$1" http://rabbitmq:15672/api/definitions && return 0
+            sleep 2
+          done
+          return 1
+        }
+        post_definitions /definitions.json || { echo "the topology was not imported"; exit 1; }
+        echo "topology imported"
+        sed "s/@MS05_MQTT_PASSWORD@/$$MS05_MQTT_PASSWORD/" /mqtt-user.json > /tmp/mqtt-user.json
+        post_definitions /tmp/mqtt-user.json || { echo "the user of MS-05 was not created"; exit 1; }
+        echo "user ms05-mqtt ready"
     restart: "no"
 
   opensearch:

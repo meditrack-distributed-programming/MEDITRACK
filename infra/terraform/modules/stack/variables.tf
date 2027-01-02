@@ -72,10 +72,16 @@ variable "broker_instance_type" {
   type        = string
 }
 
-variable "receipt_overdue_window" {
-  description = "Time a referral can wait to be received before MS-03 raises the overdue alert (24h in production; QA shortens it so the alert can be shown)."
-  type        = string
-  default     = "24h"
+variable "deadlines" {
+  description = "How long a referral may wait in each stage before MS-05 raises the alert: 72 hours in production (IESS GCA-P03); QA shortens them so the alert can be shown."
+  type = object({
+    submitted = string
+    received  = string
+  })
+  default = {
+    submitted = "72h"
+    received  = "72h"
+  }
 }
 
 variable "database" {

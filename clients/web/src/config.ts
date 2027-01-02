@@ -23,11 +23,20 @@ export const auditUrl =
 export const trackingUrl =
   base ?? import.meta.env.VITE_TRACKING_URL?.replace(/\/$/, '') ?? 'http://localhost:8085'
 
-// The live deadline alerts (MQTT over WebSocket): behind the gateway on /mqtt of the same address,
-// locally the Web MQTT port of RabbitMQ
-export const liveAlertsUrl =
-  import.meta.env.VITE_MQTT_URL ??
-  (base === undefined ? 'ws://localhost:15675/ws' : `${(base || window.location.origin).replace(/^http/, 'ws')}/mqtt`)
+/**
+ * Address of the live deadline alerts (MQTT over WebSocket). VITE_MQTT_URL wins; locally it is the
+ * Web MQTT port of RabbitMQ, and behind the nginx of the web image (an empty base) /mqtt of the same
+ * address. API Gateway (QA, production) carries no WebSocket: there it is null and the screen shows
+ * the list only.
+ */
+export function liveAlertsAddress(base: string | undefined, mqttUrl: string | undefined, origin: string): string | null {
+  if (mqttUrl) return mqttUrl
+  if (base === undefined) return 'ws://localhost:15675/ws'
+  if (base === '') return `${origin.replace(/^http/, 'ws')}/mqtt`
+  return null
+}
+
+export const liveAlertsUrl = liveAlertsAddress(base, import.meta.env.VITE_MQTT_URL, window.location.origin)
 
 // Keycloak signs the people in; the browser opens its page, so it is never behind the gateway
 export const keycloakUrl = import.meta.env.VITE_KEYCLOAK_URL?.replace(/\/$/, '') ?? 'http://localhost:8180'
