@@ -6,9 +6,12 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Builds the consumer of the referral events and the publisher of the alerts. */
+/**
+ * Builds the consumer of the referral events and the publisher of the alerts: the DeadlineExceeded
+ * event in Kafka, then the live notice in MQTT.
+ */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(MessagingProperties.class)
+@EnableConfigurationProperties({MessagingProperties.class, LiveAlertProperties.class})
 class MessagingConfiguration {
 
     @Bean
@@ -18,7 +21,7 @@ class MessagingConfiguration {
     }
 
     @Bean
-    KafkaAlertPublisher kafkaAlertPublisher(MessagingProperties properties, JsonMapper json) {
-        return new KafkaAlertPublisher(properties, json);
+    AlertFanOut alertPublisher(MessagingProperties properties, LiveAlertProperties live, JsonMapper json) {
+        return new AlertFanOut(new KafkaAlertPublisher(properties, json), new MqttAlertPublisher(live, json));
     }
 }

@@ -36,6 +36,16 @@ meditrack:
     # Where the DeadlineExceeded events are published, and the time Kafka has to confirm one
     deadlines-topic: ${DEADLINES_TOPIC:meditrack.deadlines.v1}
     send-timeout: 5s
+  mqtt:
+    # The live alerts for the screens of the receiving coordinators, on the MQTT plugin of RabbitMQ;
+    # empty = no live alerts (the list and the Kafka event do not depend on it)
+    url: ${MQTT_URL:}
+    # The own user of MS-05 in the broker: it may only publish on the alert channels
+    username: ${MQTT_USERNAME:ms05-mqtt}
+    password: ${MQTT_PASSWORD:}
+    timeout: 3s
+    # The virtual host that the coordinators may use (RabbitMQ asks MS-05 about it)
+    vhost: ${MQTT_VHOST:meditrack}
   deadlines:
     # How long a referral may wait in each stage: 72 hours (IESS manual GCA-P03, calendar hours).
     # QA uses a few minutes so the alert can be shown
