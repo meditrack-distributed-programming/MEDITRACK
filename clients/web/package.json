@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@aparajita/capacitor-secure-storage": "^8.0.1",
+    "mqtt": "^5.18.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

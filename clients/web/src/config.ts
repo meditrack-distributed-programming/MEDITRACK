@@ -23,5 +23,11 @@ export const auditUrl =
 export const trackingUrl =
   base ?? import.meta.env.VITE_TRACKING_URL?.replace(/\/$/, '') ?? 'http://localhost:8085'
 
+// The live deadline alerts (MQTT over WebSocket): behind the gateway on /mqtt of the same address,
+// locally the Web MQTT port of RabbitMQ
+export const liveAlertsUrl =
+  import.meta.env.VITE_MQTT_URL ??
+  (base === undefined ? 'ws://localhost:15675/ws' : `${(base || window.location.origin).replace(/^http/, 'ws')}/mqtt`)
+
 // Keycloak signs the people in; the browser opens its page, so it is never behind the gateway
 export const keycloakUrl = import.meta.env.VITE_KEYCLOAK_URL?.replace(/\/$/, '') ?? 'http://localhost:8180'

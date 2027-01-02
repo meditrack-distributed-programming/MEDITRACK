@@ -1,9 +1,11 @@
 package ec.edu.uce.meditrack.tracking;
 
+import ec.edu.uce.meditrack.tracking.application.AuthorizeLiveAlertsService;
 import ec.edu.uce.meditrack.tracking.application.CheckDeadlinesService;
 import ec.edu.uce.meditrack.tracking.application.ListPendingReferralsService;
 import ec.edu.uce.meditrack.tracking.application.TrackReferralService;
 import ec.edu.uce.meditrack.tracking.domain.DeadlinePolicy;
+import ec.edu.uce.meditrack.tracking.ports.in.AuthorizeLiveAlerts;
 import ec.edu.uce.meditrack.tracking.ports.in.CheckDeadlines;
 import ec.edu.uce.meditrack.tracking.ports.in.ListPendingReferrals;
 import ec.edu.uce.meditrack.tracking.ports.in.TrackReferral;
@@ -51,5 +53,10 @@ class UseCaseConfiguration {
     @Bean
     ListPendingReferrals listPendingReferrals(ReferralTrackingStore tracking, DeadlinePolicy policy, Clock clock) {
         return new ListPendingReferralsService(tracking, policy, clock);
+    }
+
+    @Bean
+    AuthorizeLiveAlerts authorizeLiveAlerts() {
+        return new AuthorizeLiveAlertsService();
     }
 }

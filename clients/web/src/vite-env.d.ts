@@ -9,6 +9,7 @@ interface ImportMetaEnv {
   readonly VITE_PATIENTS_URL?: string
   readonly VITE_AUDIT_URL?: string
   readonly VITE_TRACKING_URL?: string
+  readonly VITE_MQTT_URL?: string
   readonly VITE_KEYCLOAK_URL?: string
 }
 

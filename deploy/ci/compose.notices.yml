@@ -3,7 +3,8 @@
 # referral-events), puts one delivery job in RabbitMQ, and the workflow referral-delivery creates
 # the notice of the physician in MS-06. tests/system/run.sh loads the two workflows with the
 # credentials of this run. The receiving coordinator reads the list of MS-05 through the proxy of
-# the web client. The passwords are the random ones of the run.
+# the web client and gets the live alert by Web MQTT (RabbitMQ asks MS-05 whether to let them in).
+# The passwords are the random ones of the run.
 services:
   postgres-ms05:
     image: postgres:17-alpine
@@ -32,6 +33,9 @@ services:
       # The list of the receiving coordinators checks the tokens of Keycloak (US-57)
       KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs
       KEYCLOAK_ISSUER: http://localhost:18180/realms/meditrack
+      # Live alerts on the MQTT plugin of RabbitMQ, with the own user created by rabbitmq-init
+      MQTT_URL: tcp://rabbitmq:1883
+      MQTT_PASSWORD: ${CI_MQTT_PASSWORD:?set CI_MQTT_PASSWORD}
     depends_on:
       postgres-ms05:
         condition: service_healthy
@@ -45,7 +49,8 @@ services:
       RECEIPT_OVERDUE_ENABLED: "false"
 
   rabbitmq:
-    # The work queue between the two workflows of n8n, with the topology of the local environment
+    # The work queue between the two workflows of n8n and the live alerts of MS-05 (MQTT), with the
+    # settings of the local environment
     image: rabbitmq:4.0-management-alpine
     hostname: rabbitmq
     environment:
@@ -54,6 +59,7 @@ services:
       RABBITMQ_DEFAULT_VHOST: meditrack
     volumes:
       - ../compose/rabbitmq.conf:/etc/rabbitmq/conf.d/10-meditrack.conf:ro
+      - ../compose/rabbitmq-mqtt.conf:/etc/rabbitmq/conf.d/20-mqtt.conf:ro
       - ../compose/rabbitmq-enabled-plugins:/etc/rabbitmq/enabled_plugins:ro
     healthcheck:
       test: ["CMD-SHELL", "rabbitmq-diagnostics -q check_running && rabbitmq-diagnostics -q check_local_alarms"]
@@ -62,25 +68,34 @@ services:
       retries: 24
 
   rabbitmq-init:
-    # Imports the exchange, the work queue, the retry queues and the dead-letter queue, and stops
+    # Imports the exchange, the work queue, the retry queues, the dead-letter queue and the user of
+    # MS-05 that only publishes the live alerts, and stops
     image: rabbitmq:4.0-management-alpine
     depends_on:
       rabbitmq:
         condition: service_healthy
     environment:
       RABBITMQ_PASSWORD: ${CI_RABBITMQ_PASSWORD}
+      MS05_MQTT_PASSWORD: ${CI_MQTT_PASSWORD}
     volumes:
       - ../compose/rabbitmq-definitions.json:/definitions.json:ro
+      - ../compose/rabbitmq-mqtt-user.json:/mqtt-user.json:ro
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
         auth=$$(printf 'meditrack:%s' "$$RABBITMQ_PASSWORD" | base64)
-        for i in $$(seq 1 30); do
-          wget -q -O /dev/null --header "Authorization: Basic $$auth" --header 'Content-Type: application/json' \
-            --post-file /definitions.json http://rabbitmq:15672/api/definitions && echo "topology imported" && exit 0
-          sleep 2
-        done
-        echo "the topology was not imported"; exit 1
+        post_definitions() {
+          for i in $$(seq 1 30); do
+            wget -q -O /dev/null --header "Authorization: Basic $$auth" --header 'Content-Type: application/json' \
+              --post-file "$$1" http://rabbitmq:15672/api/definitions && return 0
+            sleep 2
+          done
+          return 1
+        }
+        post_definitions /definitions.json || { echo "the topology was not imported"; exit 1; }
+        sed "s/@MS05_MQTT_PASSWORD@/$$MS05_MQTT_PASSWORD/" /mqtt-user.json > /tmp/mqtt-user.json
+        post_definitions /tmp/mqtt-user.json || { echo "the user of MS-05 was not created"; exit 1; }
+        echo "topology and user ms05-mqtt imported"
     restart: "no"
 
   n8n:
@@ -108,6 +123,8 @@ services:
       retries: 36
 
   web:
-    # Its proxy sends /api/v1/tracking to MS-05 ("Pending and overdue")
+    # Its proxy sends /api/v1/tracking to MS-05 ("Pending and overdue") and /mqtt to the Web MQTT
+    # of RabbitMQ (the live alerts)
     depends_on:
       - ms05
+      - rabbitmq

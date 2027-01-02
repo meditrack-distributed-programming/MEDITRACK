@@ -27,6 +27,9 @@ dependencies {
     // Reads the events of MS-03 from Kafka (version managed by the Spring Boot BOM)
     implementation 'org.apache.kafka:kafka-clients'
 
+    // Publishes the live alerts on the MQTT plugin of RabbitMQ (not managed by the Spring Boot BOM)
+    implementation 'org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5'
+
     // Describes the meditrack.* settings to the editor
     annotationProcessor platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
     annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'

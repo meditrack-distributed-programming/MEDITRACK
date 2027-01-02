@@ -18,8 +18,9 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 /**
  * HTTP security of MS-05. The health endpoints are public. The list of pending referrals is only for
- * the receiving coordinators, the people who confirm the receipt and review a referral. Everything
- * else is denied. A missing or invalid token answers 401; a valid token without that role answers
+ * the receiving coordinators, the people who confirm the receipt and review a referral. The
+ * questions of RabbitMQ about the live alerts carry the token in their body and are checked by their
+ * controller; they are internal and never routed from outside. Everything else is denied. A missing or invalid token answers 401; a valid token without that role answers
  * 403.
  */
 @Configuration(proxyBeanMethods = false)
@@ -41,6 +42,7 @@ class SecurityConfig {
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/tracking/pending")
                         .hasRole("RECEIVING_COORDINATOR")
+                        .requestMatchers(HttpMethod.POST, "/internal/v1/mqtt/*").permitAll()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)))
