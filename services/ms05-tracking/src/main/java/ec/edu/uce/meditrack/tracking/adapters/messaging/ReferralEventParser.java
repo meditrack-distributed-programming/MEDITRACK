@@ -12,8 +12,9 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Reads a message of the topic as the contract of {@code services/ms03-referrals/events/} describes
  * it. The six events that change a referral carry its whole state; only the fields MS-05 needs are
- * read (id, version, status, facilities), never the summary, the reason or the patient id. Any other
- * event type (the overdue alert, a type of a later version) changes no stage and is skipped.
+ * read (id, version, status, facilities, physician), never the summary, the reason or the patient
+ * id. Any other event type (the overdue alert, a type of a later version) changes no stage and is
+ * skipped.
  */
 final class ReferralEventParser {
 
@@ -22,6 +23,7 @@ final class ReferralEventParser {
     // The longest values that fit in the columns of the table
     private static final int ID_LENGTH = 64;
     private static final int FACILITY_LENGTH = 40;
+    private static final int SUBJECT_LENGTH = 128;
 
     private final JsonMapper json;
 
@@ -47,6 +49,7 @@ final class ReferralEventParser {
                 Instant.parse(text(envelope, "timestamp_utc", ID_LENGTH)),
                 text(payload, "origin_facility_id", FACILITY_LENGTH),
                 text(payload, "destination_facility_id", FACILITY_LENGTH),
+                text(payload, "physician_subject", SUBJECT_LENGTH),
                 UUID.fromString(text(envelope, "event_id", ID_LENGTH)),
                 envelope.hasNonNull("correlation_id") ? text(envelope, "correlation_id", ID_LENGTH) : null));
     }

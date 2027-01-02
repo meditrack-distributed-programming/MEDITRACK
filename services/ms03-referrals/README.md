@@ -106,6 +106,7 @@ running.
 | `KAFKA_BOOTSTRAP_SERVERS` | empty | Kafka of the broker host, for example `broker.meditrack.local:9092`. Empty: events wait in the outbox |
 | `OPENSEARCH_URL` | empty | OpenSearch of the broker host, for example `http://broker.meditrack.local:9200`. Empty: the queries answer `503` and the projector does not run |
 | `READ_MODEL_REBUILD` | `false` | `true` builds the read model again from the whole topic at the next start (see below) |
+| `RECEIPT_OVERDUE_ENABLED` | `true` | `false` turns off the overdue detector, once MS-05 raises the alerts (see below) |
 | `RECEIPT_WINDOW` | `24h` | Time a referral can wait to be received before its overdue alert; QA uses `2m` |
 | `API_DOCS_ENABLED` | `true` | Publishes Swagger UI and the OpenAPI document |
 | `LOG_FORMAT` | `logstash` | Format of the structured logs |
@@ -143,6 +144,11 @@ version) makes an alert happen once per version: running the detector again, or 
 raises nothing twice. A resubmission starts a new deadline and can raise a new alert. The event
 carries no patient data and no free text, only the ids, the deadline and the hours overdue. The
 deadline that the API shows stays 24 hours; QA only shortens the moment of the alert.
+
+The SRS gives this detector to MS-03 only "until MS-05 exists". MS-05 Tracking and Deadlines now
+raises a `DeadlineExceeded` for every waiting stage (72 hours by default), so
+`RECEIPT_OVERDUE_ENABLED=false` turns this one off. It stays on until n8n sends the notices of
+MS-05, so the physician never misses the warning and never gets it twice.
 
 ## Queries and the read model
 

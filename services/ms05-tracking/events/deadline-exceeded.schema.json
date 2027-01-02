@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DeadlineExceeded",
+  "description": "A referral waited too long in a stage that waits for the destination facility: SUBMITTED (to confirm the receipt) or RECEIVED (to accept or return it). MS-05 raises it once for each referral, version and stage. It travels on Kafka (topic meditrack.deadlines.v1, key = referral id) with the same envelope fields as the events of MS-03. It carries no patient data and no free text. A copy sent again has the same event_id.",
+  "type": "object",
+  "required": ["event_id", "event_type", "aggregate_id", "version", "timestamp_utc", "correlation_id", "schema_version", "payload"],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid", "description": "Unique id of the alert. A consumer that sees the same id twice must not repeat the work." },
+    "event_type": { "const": "DeadlineExceeded" },
+    "aggregate_id": { "type": "string", "format": "uuid", "description": "Id of the referral. It is also the key of the Kafka message." },
+    "version": { "type": "integer", "minimum": 1, "description": "Version of the referral (a resubmission raises it by one)." },
+    "timestamp_utc": { "type": "string", "format": "date-time", "description": "When MS-05 raised the alert." },
+    "correlation_id": { "type": "string", "pattern": "^[A-Za-z0-9-]{1,64}$", "description": "The correlation id of the last event of the referral, or the event id if it had none." },
+    "schema_version": { "type": "string", "const": "1" },
+    "payload": {
+      "type": "object",
+      "required": ["referral_id", "version", "stage", "waiting_since", "deadline", "hours_overdue", "origin_facility_id", "destination_facility_id", "physician_subject"],
+      "additionalProperties": false,
+      "properties": {
+        "referral_id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "stage": { "type": "string", "enum": ["SUBMITTED", "RECEIVED"], "description": "The stage where the referral waits too long" },
+        "waiting_since": { "type": "string", "format": "date-time", "description": "When the referral entered the stage" },
+        "deadline": { "type": "string", "format": "date-time", "description": "When its limit ended (72 hours by default)" },
+        "hours_overdue": { "type": "integer", "minimum": 0, "description": "Whole hours past the deadline when the alert was raised" },
+        "origin_facility_id": { "$ref": "#/$defs/facilityId" },
+        "destination_facility_id": { "$ref": "#/$defs/facilityId", "description": "The facility that has to act; its coordinators get the notice" },
+        "physician_subject": { "type": ["string", "null"], "description": "The physician who sent the referral; null only for a referral followed before MS-05 kept it" }
+      }
+    }
+  },
+  "$defs": {
+    "facilityId": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "minLength": 3, "maxLength": 40 }
+  }
+}

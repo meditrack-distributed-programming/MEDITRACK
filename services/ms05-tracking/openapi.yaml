@@ -3,9 +3,10 @@ info:
   title: MediTrack MS-05 Tracking and Deadlines API
   version: 0.1.0
   description: |
-    MS-05 follows every referral through the events of MS-03 and keeps its current stage and since
-    when it waits. It has no public API: it only listens to Kafka. The deadline check and the
-    DeadlineExceeded event come with MED-386.
+    MS-05 follows every referral through the events of MS-03, keeps its current stage and since
+    when it waits, and publishes DeadlineExceeded on Kafka (topic meditrack.deadlines.v1, contract
+    events/deadline-exceeded.schema.json) when it waits too long. It has no public API: it only
+    uses Kafka.
 
     This file only describes the health endpoint.
 servers:

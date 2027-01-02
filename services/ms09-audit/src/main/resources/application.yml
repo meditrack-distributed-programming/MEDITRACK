@@ -36,6 +36,10 @@ meditrack:
       - topic: meditrack.referrals.v1
         service: ms03
         resource-type: referral
+      # The alerts of MS-05 when a referral waits too long in a stage (DeadlineExceeded, by system)
+      - topic: meditrack.deadlines.v1
+        service: ms05
+        resource-type: referral
 
 logging:
   structured:

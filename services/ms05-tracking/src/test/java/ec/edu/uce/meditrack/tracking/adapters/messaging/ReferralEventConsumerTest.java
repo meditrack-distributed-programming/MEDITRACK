@@ -69,10 +69,11 @@ class ReferralEventConsumerTest {
                 """.formatted(UUID.randomUUID(), referral, referral));
         send(referral, event(received, "ReferralReceived", referral, "RECEIVED", "2027-01-02T10:05:00Z"));
 
-        // The receipt is in order behind the others, so once it is applied all were read
+        // The receipt is in order behind the others, so once it is applied all were read. A list, not
+        // one value: the row may not exist yet at the first look, and that must not end the wait
         await().atMost(Duration.ofSeconds(60)).untilAsserted(() ->
-                assertThat(jdbc.queryForObject("SELECT last_event_id FROM referral_tracking WHERE referral_id = ?",
-                        UUID.class, referral)).isEqualTo(received));
+                assertThat(jdbc.queryForList("SELECT last_event_id FROM referral_tracking WHERE referral_id = ?",
+                        UUID.class, referral)).containsExactly(received));
 
         Map<String, Object> row = jdbc.queryForMap("SELECT version, stage, waiting_since, destination_facility_id"
                 + " FROM referral_tracking WHERE referral_id = ?", referral);

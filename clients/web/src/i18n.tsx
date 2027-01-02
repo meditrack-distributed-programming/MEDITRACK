@@ -269,6 +269,7 @@ const spanish: Record<string, string> = {
   REFERRAL_RESUBMITTED: 'Derivación reenviada',
   REFERRAL_CLOSED: 'Derivación cerrada',
   RECEIPT_OVERDUE: 'Recepción vencida',
+  DEADLINE_EXCEEDED: 'Plazo vencido',
 }
 
 const english: Record<string, string> = {
@@ -287,6 +288,7 @@ const english: Record<string, string> = {
   REFERRAL_RESUBMITTED: 'Referral resubmitted',
   REFERRAL_CLOSED: 'Referral closed',
   RECEIPT_OVERDUE: 'Receipt overdue',
+  DEADLINE_EXCEEDED: 'Deadline exceeded',
   SUBMITTED: 'Submitted',
   RECEIVED: 'Received',
   ACCEPTED: 'Accepted',

@@ -4,11 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ec.edu.uce.meditrack.tracking.domain.Stage;
 import ec.edu.uce.meditrack.tracking.domain.TrackedReferral;
-import ec.edu.uce.meditrack.tracking.ports.out.ReferralTrackingStore;
 import java.time.Instant;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -17,7 +13,7 @@ class TrackReferralServiceTest {
 
     private static final UUID REFERRAL = UUID.randomUUID();
 
-    private final InMemoryStore store = new InMemoryStore();
+    private final InMemoryTracking store = new InMemoryTracking();
     private final TrackReferralService service = new TrackReferralService(store);
 
     @Test
@@ -48,24 +44,6 @@ class TrackReferralServiceTest {
 
     private static TrackedReferral state(int version, Stage stage, String since) {
         return new TrackedReferral(REFERRAL, version, stage, Instant.parse(since), "hosp-origin",
-                "hosp-destination", UUID.randomUUID(), "test");
-    }
-
-    /** Keeps the view in a map, as the table would. */
-    private static final class InMemoryStore implements ReferralTrackingStore {
-
-        private final Map<UUID, TrackedReferral> rows = new HashMap<>();
-        private int saves;
-
-        @Override
-        public Optional<TrackedReferral> find(UUID referralId) {
-            return Optional.ofNullable(rows.get(referralId));
-        }
-
-        @Override
-        public void save(TrackedReferral referral) {
-            rows.put(referral.referralId(), referral);
-            saves++;
-        }
+                "hosp-destination", "sub-p1", UUID.randomUUID(), "test");
     }
 }

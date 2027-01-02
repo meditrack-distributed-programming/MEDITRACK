@@ -8,6 +8,8 @@ auditors read it. It owns a PostgreSQL database and identifies callers with the 
 
 Today it audits the events of MS-03 (topic `meditrack.referrals.v1`): a referral submitted,
 received, accepted, returned, resubmitted or closed, and the alert of a receipt that is overdue.
+It also audits the alerts of MS-05 (topic `meditrack.deadlines.v1`): `DEADLINE_EXCEEDED`, by
+`system`, when a referral waits too long to be received or reviewed.
 
 The API is described in [`openapi.yaml`](openapi.yaml).
 
@@ -32,7 +34,7 @@ screen "Audit trail"; the administrator sees it in their menu too.
 | Column | Comes from |
 | --- | --- |
 | `source_event_id` | `event_id` of the envelope; the same event is recorded once |
-| `source_service`, `resource_type` | The configuration of the topic (`ms03`, `referral`) |
+| `source_service`, `resource_type` | The configuration of the topic (`ms03` or `ms05`, `referral`) |
 | `action` | `event_type` in upper case, for example `REFERRAL_RETURNED` |
 | `resource_id` | `aggregate_id` of the envelope (the referral id) |
 | `actor_subject`, `actor_role` | `actor_subject` and `actor_role` of the payload; `system` / `SYSTEM` when the event has no actor (the overdue alert) |

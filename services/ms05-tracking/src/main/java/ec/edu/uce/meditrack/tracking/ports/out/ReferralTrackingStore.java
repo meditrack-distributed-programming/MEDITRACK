@@ -1,6 +1,9 @@
 package ec.edu.uce.meditrack.tracking.ports.out;
 
+import ec.edu.uce.meditrack.tracking.domain.Stage;
 import ec.edu.uce.meditrack.tracking.domain.TrackedReferral;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -11,4 +14,10 @@ public interface ReferralTrackingStore {
 
     /** Writes the referral, replacing what was kept for it. */
     void save(TrackedReferral referral);
+
+    /**
+     * The referrals that are in the stage since before the given time and have no alert yet for their
+     * version and that stage, the oldest first.
+     */
+    List<TrackedReferral> findOverdueWithoutAlert(Stage stage, Instant waitingBefore, int limit);
 }

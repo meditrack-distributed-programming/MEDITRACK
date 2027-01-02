@@ -5,8 +5,9 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 /**
  * Entry point of MS-05 Tracking and Deadlines. It follows every referral through the events that
- * MS-03 publishes on Kafka and keeps, for each one, its current stage and since when it waits. The
- * deadline check that uses this view comes with MED-386. It keeps no clinical data.
+ * MS-03 publishes on Kafka, keeps for each one its current stage and since when it waits, and
+ * publishes DeadlineExceeded once per referral, version and stage when it waits too long. It keeps
+ * no clinical data.
  */
 @SpringBootApplication
 public class TrackingApplication {
