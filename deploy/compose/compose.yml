@@ -262,6 +262,9 @@ services:
       # The outbox relay publishes to Kafka; the projector reads the topic and fills OpenSearch
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       OPENSEARCH_URL: http://opensearch:9200
+      # MS-05 (below) finds the overdue referrals and n8n warns the physician; the old detector of
+      # MS-03 stays off so the warning never comes twice
+      RECEIPT_OVERDUE_ENABLED: "false"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
