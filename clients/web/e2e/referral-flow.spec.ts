@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
 import { fillKeycloakForm } from '../ui/keycloak.ts'
 
-// The whole referral flow with the real system: Keycloak and the directory (sign-in of four roles),
-// MS-02 (facilities), MS-03 (commands, Kafka, the projector and the OpenSearch read model) and the
+// The whole referral flow with the real system: Keycloak and the directory (sign-in of four roles,
+// and of an auditor when MS-09 is in the branch), MS-02 (facilities), MS-03 (commands, Kafka, the
+// projector and the OpenSearch read model), MS-09 (the audit trail fed by the same events) and the
 // web client. Nothing is faked. tests/system/run.sh gives the passwords of the synthetic users.
 
 test.skip(Number(process.env.E2E_REFERRALS ?? '0') === 0, 'MS-02 and MS-03 are not in this branch yet')
@@ -12,7 +13,10 @@ const passwords = {
   recvcoord01: process.env.E2E_RECEIVING_COORDINATOR_PASSWORD!,
   origcoord01: process.env.E2E_ORIGIN_COORDINATOR_PASSWORD!,
   patient01: process.env.E2E_PATIENT_PASSWORD!,
+  auditor01: process.env.E2E_AUDITOR_PASSWORD!,
 }
+
+const auditInBranch = Number(process.env.E2E_AUDIT ?? '0') > 0
 
 async function signIn(page: Page, username: keyof typeof passwords, firstHeading: string) {
   await page.goto('/')
@@ -120,5 +124,29 @@ test('a referral goes from the physician to the receiving coordinator, the origi
   await openReferral(page, id, 'Closed')
   await expect(statusInDetail(page, 'Closed')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Timeline' })).toBeVisible()
+  await expect(page.getByText(summary)).toHaveCount(0)
+  if (!auditInBranch) return
+  await signOut(page)
+
+  // 5. An auditor reads in MS-09 who did each step, oldest first, without the summary. MS-09 reads
+  // the events from Kafka a moment after each command, so the search is repeated until all arrived
+  await signIn(page, 'auditor01', 'Audit trail')
+  await expect(async () => {
+    await page.getByLabel('Referral id').fill(id)
+    await page.getByRole('button', { name: 'Search', exact: true }).click()
+    // The header and the four steps
+    await expect(page.getByRole('row')).toHaveCount(5, { timeout: 3_000 })
+  }).toPass({ timeout: 60_000 })
+  const rows = page.getByRole('row')
+  const steps = [
+    ['Referral submitted', 'Originating physician'],
+    ['Receipt confirmed', 'Receiving coordinator'],
+    ['Referral accepted', 'Receiving coordinator'],
+    ['Referral closed', 'Originating coordinator'],
+  ]
+  for (const [index, [action, role]] of steps.entries()) {
+    await expect(rows.nth(index + 1)).toContainText(action)
+    await expect(rows.nth(index + 1)).toContainText(role)
+  }
   await expect(page.getByText(summary)).toHaveCount(0)
 })

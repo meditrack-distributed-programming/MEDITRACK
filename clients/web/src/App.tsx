@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { refreshSession, restoreSession, signOut } from './api'
+import { canSeeAuditTrail, isOnlyAuditor } from './audit/permissions'
 import { LanguageProvider } from './i18n'
 import { canSeeFacilities } from './facilities/permissions'
+import { AuditTrail } from './screens/AuditTrail'
 import { CheckEmail } from './screens/CheckEmail'
 import { Facilities } from './screens/Facilities'
 import { Home } from './screens/Home'
@@ -17,8 +19,12 @@ import type { View } from './Shell'
 
 type Screen = 'home' | 'signin' | 'register' | 'checkemail' | 'app'
 
-// People with a role in the referral process open on their referrals; the others on the inbox
-const firstView = (session: Session): View => (referralRole(session.roles) ? 'referrals' : 'inbox')
+// People with a role in the referral process open on their referrals, an auditor on the audit
+// trail and the others on the inbox
+const firstView = (session: Session): View => {
+  if (referralRole(session.roles)) return 'referrals'
+  return isOnlyAuditor(session.roles) ? 'audit' : 'inbox'
+}
 
 export default function App() {
   return (
@@ -96,6 +102,8 @@ function Screens() {
       content = <Facilities session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
     } else if (view === 'profile' && hasOwnProfile(session)) {
       content = <Profile session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
+    } else if (view === 'audit' && canSeeAuditTrail(session.roles)) {
+      content = <AuditTrail session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
     } else {
       content = <Inbox session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
     }

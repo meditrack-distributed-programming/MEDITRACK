@@ -11,6 +11,8 @@ Compose files for the local environment.
 | `postgres-ms03` | PostgreSQL database of MS-03, own user | `localhost:5435` |
 | `ms02` | MS-02 Healthcare Facilities (catalog of facilities), container | `http://localhost:8082` |
 | `ms03` | MS-03 Referral Management, container | `http://localhost:8083` |
+| `postgres-ms09` | PostgreSQL database of MS-09, own user | `localhost:5437` |
+| `ms09` | MS-09 Audit (trail of the events of MS-03), container | `http://localhost:8089` |
 | `postgres-ms11` | PostgreSQL database of MS-11, own user | `localhost:5436` |
 | `ms11` | MS-11 Patient Registry (administrative profile of the patients), container | `http://localhost:8091` |
 | `kafka` | Kafka 3.9 in KRaft mode, one node. Events of MS-03 | `localhost:9092` |
@@ -22,17 +24,18 @@ Compose files for the local environment.
 | `keycloak` | Keycloak 26.8.4, realm `meditrack` federated with `samba-ad`. Profile `keycloak`, see [deploy/keycloak](../keycloak/README.md) | `http://localhost:8180` |
 | `postgres-keycloak` | PostgreSQL database of Keycloak, in memory. Profile `keycloak` | none |
 
-MS-01 and MS-06 run on this computer as jars, started by [`run-local.sh`](../../automation/n8n/run-local.sh). MS-02, MS-03 and MS-11 run here as containers: they are the same images that later run on ECS in AWS. MS-03 asks MS-02 for the facilities at `http://ms02:8082`. The three check the tokens with the public keys of Keycloak (`http://keycloak:8080`), so they start even if Keycloak is not running yet (a request with a token then needs the profile `keycloak`). When a patient registers, MS-01 creates the profile in MS-11 through its internal route (US-63); both get the same `MS11_INTERNAL_TOKEN`.
+MS-01 and MS-06 run on this computer as jars, started by [`run-local.sh`](../../automation/n8n/run-local.sh). MS-02, MS-03, MS-09 and MS-11 run here as containers: they are the same images that later run on ECS in AWS. MS-03 asks MS-02 for the facilities at `http://ms02:8082`. MS-02, MS-03, MS-09 and MS-11 check the tokens with the public keys of Keycloak (`http://keycloak:8080`), so they start even if Keycloak is not running yet (a request with a token then needs the profile `keycloak`). When a patient registers, MS-01 creates the profile in MS-11 through its internal route (US-63); both get the same `MS11_INTERNAL_TOKEN`. MS-09 reads the topic of MS-03 with its own consumer group and keeps the audit trail in its own database.
 
 ## Commands
 
 Run them from the repository root. Each database needs a local password, which you choose and
-export before the first start. Ports 5433 to 5436 avoid a PostgreSQL installed on the computer.
+export before the first start. Ports 5433 to 5437 avoid a PostgreSQL installed on the computer.
 
 ```bash
 export MS01_DB_PASSWORD='choose-a-local-password'
 export MS02_DB_PASSWORD='choose-another-local-password'
 export MS03_DB_PASSWORD='choose-another-local-password'
+export MS09_DB_PASSWORD='choose-another-local-password'
 export MS11_DB_PASSWORD='choose-another-local-password'
 # Shared by MS-01 and MS-11 for the registration of patients; run-local.sh gives it to MS-01
 export MS11_INTERNAL_TOKEN="$(openssl rand -hex 32)"
@@ -41,9 +44,9 @@ export RABBITMQ_PASSWORD='choose-another-local-password'
 # Receives the warnings of n8n; needed whenever the n8n container is created
 export MEDITRACK_MAIL_FROM='you@gmail.com'
 
-# The images of MS-02, MS-03 and MS-11 copy a jar: build it first
+# The images of MS-02, MS-03, MS-09 and MS-11 copy a jar: build it first
 ./gradlew :services:ms02-facilities:bootJar :services:ms03-referrals:bootJar \
-    :services:ms11-patients:bootJar
+    :services:ms09-audit:bootJar :services:ms11-patients:bootJar
 
 # Build and start, and wait until the services are healthy
 docker compose -f deploy/compose/compose.yml up -d --build --wait

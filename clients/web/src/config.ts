@@ -17,5 +17,8 @@ export const referralsUrl =
 export const patientsUrl =
   base ?? import.meta.env.VITE_PATIENTS_URL?.replace(/\/$/, '') ?? 'http://localhost:8091'
 
+export const auditUrl =
+  base ?? import.meta.env.VITE_AUDIT_URL?.replace(/\/$/, '') ?? 'http://localhost:8089'
+
 // Keycloak signs the people in; the browser opens its page, so it is never behind the gateway
 export const keycloakUrl = import.meta.env.VITE_KEYCLOAK_URL?.replace(/\/$/, '') ?? 'http://localhost:8180'

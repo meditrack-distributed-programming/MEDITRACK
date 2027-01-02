@@ -1,0 +1,55 @@
+spring:
+  application:
+    name: ms09-audit
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5437/ms09}
+    username: ${DB_USERNAME:ms09}
+    password: ${DB_PASSWORD:}
+    hikari:
+      # Time budget of the database: 3 seconds to connect and 5 per statement
+      connection-timeout: 3000
+      connection-init-sql: SET statement_timeout = '5s'
+      data-source-properties:
+        connectTimeout: 3
+  flyway:
+    locations: classpath:db/migration
+
+server:
+  port: ${SERVER_PORT:8089}
+
+meditrack:
+  tokens:
+    # Public keys of the realm of Keycloak, the only issuer; the tokens themselves are checked locally
+    jwks-uri: ${KEYCLOAK_JWKS_URI:http://localhost:8180/realms/meditrack/protocol/openid-connect/certs}
+    # The address of the realm as the clients see it (the iss claim of its tokens)
+    issuer: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/meditrack}
+    audience: ${JWT_AUDIENCE:meditrack-api}
+    connect-timeout: 2s
+    read-timeout: 3s
+  audit:
+    # Kafka; empty = the consumer does not run and nothing is recorded
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:}
+    group-id: ${AUDIT_GROUP_ID:meditrack-ms09-audit}
+    # The topics that are audited, with the service that publishes each one and what its events
+    # are about. Only the fields of the envelope and the actor are kept, never the payload
+    sources:
+      - topic: meditrack.referrals.v1
+        service: ms03
+        resource-type: referral
+
+logging:
+  structured:
+    format:
+      # One JSON object per line
+      console: ${LOG_FORMAT:logstash}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never

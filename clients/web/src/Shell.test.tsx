@@ -29,4 +29,17 @@ describe('side menu', () => {
       expect(menuOf(role)).not.toHaveTextContent('My profile')
     }
   })
+
+  it('shows the Audit trail to the auditor and the administrator only, and no inbox to an auditor', () => {
+    for (const role of ['AUDITOR', 'ADMIN']) {
+      document.body.innerHTML = ''
+      expect(menuOf(role)).toHaveTextContent('Audit trail')
+    }
+    document.body.innerHTML = ''
+    expect(menuOf('AUDITOR')).not.toHaveTextContent('Inbox')
+    for (const role of ['ORIGINATING_PHYSICIAN', 'RECEIVING_COORDINATOR', 'SUPERVISOR', 'PATIENT']) {
+      document.body.innerHTML = ''
+      expect(menuOf(role)).not.toHaveTextContent('Audit trail')
+    }
+  })
 })

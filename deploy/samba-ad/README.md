@@ -7,7 +7,7 @@ Active Directory compatible domain controller. The same image runs on a laptop, 
 - Domain `meditrack.local` (NetBIOS name `MEDITRACK`).
 - LDAPS on port 636, with a certificate signed by a local certificate authority created on the first start. Passwords sent without TLS are rejected.
 - Organizational unit `OU=MediTrack` with one unit per application role.
-- 24 synthetic users with invented names, three of them disabled for negative tests. The names are listed in `scripts/users.csv`; none of them represents a real person.
+- 28 synthetic users with invented names, three of them disabled for negative tests. The names are listed in `scripts/users.csv`; none of them represents a real person.
 
 | Organizational unit | Users | Disabled |
 | --- | --- | --- |
@@ -17,6 +17,7 @@ Active Directory compatible domain controller. The same image runs on a laptop, 
 | `Patients` | `patient01` to `patient04` | `patient04` |
 | `Supervisors` | `supervisor01` to `supervisor04` | none |
 | `Administrators` | `mtadmin01` to `mtadmin04` | none |
+| `Auditors` | `auditor01` to `auditor04` | none |
 
 ### Roles, facility and patient id
 
@@ -24,15 +25,17 @@ Active Directory compatible domain controller. The same image runs on a laptop, 
 
 | Data | Where it lives in the directory |
 | --- | --- |
-| Role | Membership of a group in `OU=Groups,OU=MediTrack`: `ORIGINATING_PHYSICIAN`, `ORIGINATING_COORDINATOR`, `RECEIVING_COORDINATOR`, `PATIENT`, `SUPERVISOR`, `ADMIN` |
+| Role | Membership of a group in `OU=Groups,OU=MediTrack`: `ORIGINATING_PHYSICIAN`, `ORIGINATING_COORDINATOR`, `RECEIVING_COORDINATOR`, `PATIENT`, `SUPERVISOR`, `ADMIN`, `AUDITOR` (reads the audit trail of MS-09) |
 | Facility (`facility_id`) | `department` attribute, for example `center-a` |
 | Patient id (`patient_id`) | `employeeNumber` attribute, for example `PAT-SYN-0001` |
 | Email of a registered patient | `mail` attribute |
 | Patient waiting for the email verification | Disabled account |
 
 `mtadmin04` has no role on purpose, for negative tests. The script has its own marker
-(`.roles-seeded`), so a directory volume created before it existed receives the groups and
-attributes on its next start, without deleting the volume. Keycloak reads these values and puts
+(`.roles-seeded-2`), so a directory volume created before it existed receives the groups and
+attributes on its next start, without deleting the volume. The number of the marker goes up when
+`users.csv` gains a role (2: `AUDITOR`). `scripts/seed-directory.sh` likewise adds to a seeded
+directory only the users that are new in `users.csv`, so the passwords of the others stay. Keycloak reads these values and puts
 them in the tokens.
 
 ### Keycloak account

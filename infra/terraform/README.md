@@ -2,8 +2,9 @@
 
 ```text
 Internet ─▶ Cloudflare domain ─▶ S3 website (web client)
-Internet ─▶ API Gateway ─▶ VPC Link ─▶ internal ALB ─▶ ECS Fargate: MS-01, MS-02, MS-03, MS-06 (private)
-                                                         ─▶ RDS PostgreSQL (3 databases), DynamoDB
+Internet ─▶ API Gateway ─▶ VPC Link ─▶ internal ALB ─▶ ECS Fargate: MS-01, MS-02, MS-03, MS-06,
+                                                         MS-09, MS-11, Keycloak (private)
+                                                         ─▶ RDS PostgreSQL (one database per service), DynamoDB
 Private hosts: directory (Samba AD), n8n, broker (Kafka, RabbitMQ, OpenSearch)
 Public: NAT gateways, bastion (SSH only)
 ```
@@ -41,7 +42,7 @@ only to the service that uses it:
 
 | Port | Broker | Who reaches it |
 | --- | --- | --- |
-| 9092 | Kafka, events of MS-03 | MS-03 tasks, n8n host |
+| 9092 | Kafka, events of MS-03 | MS-03 tasks (publish), MS-09 tasks (audit trail), n8n host |
 | 5672 | RabbitMQ (AMQP), work queue of n8n | n8n host |
 | 9200 | OpenSearch, read model of MS-03 | MS-03 tasks |
 
@@ -73,11 +74,12 @@ groups, security groups, instance addresses and instance count.
 | MS-02 facilities | 8082 | `/api/v1/facilities*` | database `ms02`, user `ms02` |
 | MS-03 referrals | 8083 | `/api/v1/referrals*` | database `ms03`, user `ms03` |
 | MS-06 notifications | 8086 | `/api/v1/notifications*` | DynamoDB table |
+| MS-09 audit | 8089 | `/api/v1/audit` (auditors and administrators) | database `ms09`, user `ms09` (add and read only) |
 | MS-11 patients | 8091 | `/api/v1/patients/*` | database `ms11`, user `ms11` |
 | Keycloak (sign-in, tokens) | 8080 | `/realms/*`, `/resources/*` | database `keycloak`, user `keycloak` |
 
 Keycloak signs people in against the directory and issues the tokens. The issuer of the tokens is
-the API Gateway address; MS-02, MS-03, MS-06 and MS-11 read the keys of Keycloak inside the network,
+the API Gateway address; MS-02, MS-03, MS-06, MS-09 and MS-11 read the keys of Keycloak inside the network,
 through the load balancer. Its administration console (`/admin`) is not published. Keycloak
 keeps a fixed number of tasks, larger in production:
 
@@ -89,14 +91,21 @@ keeps a fixed number of tasks, larger in production:
 The realm is imported only when the database has no realm yet. A change of the realm file reaches
 an environment that already has one only after its database is recreated.
 
-MS-01, MS-02, MS-03, MS-11 and Keycloak share one RDS instance (one instance is what the Learner Lab
+MS-01, MS-02, MS-03, MS-09, MS-11 and Keycloak share one RDS instance (one instance is what the Learner Lab
 budget allows), each with its own database and user. Their task security groups may reach the
 server; what a service can open inside it is decided by its user. `infra/scripts/create-service-databases.sh`
 creates the users and databases, closes the databases to every other user and proves it: each
 service opens its own database and none can open another. The user names and passwords are in the
-secrets `meditrack-<env>/ms02-database`, `meditrack-<env>/ms03-database`, `meditrack-<env>/ms11-database` and
-`meditrack-<env>/keycloak-database`. MS-03 asks MS-02 for the
+secrets `meditrack-<env>/ms02-database`, `meditrack-<env>/ms03-database`, `meditrack-<env>/ms09-database`,
+`meditrack-<env>/ms11-database` and `meditrack-<env>/keycloak-database`. MS-03 asks MS-02 for the
 facilities through the internal load balancer, with the token of the caller.
+
+MS-09 reads the events of MS-03 from Kafka (`broker.meditrack.local:9092`, consumer group
+`meditrack-ms09-audit`) and keeps the audit trail in `ms09`. Its first migration takes UPDATE,
+DELETE and TRUNCATE on the trail away from its own user and adds a trigger that rejects them, so
+the user can only add and read. QA runs one task; production runs two in different zones, and
+only one of them reads each partition of the topic. The smoke test checks that `/api/v1/audit`
+answers 401 without a token.
 
 When a patient registers, MS-01 creates the profile in MS-11 through the internal load balancer
 (`MS11_URL`, route `/internal/v1/patients/*`), with the token in `meditrack-<env>/ms11-internal`
