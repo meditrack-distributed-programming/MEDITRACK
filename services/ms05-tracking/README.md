@@ -47,6 +47,51 @@ CQRS: it reads `referral_tracking` and never asks MS-03.
 The list is kept by MS-05, so a coordinator who was not connected still finds every overdue
 referral when they come back. The web client shows it in the screen "Pending and overdue".
 
+## Live alerts (MQTT)
+
+While a receiving coordinator has "Pending and overdue" open, an alert that passed its deadline
+appears at once, without reloading, and the list reloads itself. It travels by the MQTT plugin of
+RabbitMQ; the browser uses Web MQTT (MQTT over WebSocket, `/mqtt` behind the proxy of the web
+client).
+
+- **Channel.** `meditrack/deadlines/escalations/{destination facility}`, QoS 1. The message has the
+  event id, the referral id, the stage, the deadline and the hours overdue: no patient data.
+- **Publisher.** After Kafka confirms `DeadlineExceeded`, `AlertFanOut` publishes the live alert
+  with the own RabbitMQ user of MS-05 (`ms05-mqtt`), which may only write on those channels. Kafka
+  decides: if Kafka fails, the alert stays pending; if only MQTT fails, it is logged
+  (`live_alert_failed`) and the alert counts as sent, because the list shows it anyway. MQTT is one
+  more adapter of the `AlertPublisher` port, so the core did not change.
+- **Who may read.** The coordinator connects with the id of their facility as the user name and
+  their Keycloak token as the password. RabbitMQ checks its own users first and asks MS-05 about
+  anyone else (HTTP authorization backend, `POST /internal/v1/mqtt/{user,vhost,resource,topic}`,
+  answers `allow` or `deny`). MS-05 allows only a valid token with the role
+  `RECEIVING_COORDINATOR` whose `facility_id` is that user name, a client id that starts with
+  `{facility}.`, and reading the channel of that facility; never another facility, a wildcard or a
+  publication. Denials are logged as `mqtt_access_denied` (never the token).
+- **Why MS-05 and not RabbitMQ itself.** The OAuth 2.0 plugin of RabbitMQ refuses to download the
+  keys of Keycloak over http (it demands https), and Keycloak runs on http inside the local and CI
+  networks. Asking MS-05 keeps the rule "each coordinator reads only their facility" in the service
+  that owns the deadlines, with the same token check as the list, and needs no copy of the keys.
+- **Internal only.** The proxy of the web client answers 403 to `/internal/`, and the load
+  balancer has no route to it.
+
+Watch the channel of Hospital B from a terminal (Git Bash, local compose running with the profile
+`keycloak`; the desktop client is the one with the password grant). The password is typed, never
+written in the command:
+
+```bash
+read -rs -p 'Password of recvcoord01: ' PW; echo
+TOKEN=$(curl -s -d grant_type=password -d client_id=meditrack-desktop -d username=recvcoord01 \
+    --data-urlencode "password=$PW" http://localhost:8180/realms/meditrack/protocol/openid-connect/token \
+    | sed -E 's/.*"access_token":"([^"]+)".*/\1/'); unset PW
+docker run --rm --network meditrack_default eclipse-mosquitto:2 mosquitto_sub -h rabbitmq -p 1883 \
+    -i hospital-b.terminal -u hospital-b -P "$TOKEN" -q 1 -t meditrack/deadlines/escalations/hospital-b -v
+```
+
+Each alert of Hospital B prints one line (the topic and the JSON message). With
+`-t meditrack/deadlines/escalations/hospital-c` the subscription is denied, and MS-05 logs
+`mqtt_access_denied`.
+
 ## What is kept, and what is not
 
 One row per referral in `referral_tracking`, the read model of MS-05 (CQRS: MS-03 owns the
@@ -104,14 +149,14 @@ Hexagonal packages, as in MS-03, protected by `HexagonalArchitectureTest`:
 
 | Package | Holds |
 | --- | --- |
-| `domain` | `Stage`, `TrackedReferral` (which state is newer), `DeadlinePolicy` (the limit of each stage), `DeadlineAlert` and `PendingReferral` (a line of the list, overdue or not). No framework |
-| `ports.in` | `TrackReferral`, `CheckDeadlines` and `ListPendingReferrals`, the three use cases |
+| `domain` | `Stage`, `TrackedReferral` (which state is newer), `DeadlinePolicy` (the limit of each stage), `DeadlineAlert`, `PendingReferral` (a line of the list, overdue or not), `AlertChannel` (the live channel of a facility) and `AlertReader` (who may read it). No framework |
+| `ports.in` | `TrackReferral`, `CheckDeadlines`, `ListPendingReferrals` and `AuthorizeLiveAlerts`, the four use cases |
 | `ports.out` | `ReferralTrackingStore`, `DeadlineAlerts` (the outbox) and `AlertPublisher` (where an alert is sent) |
-| `application` | `TrackReferralService`, `CheckDeadlinesService` and `ListPendingReferralsService`, only with the domain and the ports |
-| `adapters.messaging` | The Kafka consumer of MS-03 and `KafkaAlertPublisher`, which sends `DeadlineExceeded` |
+| `application` | `TrackReferralService`, `CheckDeadlinesService`, `ListPendingReferralsService` and `AuthorizeLiveAlertsService`, only with the domain and the ports |
+| `adapters.messaging` | The Kafka consumer of MS-03; `AlertFanOut`, which sends `DeadlineExceeded` with `KafkaAlertPublisher` and then the live alert with `MqttAlertPublisher` |
 | `adapters.persistence` | The PostgreSQL stores of the view and of the alerts |
 | `adapters.scheduling` | The timer of the deadline check |
-| `adapters.web` | `PendingReferralsController`, the list of the receiving coordinators |
+| `adapters.web` | `PendingReferralsController`, the list of the receiving coordinators, and `BrokerAccessController`, the answers to RabbitMQ about the live alerts |
 | `adapters.security` | The check of the tokens of Keycloak and who may call the list |
 
 `AlertPublisher` is a port on purpose: a second channel, such as MQTT, is one more adapter, and
@@ -156,6 +201,8 @@ must be running.
 | `ReferralEventConsumerTest` | Against Kafka and PostgreSQL: a submitted then received referral is kept as `RECEIVED` since the receipt; a broken message and the overdue alert do not hold back the next events |
 | `CheckDeadlinesServiceTest` | With 72 hours per stage: a referral received in time but not reviewed gets one alert for `RECEIVED`; one handled in time gets none; an alert that Kafka did not take is sent once at the next check, with the same event id |
 | `DeadlineExceededFlowTest` | Against Kafka and PostgreSQL: a referral not received in time produces exactly one `DeadlineExceeded`, although the check runs every half second, and it has no patient data |
+| `BrokerAccessApiTest` | With signed test tokens, asked as RabbitMQ asks: a coordinator connects only in the name of their own facility (not another one, not with the client id of another one, not with another role or a false token) and reads only its channel (not another facility, a wildcard or a publication) |
+| `AlertFanOutTest` | Kafka decides: if only MQTT fails the alert counts as sent; if Kafka fails it stays pending and no live alert goes out |
 | `PendingReferralsApiTest` | Against PostgreSQL, with signed test tokens: a receiving coordinator sees only the referrals that wait for their facility; an overdue one is marked and listed first; another role, or a token without a facility, gets 403 |
 
 ## Configuration
@@ -176,6 +223,10 @@ must be running.
 | `KEYCLOAK_JWKS_URI` | `http://localhost:8180/realms/meditrack/protocol/openid-connect/certs` | Public keys of the realm of Keycloak |
 | `KEYCLOAK_ISSUER` | `http://localhost:8180/realms/meditrack` | Expected `iss` of the tokens (the realm as the clients see it) |
 | `JWT_AUDIENCE` | `meditrack-api` | Value the `aud` claim must contain |
+| `MQTT_URL` | empty | MQTT of RabbitMQ for the live alerts, for example `tcp://rabbitmq:1883`; empty = no live alerts |
+| `MQTT_USERNAME` | `ms05-mqtt` | Own RabbitMQ user of MS-05; it may only publish on the alert channels |
+| `MQTT_PASSWORD` | empty | Its password; never commit it |
+| `MQTT_VHOST` | `meditrack` | The only virtual host a coordinator may use |
 | `MEDITRACK_CORS_ALLOWED_ORIGINS` | the local web client and the desktop client | Browsers that may call the list |
 | `LOG_FORMAT` | `logstash` | Format of the structured logs |
 
