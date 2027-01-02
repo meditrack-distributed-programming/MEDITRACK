@@ -286,6 +286,9 @@ const spanish: Record<string, string> = {
   'Waiting for receipt': 'Espera recepción',
   'Waiting for review': 'Espera revisión',
   'We could not load the pending referrals.': 'No pudimos cargar las derivaciones pendientes.',
+  'Live alerts on': 'Alertas en vivo activas',
+  'Live alerts off': 'Alertas en vivo desconectadas',
+  'Referral {id} passed its deadline: {stage}.': 'La derivación {id} venció su plazo: {stage}.',
 }
 
 const english: Record<string, string> = {

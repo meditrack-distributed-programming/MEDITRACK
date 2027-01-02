@@ -7,6 +7,7 @@ import type { Facility } from '../referrals/types'
 import type { Session } from '../session'
 import { Shell, type View } from '../Shell'
 import { listPendingReferrals, pendingErrorMessage, type PendingReferral } from '../tracking/api'
+import { watchLiveAlerts, type LiveAlert } from '../tracking/liveAlerts'
 
 type Load =
   | { kind: 'loading' }
@@ -21,7 +22,9 @@ const stageLabel: Record<PendingReferral['stage'], string> = {
 /**
  * "Pending and overdue" (SRS FR-028): the referrals that wait for the facility of the receiving
  * coordinator, read from MS-05 with the overdue ones first. The list is kept by MS-05, so nothing
- * is lost while the coordinator is away. It shows ids, stages and times only, no clinical data.
+ * is lost while the coordinator is away. While the screen is open, a live alert (MQTT) announces a
+ * referral that passed its deadline and reloads the list. It shows ids, stages and times only, no
+ * clinical data.
  */
 export function PendingReferrals({ session, onNavigate, onSignOut, onExpired }: {
   session: Session
@@ -33,6 +36,8 @@ export function PendingReferrals({ session, onNavigate, onSignOut, onExpired }: 
   const date = useDateFormat()
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
   const [facilities, setFacilities] = useState<Facility[]>([])
+  const [live, setLive] = useState(false)
+  const [lastAlert, setLastAlert] = useState<LiveAlert | null>(null)
 
   const read = useCallback(async () => {
     try {
@@ -48,6 +53,15 @@ export function PendingReferrals({ session, onNavigate, onSignOut, onExpired }: 
     // oxlint-disable-next-line react-hooks/set-state-in-effect
     void read()
   }, [read])
+
+  // The live alerts of the own facility; each one reloads the list, where the referral is overdue now
+  useEffect(() => {
+    if (!session.facilityId) return undefined
+    return watchLiveAlerts(session.facilityId, session.token, (alert) => {
+      setLastAlert(alert)
+      void read()
+    }, setLive)
+  }, [session.facilityId, session.token, read])
 
   const refresh = () => {
     setLoad({ kind: 'loading' })
@@ -82,6 +96,18 @@ export function PendingReferrals({ session, onNavigate, onSignOut, onExpired }: 
         <p className="profile-note">
           {t('Referrals that wait for your facility to confirm the receipt or to review them. Overdue ones first.')}
         </p>
+        <p className={`live-state ${live ? 'live-on' : ''}`}>{t(live ? 'Live alerts on' : 'Live alerts off')}</p>
+        {lastAlert && (
+          <div className="alert alert-error" role="alert">
+            <span aria-hidden="true">⏱</span>
+            <span>
+              {t('Referral {id} passed its deadline: {stage}.', {
+                id: lastAlert.referralId.slice(0, 8),
+                stage: t(stageLabel[lastAlert.stage]),
+              })}
+            </span>
+          </div>
+        )}
 
         {load.kind === 'loading' && (
           <div aria-busy="true" aria-label={t('Loading...')}>
