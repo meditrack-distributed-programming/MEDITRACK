@@ -10,6 +10,9 @@ export interface LiveAlert {
   hoursOverdue: number
 }
 
+/** False where the web client has no live channel (behind API Gateway): the list still works. */
+export const liveAlertsAvailable = liveAlertsUrl !== null
+
 /** The live channel of a facility; RabbitMQ lets only its receiving coordinators read it. */
 export const alertTopic = (facilityId: string) => `meditrack/deadlines/escalations/${facilityId}`
 
@@ -42,12 +45,14 @@ export function watchLiveAlerts(
   onAlert: (alert: LiveAlert) => void,
   onLive: (live: boolean) => void,
 ): () => void {
+  const url = liveAlertsUrl
+  if (url === null) return () => {}
   let client: MqttClient | null = null
   let stopped = false
   import('mqtt')
     .then(({ default: mqtt }) => {
       if (stopped) return
-      const connection = mqtt.connect(liveAlertsUrl, {
+      const connection = mqtt.connect(url, {
         username: facilityId,
         password: token,
         // MS-05 accepts only client ids that start with the facility and a dot

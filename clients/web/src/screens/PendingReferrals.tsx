@@ -7,7 +7,7 @@ import type { Facility } from '../referrals/types'
 import type { Session } from '../session'
 import { Shell, type View } from '../Shell'
 import { listPendingReferrals, pendingErrorMessage, type PendingReferral } from '../tracking/api'
-import { watchLiveAlerts, type LiveAlert } from '../tracking/liveAlerts'
+import { liveAlertsAvailable, watchLiveAlerts, type LiveAlert } from '../tracking/liveAlerts'
 
 type Load =
   | { kind: 'loading' }
@@ -23,7 +23,7 @@ const stageLabel: Record<PendingReferral['stage'], string> = {
  * "Pending and overdue" (SRS FR-028): the referrals that wait for the facility of the receiving
  * coordinator, read from MS-05 with the overdue ones first. The list is kept by MS-05, so nothing
  * is lost while the coordinator is away. While the screen is open, a live alert (MQTT) announces a
- * referral that passed its deadline and reloads the list. It shows ids, stages and times only, no
+ * referral that passed its deadline and reloads the list, where the web client has a live channel. It shows ids, stages and times only, no
  * clinical data.
  */
 export function PendingReferrals({ session, onNavigate, onSignOut, onExpired }: {
@@ -56,7 +56,7 @@ export function PendingReferrals({ session, onNavigate, onSignOut, onExpired }: 
 
   // The live alerts of the own facility; each one reloads the list, where the referral is overdue now
   useEffect(() => {
-    if (!session.facilityId) return undefined
+    if (!session.facilityId || !liveAlertsAvailable) return undefined
     return watchLiveAlerts(session.facilityId, session.token, (alert) => {
       setLastAlert(alert)
       void read()
@@ -96,7 +96,9 @@ export function PendingReferrals({ session, onNavigate, onSignOut, onExpired }: 
         <p className="profile-note">
           {t('Referrals that wait for your facility to confirm the receipt or to review them. Overdue ones first.')}
         </p>
-        <p className={`live-state ${live ? 'live-on' : ''}`}>{t(live ? 'Live alerts on' : 'Live alerts off')}</p>
+        {liveAlertsAvailable && (
+          <p className={`live-state ${live ? 'live-on' : ''}`}>{t(live ? 'Live alerts on' : 'Live alerts off')}</p>
+        )}
         {lastAlert && (
           <div className="alert alert-error" role="alert">
             <span aria-hidden="true">⏱</span>
