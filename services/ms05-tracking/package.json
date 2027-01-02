@@ -1,0 +1,12 @@
+{
+  "name": "meditrack-ms05-tracking",
+  "version": "0.0.0",
+  "private": true,
+  "description": "MediTrack MS-05 tracking and deadlines service (Gradle project; this file only lets Turborepo run it)",
+  "scripts": {
+    "build": "node ../../scripts/gradle.cjs :services:ms05-tracking:bootJar",
+    "test": "node ../../scripts/gradle.cjs :services:ms05-tracking:test",
+    "test:unit": "node ../../scripts/gradle.cjs :services:ms05-tracking:unitTest",
+    "test:functional": "node ../../scripts/gradle.cjs :services:ms05-tracking:functionalTest"
+  }
+}
