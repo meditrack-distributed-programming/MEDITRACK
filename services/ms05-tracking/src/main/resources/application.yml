@@ -25,6 +25,16 @@ meditrack:
     # The facts of MS-03, with the referral id as the key, so the events of one referral keep
     # their order
     topic: ${REFERRALS_TOPIC:meditrack.referrals.v1}
+    # Where the DeadlineExceeded events are published, and the time Kafka has to confirm one
+    deadlines-topic: ${DEADLINES_TOPIC:meditrack.deadlines.v1}
+    send-timeout: 5s
+  deadlines:
+    # How long a referral may wait in each stage: 72 hours (IESS manual GCA-P03, calendar hours).
+    # QA uses a few minutes so the alert can be shown
+    submitted: ${DEADLINE_SUBMITTED:72h}
+    received: ${DEADLINE_RECEIVED:72h}
+    # Pause between two checks
+    check-every: ${DEADLINE_CHECK_EVERY:1m}
 
 logging:
   structured:
