@@ -14,6 +14,8 @@ import java.util.UUID;
  * @param waitingSince when the referral entered this stage
  * @param originFacilityId the facility that sent it
  * @param destinationFacilityId the facility that has to receive and review it
+ * @param physicianSubject the physician who sent it, to warn them; null only for a row kept before
+ *     this field existed
  * @param lastEventId the event of MS-03 that brought this stage
  * @param correlationId the id of the request that caused that event, if any
  */
@@ -24,6 +26,7 @@ public record TrackedReferral(
         Instant waitingSince,
         String originFacilityId,
         String destinationFacilityId,
+        String physicianSubject,
         UUID lastEventId,
         String correlationId) {
 
