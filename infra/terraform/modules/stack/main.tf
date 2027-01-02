@@ -4,11 +4,12 @@
  *
  * Internet -> API Gateway -> VPC Link -> internal load balancer -> ECS Fargate (private)
  *                                                                 -> RDS / DynamoDB
- * The microservices (MS-01, MS-02, MS-03, MS-06, MS-09 and MS-11) run as ECS services. MS-01,
- * MS-02, MS-03, MS-09 and MS-11 share one RDS instance with one database and one user for each
- * service (see infra/scripts/create-service-databases.sh); MS-06 uses DynamoDB. MS-03 asks MS-02
- * for the facilities through the internal load balancer. MS-09 reads the events of MS-03 from
- * Kafka and keeps the audit trail.
+ * The microservices (MS-01, MS-02, MS-03, MS-05, MS-06, MS-09 and MS-11) run as ECS services.
+ * MS-01, MS-02, MS-03, MS-05, MS-09 and MS-11 share one RDS instance with one database and one
+ * user for each service (see infra/scripts/create-service-databases.sh); MS-06 uses DynamoDB.
+ * MS-03 asks MS-02 for the facilities through the internal load balancer. MS-09 reads the events
+ * of MS-03 from Kafka and keeps the audit trail. MS-05 reads them too, finds the referrals past
+ * their deadline and publishes the alert to Kafka and to the MQTT plugin of RabbitMQ.
  * Keycloak signs people in and issues the tokens: one more ECS service, with its own database on
  * the same RDS instance, published by API Gateway on /realms and /resources. The services read
  * its keys inside the network, through the load balancer.
@@ -86,6 +87,16 @@ locals {
       paths       = ["/api/v1/audit"]
       health_path = "/actuator/health"
     }
+    # Tracking and deadlines (US-65, US-66): the list of the receiving coordinators. /internal is
+    # asked by RabbitMQ on the broker host about the live alerts (MQTT); API Gateway does not
+    # publish it
+    ms05 = {
+      repository  = "ms05-tracking"
+      port        = 8085
+      priority    = 80
+      paths       = ["/api/v1/tracking/*", "/internal/v1/mqtt/*"]
+      health_path = "/actuator/health"
+    }
     # The sign-in pages and the token endpoints of the realm, and the styles of those pages. The
     # administration console (/admin) is not routed
     keycloak = {
@@ -130,6 +141,7 @@ locals {
     "ANY /api/v1/referrals/{proxy+}",
     "ANY /api/v1/patients/{proxy+}",
     "ANY /api/v1/audit",
+    "ANY /api/v1/tracking/{proxy+}",
   ]
 
   settings = {
@@ -197,7 +209,9 @@ locals {
         MEDITRACK_CORS_ALLOWED_ORIGINS = local.cors_origins
         # The outbox relay publishes the events to Kafka on the private broker host
         KAFKA_BOOTSTRAP_SERVERS = "broker.${local.zone}:9092"
-        RECEIPT_WINDOW          = var.receipt_overdue_window
+        # MS-05 finds the overdue referrals now; the old detector of MS-03 stays off, so the
+        # physician never gets the warning twice
+        RECEIPT_OVERDUE_ENABLED = "false"
         # The read model of the queries: OpenSearch on the same private host
         OPENSEARCH_URL = "http://broker.${local.zone}:9200"
       }
@@ -238,6 +252,28 @@ locals {
       secrets = {
         DB_USERNAME = "${aws_secretsmanager_secret.this["ms09-database"].arn}:username::"
         DB_PASSWORD = "${aws_secretsmanager_secret.this["ms09-database"].arn}:password::"
+      }
+      entry_point = null
+    }
+    ms05 = {
+      environment = {
+        DB_URL            = "jdbc:postgresql://${module.database.address}:${module.database.port}/ms05"
+        KEYCLOAK_ISSUER   = local.keycloak_issuer
+        KEYCLOAK_JWKS_URI = local.keycloak_jwks_uri
+        # The "Pending and overdue" screen of the web client calls MS-05 from the browser
+        MEDITRACK_CORS_ALLOWED_ORIGINS = local.cors_origins
+        # Reads the events of MS-03 with its own consumer group and publishes DeadlineExceeded
+        KAFKA_BOOTSTRAP_SERVERS = "broker.${local.zone}:9092"
+        DEADLINE_SUBMITTED      = var.deadlines.submitted
+        DEADLINE_RECEIVED       = var.deadlines.received
+        # The live alerts on the MQTT plugin of RabbitMQ, with the own user of MS-05
+        MQTT_URL = "tcp://broker.${local.zone}:1883"
+      }
+      secrets = {
+        DB_USERNAME   = "${aws_secretsmanager_secret.this["ms05-database"].arn}:username::"
+        DB_PASSWORD   = "${aws_secretsmanager_secret.this["ms05-database"].arn}:password::"
+        MQTT_USERNAME = "${aws_secretsmanager_secret.this["ms05-mqtt"].arn}:username::"
+        MQTT_PASSWORD = "${aws_secretsmanager_secret.this["ms05-mqtt"].arn}:password::"
       }
       entry_point = null
     }
@@ -299,17 +335,18 @@ module "ecr" {
 }
 
 # Secrets are created empty; the pipeline and the directory host write their values, so no
-# secret is ever in Git or in the Terraform state. ms02-database, ms03-database, ms09-database,
-# ms11-database and keycloak-database hold the user name and the password that each of those
-# services uses on the shared RDS instance, broker the user and the password of RabbitMQ, keycloak
+# secret is ever in Git or in the Terraform state. ms02-database, ms03-database, ms05-database,
+# ms09-database, ms11-database and keycloak-database hold the user name and the password that each
+# of those services uses on the shared RDS instance, broker the user and the password of RabbitMQ,
+# ms05-mqtt the RabbitMQ user with which MS-05 publishes the live alerts, keycloak
 # the password of its administrator, synthetic-users the secret from which the directory derives
 # the fixed passwords of the synthetic users, and ms11-internal the token that MS-01 sends to the
 # internal routes of MS-11
 resource "aws_secretsmanager_secret" "this" {
   for_each = toset([
     "automation", "directory", "broker", "keycloak", "synthetic-users",
-    "ms02-database", "ms03-database", "ms09-database", "ms11-database", "keycloak-database",
-    "ms11-internal",
+    "ms02-database", "ms03-database", "ms05-database", "ms09-database", "ms11-database",
+    "keycloak-database", "ms11-internal", "ms05-mqtt",
   ])
 
   name                    = "${local.name}/${each.value}"
@@ -383,6 +420,7 @@ module "database" {
     ms01     = aws_security_group.task["ms01"].id
     ms02     = aws_security_group.task["ms02"].id
     ms03     = aws_security_group.task["ms03"].id
+    ms05     = aws_security_group.task["ms05"].id
     ms09     = aws_security_group.task["ms09"].id
     ms11     = aws_security_group.task["ms11"].id
     keycloak = aws_security_group.task["keycloak"].id
@@ -435,8 +473,8 @@ module "automation_host" {
   client_security_group_ids = { ms01 = aws_security_group.task["ms01"].id }
 }
 
-# Kafka (events of MS-03, read by MS-09), RabbitMQ (work queue of n8n) and OpenSearch (read model
-# of MS-03). One host, no high availability: the size is chosen for the budget of the lab. The port
+# Kafka (events of MS-03, read by MS-05 and MS-09; alerts of MS-05), RabbitMQ (work queue of n8n
+# and MQTT of the live alerts of MS-05) and OpenSearch (read model of MS-03). One host, no high availability: the size is chosen for the budget of the lab. The port
 # of the module is Kafka; the rules below open the other two only to the service that uses each one
 module "broker_host" {
   source = "../docker-host"
@@ -450,6 +488,7 @@ module "broker_host" {
   service_port              = 9092
   client_security_group_ids = {
     ms03 = aws_security_group.task["ms03"].id
+    ms05 = aws_security_group.task["ms05"].id
     ms09 = aws_security_group.task["ms09"].id
     n8n  = module.automation_host.security_group_id
   }
@@ -459,6 +498,7 @@ resource "aws_vpc_security_group_ingress_rule" "broker" {
   for_each = {
     rabbitmq   = { port = 5672, client = module.automation_host.security_group_id, from = "n8n" }
     opensearch = { port = 9200, client = aws_security_group.task["ms03"].id, from = "ms03" }
+    mqtt       = { port = 1883, client = aws_security_group.task["ms05"].id, from = "ms05" }
   }
 
   security_group_id            = module.broker_host.security_group_id
