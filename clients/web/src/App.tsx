@@ -10,12 +10,14 @@ import { Home } from './screens/Home'
 import { referralRole } from './referrals/permissions'
 import { hasOwnProfile } from './patients/permissions'
 import { Inbox } from './screens/Inbox'
+import { PendingReferrals } from './screens/PendingReferrals'
 import { Profile } from './screens/Profile'
 import { Referrals } from './screens/Referrals'
 import { Register } from './screens/Register'
 import { SignIn } from './screens/SignIn'
 import { createSession, type Session } from './session'
 import type { View } from './Shell'
+import { canSeePendingList } from './tracking/permissions'
 
 type Screen = 'home' | 'signin' | 'register' | 'checkemail' | 'app'
 
@@ -98,6 +100,8 @@ function Screens() {
     // A refused token gets one renewal before the person has to sign in again
     if (view === 'referrals' && referralRole(session.roles)) {
       content = <Referrals session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
+    } else if (view === 'pending' && canSeePendingList(session.roles)) {
+      content = <PendingReferrals session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
     } else if (view === 'facilities' && canSeeFacilities(session.roles)) {
       content = <Facilities session={session} onNavigate={setView} onExpired={renew} onSignOut={signedOut} />
     } else if (view === 'profile' && hasOwnProfile(session)) {

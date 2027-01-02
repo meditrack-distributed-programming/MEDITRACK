@@ -1,9 +1,11 @@
 package ec.edu.uce.meditrack.tracking;
 
 import ec.edu.uce.meditrack.tracking.application.CheckDeadlinesService;
+import ec.edu.uce.meditrack.tracking.application.ListPendingReferralsService;
 import ec.edu.uce.meditrack.tracking.application.TrackReferralService;
 import ec.edu.uce.meditrack.tracking.domain.DeadlinePolicy;
 import ec.edu.uce.meditrack.tracking.ports.in.CheckDeadlines;
+import ec.edu.uce.meditrack.tracking.ports.in.ListPendingReferrals;
 import ec.edu.uce.meditrack.tracking.ports.in.TrackReferral;
 import ec.edu.uce.meditrack.tracking.ports.out.AlertPublisher;
 import ec.edu.uce.meditrack.tracking.ports.out.DeadlineAlerts;
@@ -44,5 +46,10 @@ class UseCaseConfiguration {
     CheckDeadlines checkDeadlines(ReferralTrackingStore tracking, DeadlineAlerts alerts, AlertPublisher publisher,
             DeadlinePolicy policy, Clock clock) {
         return new CheckDeadlinesService(tracking, alerts, publisher, policy, clock, UUID::randomUUID);
+    }
+
+    @Bean
+    ListPendingReferrals listPendingReferrals(ReferralTrackingStore tracking, DeadlinePolicy policy, Clock clock) {
+        return new ListPendingReferralsService(tracking, policy, clock);
     }
 }

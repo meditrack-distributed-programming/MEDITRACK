@@ -270,6 +270,22 @@ const spanish: Record<string, string> = {
   REFERRAL_CLOSED: 'Derivación cerrada',
   RECEIPT_OVERDUE: 'Recepción vencida',
   DEADLINE_EXCEEDED: 'Plazo vencido',
+  'Pending and overdue': 'Pendientes y vencidas',
+  'Referrals that wait for your facility to confirm the receipt or to review them. Overdue ones first.':
+    'Derivaciones que esperan que tu centro confirme la recepción o las revise. Primero las vencidas.',
+  Refresh: 'Actualizar',
+  'Nothing is waiting for your facility.': 'No hay nada pendiente para tu centro.',
+  '{count} pending, {overdue} overdue': '{count} pendientes, {overdue} vencidas',
+  Stage: 'Etapa',
+  'Waiting since': 'Espera desde',
+  Deadline: 'Fecha límite',
+  Elapsed: 'Tiempo transcurrido',
+  '{hours} h': '{hours} h',
+  Overdue: 'Vencida',
+  'In time': 'A tiempo',
+  'Waiting for receipt': 'Espera recepción',
+  'Waiting for review': 'Espera revisión',
+  'We could not load the pending referrals.': 'No pudimos cargar las derivaciones pendientes.',
 }
 
 const english: Record<string, string> = {

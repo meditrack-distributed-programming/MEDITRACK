@@ -87,6 +87,21 @@ class JdbcReferralTrackingStore implements ReferralTrackingStore {
                 .list();
     }
 
+    @Override
+    public List<TrackedReferral> findWaitingAt(String destinationFacilityId, List<Stage> stages, int limit) {
+        // The index (destination_facility_id, stage, waiting_since) answers this query
+        return jdbc.sql("SELECT " + COLUMNS + """
+                         FROM referral_tracking t
+                        WHERE t.destination_facility_id = :destination AND t.stage IN (:stages)
+                        ORDER BY t.waiting_since
+                        LIMIT :limit""")
+                .param("destination", destinationFacilityId)
+                .param("stages", stages.stream().map(Stage::name).toList())
+                .param("limit", limit)
+                .query(JdbcReferralTrackingStore::toReferral)
+                .list();
+    }
+
     private static TrackedReferral toReferral(ResultSet row, int rowNumber) throws SQLException {
         return new TrackedReferral(
                 row.getObject("referral_id", UUID.class),

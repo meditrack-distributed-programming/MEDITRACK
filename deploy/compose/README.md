@@ -12,7 +12,7 @@ Compose files for the local environment.
 | `ms02` | MS-02 Healthcare Facilities (catalog of facilities), container | `http://localhost:8082` |
 | `ms03` | MS-03 Referral Management, container | `http://localhost:8083` |
 | `postgres-ms05` | PostgreSQL database of MS-05, own user | `localhost:5438` |
-| `ms05` | MS-05 Tracking and Deadlines (stage of each referral, from the events of MS-03), container | `http://localhost:8085` |
+| `ms05` | MS-05 Tracking and Deadlines (stage of each referral, from the events of MS-03, and the list of the receiving coordinators), container | `http://localhost:8085` |
 | `postgres-ms09` | PostgreSQL database of MS-09, own user | `localhost:5437` |
 | `ms09` | MS-09 Audit (trail of the events of MS-03), container | `http://localhost:8089` |
 | `postgres-ms11` | PostgreSQL database of MS-11, own user | `localhost:5436` |
@@ -26,7 +26,7 @@ Compose files for the local environment.
 | `keycloak` | Keycloak 26.8.4, realm `meditrack` federated with `samba-ad`. Profile `keycloak`, see [deploy/keycloak](../keycloak/README.md) | `http://localhost:8180` |
 | `postgres-keycloak` | PostgreSQL database of Keycloak, in memory. Profile `keycloak` | none |
 
-MS-01 and MS-06 run on this computer as jars, started by [`run-local.sh`](../../automation/n8n/run-local.sh). MS-02, MS-03, MS-05, MS-09 and MS-11 run here as containers: they are the same images that later run on ECS in AWS. MS-03 asks MS-02 for the facilities at `http://ms02:8082`. MS-02, MS-03, MS-09 and MS-11 check the tokens with the public keys of Keycloak (`http://keycloak:8080`), so they start even if Keycloak is not running yet (a request with a token then needs the profile `keycloak`). When a patient registers, MS-01 creates the profile in MS-11 through its internal route (US-63); both get the same `MS11_INTERNAL_TOKEN`. MS-05 and MS-09 read the topic of MS-03, each with its own consumer group: MS-05 keeps the stage of every referral and MS-09 the audit trail, each in its own database.
+MS-01 and MS-06 run on this computer as jars, started by [`run-local.sh`](../../automation/n8n/run-local.sh). MS-02, MS-03, MS-05, MS-09 and MS-11 run here as containers: they are the same images that later run on ECS in AWS. MS-03 asks MS-02 for the facilities at `http://ms02:8082`. MS-02, MS-03, MS-05, MS-09 and MS-11 check the tokens with the public keys of Keycloak (`http://keycloak:8080`), so they start even if Keycloak is not running yet (a request with a token then needs the profile `keycloak`). When a patient registers, MS-01 creates the profile in MS-11 through its internal route (US-63); both get the same `MS11_INTERNAL_TOKEN`. MS-05 and MS-09 read the topic of MS-03, each with its own consumer group: MS-05 keeps the stage of every referral and MS-09 the audit trail, each in its own database.
 
 ## Commands
 

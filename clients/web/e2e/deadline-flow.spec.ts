@@ -4,13 +4,15 @@ import { fillKeycloakForm } from '../ui/keycloak.ts'
 // The whole deadline flow with the real system: a physician sends a referral (MS-03) and nobody at
 // the destination confirms the receipt. MS-05 reads the events of MS-03 from Kafka, sees the
 // deadline pass (one minute in tests/system/run.sh) and publishes DeadlineExceeded; n8n reads it,
-// puts one delivery job in RabbitMQ and creates the notice of the physician in MS-06; MS-09 stores
-// the alert in the audit trail. Nothing is faked.
+// puts one delivery job in RabbitMQ and creates the notice of the physician in MS-06; the receiving
+// coordinator sees the referral as overdue in the list of MS-05; MS-09 stores the alert in the
+// audit trail. Nothing is faked.
 
 test.skip(Number(process.env.E2E_NOTICES ?? '0') === 0, 'MS-05 and the notices of n8n are not in this branch yet')
 
 const passwords = {
   physician01: process.env.E2E_PHYSICIAN_PASSWORD!,
+  recvcoord01: process.env.E2E_RECEIVING_COORDINATOR_PASSWORD!,
   auditor01: process.env.E2E_AUDITOR_PASSWORD!,
 }
 
@@ -24,6 +26,12 @@ async function signIn(page: Page, username: keyof typeof passwords, firstHeading
   await expect(page.getByRole('heading', { level: 1, name: firstHeading })).toBeVisible()
 }
 
+async function signOut(page: Page) {
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByRole('heading', { name: 'Track medical referrals with confidence' })).toBeVisible()
+}
+
 /** Opens the inbox again, so it asks MS-06 for the latest notices. */
 async function openInbox(page: Page) {
   await page.reload()
@@ -32,7 +40,7 @@ async function openInbox(page: Page) {
   await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible()
 }
 
-test('a referral nobody receives in time warns its physician once and stays in the audit trail', async ({ page }) => {
+test('a referral nobody receives in time warns its physician once, shows as overdue to the destination and stays in the audit trail', async ({ page }) => {
   // One minute of deadline, the check of MS-05 every 5 s, then Kafka, n8n, RabbitMQ and MS-06
   test.setTimeout(300_000)
   const summary = `Deadline test, suspected fracture ${Date.now()}`
@@ -67,11 +75,21 @@ test('a referral nobody receives in time warns its physician once and stays in t
   await page.waitForTimeout(15_000)
   await openInbox(page)
   await expect(overdueNotice).toHaveCount(1)
-  await page.getByRole('button', { name: 'Sign out' }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Sign out' }).click()
-  await expect(page.getByRole('heading', { name: 'Track medical referrals with confidence' })).toBeVisible()
+  await signOut(page)
 
-  // 4. The auditor sees the referral sent by the physician and the alert raised by the system
+  // 4. The receiving coordinator of Hospital B finds it in their list of MS-05, marked overdue
+  await signIn(page, 'recvcoord01', 'Incoming referrals')
+  await page.getByRole('complementary', { name: 'Main navigation' }).getByRole('button', { name: 'Pending and overdue' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Pending and overdue' })).toBeVisible()
+  const line = page.getByRole('row').filter({ hasText: shortId })
+  await expect(line).toHaveCount(1)
+  await expect(line).toContainText('Waiting for receipt')
+  await expect(line).toContainText('Overdue')
+  // Ids and times only: the list has no clinical data
+  await expect(page.getByText(summary)).toHaveCount(0)
+  await signOut(page)
+
+  // 5. The auditor sees the referral sent by the physician and the alert raised by the system
   await signIn(page, 'auditor01', 'Audit trail')
   await expect(async () => {
     await page.getByLabel('Referral id').fill(id)

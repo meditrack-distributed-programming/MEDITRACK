@@ -1,4 +1,4 @@
-// Addresses of the services, fixed when the app is built. VITE_API_BASE_URL serves both through one
+// Addresses of the services, fixed when the app is built. VITE_API_BASE_URL serves all through one
 // gateway (QA, production); without it each service is reached on its own local port.
 const base = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '')
 
@@ -19,6 +19,9 @@ export const patientsUrl =
 
 export const auditUrl =
   base ?? import.meta.env.VITE_AUDIT_URL?.replace(/\/$/, '') ?? 'http://localhost:8089'
+
+export const trackingUrl =
+  base ?? import.meta.env.VITE_TRACKING_URL?.replace(/\/$/, '') ?? 'http://localhost:8085'
 
 // Keycloak signs the people in; the browser opens its page, so it is never behind the gateway
 export const keycloakUrl = import.meta.env.VITE_KEYCLOAK_URL?.replace(/\/$/, '') ?? 'http://localhost:8180'

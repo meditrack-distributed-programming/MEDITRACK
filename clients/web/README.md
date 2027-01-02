@@ -64,6 +64,7 @@ Fixed at build time; no secrets are involved. Without settings the local ports a
 | `VITE_NOTIFICATIONS_URL` | `http://localhost:8086` | MS-06 |
 | `VITE_PATIENTS_URL` | `http://localhost:8091` | MS-11 (the "My profile" screen of a patient) |
 | `VITE_AUDIT_URL` | `http://localhost:8089` | MS-09 (the "Audit trail" screen of the auditors and the administrator) |
+| `VITE_TRACKING_URL` | `http://localhost:8085` | MS-05 (the "Pending and overdue" screen of the receiving coordinators) |
 | `VITE_KEYCLOAK_URL` | `http://localhost:8180` | Keycloak, as the browser reaches it (never through the gateway) |
 
 The services must allow the origin of the page (`MEDITRACK_CORS_ALLOWED_ORIGINS`); by default they
