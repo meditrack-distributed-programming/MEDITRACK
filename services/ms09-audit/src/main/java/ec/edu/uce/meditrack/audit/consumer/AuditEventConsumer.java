@@ -57,13 +57,21 @@ class AuditEventConsumer implements SmartLifecycle {
         thread.start();
     }
 
+    /**
+     * Lets the thread finish by itself: it sees the flag after the current poll (half a second at
+     * most) and closes the consumer cleanly, leaving its group. Interrupting it during the close
+     * would make Kafka log errors at every shutdown. It is interrupted only if it is still in the
+     * pause after a failure.
+     */
     @Override
     public synchronized void stop() {
         stopped = true;
         if (thread != null) {
-            thread.interrupt();
             try {
                 thread.join(3000);
+                if (thread.isAlive()) {
+                    thread.interrupt();
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
