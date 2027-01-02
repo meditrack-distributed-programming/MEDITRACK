@@ -147,8 +147,10 @@ deadline that the API shows stays 24 hours; QA only shortens the moment of the a
 
 The SRS gives this detector to MS-03 only "until MS-05 exists". MS-05 Tracking and Deadlines now
 raises a `DeadlineExceeded` for every waiting stage (72 hours by default), so
-`RECEIPT_OVERDUE_ENABLED=false` turns this one off. It stays on until n8n sends the notices of
-MS-05, so the physician never misses the warning and never gets it twice.
+`RECEIPT_OVERDUE_ENABLED=false` turns this one off, and n8n turns that alert into the notice of the
+physician. It is off wherever MS-05 runs (the local compose and the tests of the pipeline), so the
+physician never gets the warning twice. The default stays on for an environment without MS-05
+(`automation/n8n/run-local.sh`, and AWS until MS-05 is deployed there).
 
 ## Queries and the read model
 
