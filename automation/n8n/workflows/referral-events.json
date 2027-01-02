@@ -35,6 +35,32 @@
       }
     },
     {
+      "id": "a1000000-0000-4000-8000-000000000007",
+      "name": "Deadline event",
+      "type": "n8n-nodes-base.kafkaTrigger",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "topic": "meditrack.deadlines.v1",
+        "groupId": "meditrack-n8n-deadlines",
+        "resolveOffset": "onSuccess",
+        "options": {
+          "jsonParseMessage": true,
+          "onlyMessage": true,
+          "fromBeginning": false
+        }
+      },
+      "credentials": {
+        "kafka": {
+          "id": "meditrackKafka01",
+          "name": "MediTrack Kafka"
+        }
+      }
+    },
+    {
       "id": "a1000000-0000-4000-8000-000000000002",
       "name": "Choose the notice",
       "type": "n8n-nodes-base.code",
@@ -44,7 +70,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "// One notice for the physician who sent the referral (physician_subject). Submitted and\n// Resubmitted give none: the physician did them. The summary and the return reason are never\n// copied into a notice; the physician opens the referral in MediTrack to read them.\nconst noticeTypes = {\n  ReferralReceived: 'REFERRAL_RECEIVED',\n  ReferralAccepted: 'REFERRAL_ACCEPTED',\n  ReferralReturned: 'REFERRAL_RETURNED',\n  ReferralClosed: 'REFERRAL_CLOSED',\n  ReceiptOverdue: 'RECEIPT_OVERDUE',\n};\nconst notices = [];\nfor (const { json: event } of $input.all()) {\n  const noticeType = noticeTypes[event.event_type];\n  if (!noticeType) continue;\n  notices.push({ json: {\n    event_id: event.event_id,\n    notice_type: noticeType,\n    recipient_id: event.payload.physician_subject,\n    referral_id: event.payload.referral_id,\n    facility_id: event.payload.destination_facility_id,\n    hours_overdue: event.payload.hours_overdue ?? 0,\n  } });\n}\nreturn notices;"
+        "jsCode": "// One notice for the physician who sent the referral (physician_subject).\n// - Referral events of MS-03: Submitted and Resubmitted give none, the physician did them.\n// - DeadlineExceeded of MS-05 (topic meditrack.deadlines.v1): the destination did not confirm the\n//   receipt (stage SUBMITTED) or did not accept or return it (stage RECEIVED) in time. The\n//   coordinators of the destination see it in their own list and over MQTT, not in this inbox.\n// The summary and the return reason are never copied into a notice; the physician opens the\n// referral in MediTrack to read them.\nconst noticeTypes = {\n  ReferralReceived: 'REFERRAL_RECEIVED',\n  ReferralAccepted: 'REFERRAL_ACCEPTED',\n  ReferralReturned: 'REFERRAL_RETURNED',\n  ReferralClosed: 'REFERRAL_CLOSED',\n  ReceiptOverdue: 'RECEIPT_OVERDUE',\n};\nconst deadlineNotices = {\n  SUBMITTED: 'RECEIPT_OVERDUE',\n  RECEIVED: 'REVIEW_OVERDUE',\n};\nconst notices = [];\nfor (const { json: event } of $input.all()) {\n  const noticeType = event.event_type === 'DeadlineExceeded'\n    ? deadlineNotices[event.payload.stage]\n    : noticeTypes[event.event_type];\n  // An alert of a referral whose physician is not known has nobody to warn here\n  if (!noticeType || !event.payload.physician_subject) continue;\n  notices.push({ json: {\n    event_id: event.event_id,\n    notice_type: noticeType,\n    recipient_id: event.payload.physician_subject,\n    referral_id: event.payload.referral_id,\n    facility_id: event.payload.destination_facility_id,\n    hours_overdue: event.payload.hours_overdue ?? 0,\n  } });\n}\nreturn notices;"
       }
     },
     {
@@ -126,7 +152,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// The delivery job of contract delivery-job.schema.json. The facility name is only for the text:\n// if MS-01 or MS-02 did not answer, the facility id is used and the notice is still sent.\nconst notice = $('Choose the notice').item.json;\nconst facility = $json.name || notice.facility_id;\nconst ref = notice.referral_id.slice(0, 8);\nconst texts = {\n  REFERRAL_RECEIVED: ['Referral received', `${facility} received your referral ${ref}.`],\n  REFERRAL_ACCEPTED: ['Referral accepted', `${facility} accepted your referral ${ref}.`],\n  REFERRAL_RETURNED: ['Referral returned',\n    `${facility} returned your referral ${ref}. Open it in MediTrack to read the reason and send it again.`],\n  REFERRAL_CLOSED: ['Referral closed', `Your referral ${ref} to ${facility} was closed.`],\n  RECEIPT_OVERDUE: ['Referral not received in time',\n    `${facility} has not received your referral ${ref}; the deadline passed ${notice.hours_overdue} hours ago.`],\n};\nconst [title, message] = texts[notice.notice_type];\nreturn { json: {\n  event_id: notice.event_id,\n  recipient_id: notice.recipient_id,\n  notice_type: notice.notice_type,\n  title,\n  message,\n} };"
+        "jsCode": "// The delivery job of contract delivery-job.schema.json. The facility name is only for the text:\n// if MS-01 or MS-02 did not answer, the facility id is used and the notice is still sent.\nconst notice = $('Choose the notice').item.json;\nconst facility = $json.name || notice.facility_id;\nconst ref = notice.referral_id.slice(0, 8);\nconst late = notice.hours_overdue >= 1\n  ? `the deadline passed ${notice.hours_overdue} hours ago`\n  : 'the deadline has just passed';\nconst texts = {\n  REFERRAL_RECEIVED: ['Referral received', `${facility} received your referral ${ref}.`],\n  REFERRAL_ACCEPTED: ['Referral accepted', `${facility} accepted your referral ${ref}.`],\n  REFERRAL_RETURNED: ['Referral returned',\n    `${facility} returned your referral ${ref}. Open it in MediTrack to read the reason and send it again.`],\n  REFERRAL_CLOSED: ['Referral closed', `Your referral ${ref} to ${facility} was closed.`],\n  RECEIPT_OVERDUE: ['Referral not received in time',\n    `${facility} has not received your referral ${ref}; ${late}.`],\n  REVIEW_OVERDUE: ['Referral not reviewed in time',\n    `${facility} received your referral ${ref} but has not accepted or returned it; ${late}.`],\n};\nconst [title, message] = texts[notice.notice_type];\nreturn { json: {\n  event_id: notice.event_id,\n  recipient_id: notice.recipient_id,\n  notice_type: notice.notice_type,\n  title,\n  message,\n} };"
       }
     },
     {
@@ -169,6 +195,17 @@
   ],
   "connections": {
     "Referral event": {
+      "main": [
+        [
+          {
+            "node": "Choose the notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deadline event": {
       "main": [
         [
           {
