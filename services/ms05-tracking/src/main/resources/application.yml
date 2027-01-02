@@ -1,0 +1,44 @@
+spring:
+  application:
+    name: ms05-tracking
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5438/ms05}
+    username: ${DB_USERNAME:ms05}
+    password: ${DB_PASSWORD:}
+    hikari:
+      # Time budget of the database: 3 seconds to connect and 5 per statement
+      connection-timeout: 3000
+      connection-init-sql: SET statement_timeout = '5s'
+      data-source-properties:
+        connectTimeout: 3
+  flyway:
+    locations: classpath:db/migration
+
+server:
+  port: ${SERVER_PORT:8085}
+
+meditrack:
+  tracking:
+    # Kafka; empty = the consumer does not run and no referral is followed
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:}
+    group-id: ${TRACKING_GROUP_ID:meditrack-ms05-tracking}
+    # The facts of MS-03, with the referral id as the key, so the events of one referral keep
+    # their order
+    topic: ${REFERRALS_TOPIC:meditrack.referrals.v1}
+
+logging:
+  structured:
+    format:
+      # One JSON object per line
+      console: ${LOG_FORMAT:logstash}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
