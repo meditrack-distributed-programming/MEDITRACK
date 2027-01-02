@@ -2,7 +2,8 @@
 # deadline flow. MS-05 follows the referrals and publishes DeadlineExceeded; n8n reads it (workflow
 # referral-events), puts one delivery job in RabbitMQ, and the workflow referral-delivery creates
 # the notice of the physician in MS-06. tests/system/run.sh loads the two workflows with the
-# credentials of this run. The passwords are the random ones of the run.
+# credentials of this run. The receiving coordinator reads the list of MS-05 through the proxy of
+# the web client. The passwords are the random ones of the run.
 services:
   postgres-ms05:
     image: postgres:17-alpine
@@ -28,6 +29,9 @@ services:
       DEADLINE_SUBMITTED: 1m
       DEADLINE_RECEIVED: 10m
       DEADLINE_CHECK_EVERY: 5s
+      # The list of the receiving coordinators checks the tokens of Keycloak (US-57)
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/meditrack/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: http://localhost:18180/realms/meditrack
     depends_on:
       postgres-ms05:
         condition: service_healthy
@@ -102,3 +106,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 36
+
+  web:
+    # Its proxy sends /api/v1/tracking to MS-05 ("Pending and overdue")
+    depends_on:
+      - ms05
