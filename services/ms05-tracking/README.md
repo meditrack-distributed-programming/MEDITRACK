@@ -1,12 +1,27 @@
 # MS-05 Tracking and Deadlines
 
 Spring Boot service (Java 21, hexagonal and event-driven) that follows every referral of MediTrack
-through the events of MS-03 and keeps, for each one, its **current stage and since when it waits
-there**. It owns a PostgreSQL database and has no public API: it only listens to Kafka.
+through the events of MS-03, keeps for each one its **current stage and since when it waits
+there**, and publishes **`DeadlineExceeded` once per referral, version and stage** when it waits
+too long. It owns a PostgreSQL database and has no public API: it only uses Kafka.
 
-This first part builds the view. The deadline check that reads it and publishes `DeadlineExceeded`
-once per referral, version and stage comes with MED-386 (default 72 hours per stage, from the
-IESS manual GCA-P03), and then MS-03 stops its own overdue detector.
+## Deadlines
+
+| Stage | Waits for | Default | QA and tests |
+| --- | --- | --- | --- |
+| `SUBMITTED` | the destination to confirm the receipt | 72 h | a few minutes |
+| `RECEIVED` | the destination to accept or return it | 72 h | a few minutes |
+
+The 72 hours come from the IESS manual GCA-P03 (an answer within 72 working hours, otherwise it
+counts as negative). Calendar hours are used, not working hours, to keep the rule simple: on a
+weekend the alert comes earlier, which is safer for the patient. The norm of the MSP (2013) has
+no rule in hours; its 7-day counter-referral and the 15-day derivation of the IESS are not
+checked yet (they would be one more row of this table). The rule lives in the domain
+(`DeadlinePolicy`).
+
+The SRS gives this job to MS-03 only "until MS-05 exists". MS-03 keeps its own detector
+(`RECEIPT_OVERDUE_ENABLED`) on until n8n sends the notices of `DeadlineExceeded`; then it is
+turned off, so a warning is never lost and never comes twice.
 
 ## What is kept, and what is not
 
@@ -20,8 +35,27 @@ referral, this table is only built from its events and can be rebuilt by reading
 | `origin_facility_id`, `destination_facility_id` | The payload; the destination gets the alert later |
 | `last_event_id`, `correlation_id` | The envelope, to follow the referral in the logs of MS-03 |
 
+It also keeps `physician_subject`, the physician who sent the referral, so the alert can warn them.
 **No clinical data**: the summary, the reason and the patient id of the payload are never read
 (LOPDP).
+
+## The alert: once, and never lost
+
+Every minute (`DEADLINE_CHECK_EVERY`) the check runs two steps:
+
+1. **Raise.** For each waiting stage, the referrals past their limit get a row in
+   `deadline_alerts`. The unique key `(referral_id, version, stage)` keeps one alert however many
+   checks run, also on two replicas at the same time (`INSERT ... ON CONFLICT DO NOTHING`). A new
+   alert only comes with a new stage (received, but not reviewed in time) or a resubmission.
+2. **Send (a small outbox).** The alerts not sent yet are booked for 30 seconds with one
+   `UPDATE ... FOR UPDATE SKIP LOCKED` statement, so two replicas never take the same one, and
+   are published to `meditrack.deadlines.v1` (key = referral id, all replicas confirm). If Kafka
+   fails, they stay pending and the next check sends them, always with the same `event_id`, so a
+   receiver that sees a copy can ignore it.
+
+The event follows the contract [`events/deadline-exceeded.schema.json`](events/deadline-exceeded.schema.json):
+the same envelope fields as the events of MS-03, and a payload with ids and times only (stage,
+waiting since, deadline, hours overdue, facilities, physician). No patient data, no free text.
 
 ## How it works
 
@@ -46,11 +80,16 @@ Hexagonal packages, as in MS-03, protected by `HexagonalArchitectureTest`:
 
 | Package | Holds |
 | --- | --- |
-| `domain` | `Stage`, `TrackedReferral` and the rule of which state is newer. No framework |
-| `ports.in` / `ports.out` | `TrackReferral` (the use case) and `ReferralTrackingStore` (where the view is kept) |
-| `application` | `TrackReferralService`, the use case, only with the domain and the ports |
-| `adapters.messaging` | The Kafka consumer and the parser of the contract of MS-03 |
-| `adapters.persistence` | The PostgreSQL store |
+| `domain` | `Stage`, `TrackedReferral` (which state is newer), `DeadlinePolicy` (the limit of each stage) and `DeadlineAlert`. No framework |
+| `ports.in` | `TrackReferral` and `CheckDeadlines`, the two use cases |
+| `ports.out` | `ReferralTrackingStore`, `DeadlineAlerts` (the outbox) and `AlertPublisher` (where an alert is sent) |
+| `application` | `TrackReferralService` and `CheckDeadlinesService`, only with the domain and the ports |
+| `adapters.messaging` | The Kafka consumer of MS-03 and `KafkaAlertPublisher`, which sends `DeadlineExceeded` |
+| `adapters.persistence` | The PostgreSQL stores of the view and of the alerts |
+| `adapters.scheduling` | The timer of the deadline check |
+
+`AlertPublisher` is a port on purpose: a second channel, such as MQTT, is one more adapter, and
+the deadline rule does not change.
 
 ## Run
 
@@ -64,11 +103,15 @@ docker compose -f deploy/compose/compose.yml up -d --build --wait postgres-ms05 
 curl http://localhost:8085/actuator/health
 ```
 
-Expected response: `"status":"UP"`. Then each action on a referral in MS-03 updates its row:
+Expected response: `"status":"UP"`. Then each action on a referral in MS-03 updates its row, and
+the alerts appear once their limit passes (export `MS05_DEADLINE_SUBMITTED=2m` before the start to
+see one in a demo):
 
 ```bash
 docker compose -f deploy/compose/compose.yml exec postgres-ms05 \
     psql -U ms05 -d ms05 -c "SELECT referral_id, version, stage, waiting_since FROM referral_tracking ORDER BY updated_at"
+docker compose -f deploy/compose/compose.yml exec postgres-ms05 \
+    psql -U ms05 -d ms05 -c "SELECT referral_id, stage, deadline, published_at FROM deadline_alerts ORDER BY raised_at"
 ```
 
 ## Build and test
@@ -77,7 +120,7 @@ docker compose -f deploy/compose/compose.yml exec postgres-ms05 \
 ./gradlew :services:ms05-tracking:build
 ```
 
-The functional test uses a temporary PostgreSQL and a temporary Kafka (Testcontainers), so Docker
+The functional tests use a temporary PostgreSQL and a temporary Kafka (Testcontainers), so Docker
 must be running.
 
 | Test | Checks |
@@ -85,6 +128,8 @@ must be running.
 | `HexagonalArchitectureTest` | The core (domain, ports, application) knows no adapter, no Spring, no Kafka and no SQL |
 | `TrackReferralServiceTest` | The same event twice changes nothing; an older event does not overwrite a newer stage, and a resubmission (version 2) does |
 | `ReferralEventConsumerTest` | Against Kafka and PostgreSQL: a submitted then received referral is kept as `RECEIVED` since the receipt; a broken message and the overdue alert do not hold back the next events |
+| `CheckDeadlinesServiceTest` | With 72 hours per stage: a referral received in time but not reviewed gets one alert for `RECEIVED`; one handled in time gets none; an alert that Kafka did not take is sent once at the next check, with the same event id |
+| `DeadlineExceededFlowTest` | Against Kafka and PostgreSQL: a referral not received in time produces exactly one `DeadlineExceeded`, although the check runs every half second, and it has no patient data |
 
 ## Configuration
 
@@ -97,6 +142,10 @@ must be running.
 | `KAFKA_BOOTSTRAP_SERVERS` | empty | Kafka; empty = the service starts but follows nothing |
 | `TRACKING_GROUP_ID` | `meditrack-ms05-tracking` | Consumer group of the service |
 | `REFERRALS_TOPIC` | `meditrack.referrals.v1` | Topic of the referral events of MS-03 |
+| `DEADLINES_TOPIC` | `meditrack.deadlines.v1` | Topic where `DeadlineExceeded` is published |
+| `DEADLINE_SUBMITTED` | `72h` | Limit to confirm the receipt |
+| `DEADLINE_RECEIVED` | `72h` | Limit to accept or return a received referral |
+| `DEADLINE_CHECK_EVERY` | `1m` | Pause between two deadline checks |
 | `LOG_FORMAT` | `logstash` | Format of the structured logs |
 
 The database has a time budget: 3 seconds to connect and 5 seconds per statement.
