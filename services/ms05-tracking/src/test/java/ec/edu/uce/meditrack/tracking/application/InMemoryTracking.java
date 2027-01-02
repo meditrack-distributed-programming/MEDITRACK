@@ -48,6 +48,15 @@ final class InMemoryTracking implements ReferralTrackingStore, DeadlineAlerts {
     }
 
     @Override
+    public List<TrackedReferral> findWaitingAt(String destinationFacilityId, List<Stage> stages, int limit) {
+        return referrals.values().stream()
+                .filter(r -> r.destinationFacilityId().equals(destinationFacilityId) && stages.contains(r.stage()))
+                .sorted(Comparator.comparing(TrackedReferral::waitingSince))
+                .limit(limit)
+                .toList();
+    }
+
+    @Override
     public boolean add(DeadlineAlert alert) {
         boolean exists = alerts.stream().anyMatch(a -> a.referralId().equals(alert.referralId())
                 && a.version() == alert.version() && a.stage() == alert.stage());

@@ -20,4 +20,10 @@ public interface ReferralTrackingStore {
      * version and that stage, the oldest first.
      */
     List<TrackedReferral> findOverdueWithoutAlert(Stage stage, Instant waitingBefore, int limit);
+
+    /**
+     * The referrals whose destination is the facility and that are in one of the stages, the
+     * oldest first.
+     */
+    List<TrackedReferral> findWaitingAt(String destinationFacilityId, List<Stage> stages, int limit);
 }
