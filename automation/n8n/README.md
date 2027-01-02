@@ -3,8 +3,9 @@
 n8n sends the emails of the patient registration (US-13). It receives the events of the MS-01 outbox
 and uses MS-06 for the welcome notice.
 
-It also turns the referral events of MS-03 into notices for the physician who sent the referral
-(US-44). n8n is the hub: MS-03 does not know MS-06, and MS-06 does not know Kafka.
+It also turns the referral events of MS-03 (US-44) and the deadline alerts of MS-05 (US-66) into
+notices for the physician who sent the referral. n8n is the hub: MS-03 and MS-05 do not know MS-06,
+and MS-06 does not know Kafka.
 
 ```text
 patient ──register──▶ MS-01 ──PatientRegistered──▶ n8n ──▶ verification email (Gmail API)
@@ -16,16 +17,17 @@ patient ──opens link─▶ MS-01 ──PatientActivated───▶ n8n ─�
 | File | Content |
 | --- | --- |
 | `workflows/patient-emails.json` | Webhook, switch by event type, the three HTTP and email steps |
-| `workflows/referral-events.json` | Kafka trigger on `meditrack.referrals.v1`, chooses the notice, asks MS-02 for the facility name, puts one delivery job in RabbitMQ |
+| `workflows/referral-events.json` | Kafka triggers on `meditrack.referrals.v1` and `meditrack.deadlines.v1`, chooses the notice, asks MS-02 for the facility name, puts one delivery job in RabbitMQ |
 | `workflows/referral-delivery.json` | RabbitMQ trigger on the work queue, service token, notice in MS-06, retry queues and dead-letter queue |
 | `workflows/automation-errors.json` | Emails the owner when a step of the other workflows fails |
 | `run-local.sh` | Loads the workflows into n8n and runs the whole flow on this computer |
+| `tests/referral-events.test.mjs` | Unit tests of the code of `referral-events`, read from the exported file: `node --test "automation/n8n/tests/*.test.mjs"` |
 
 ## Referral notices (US-44)
 
 ```text
 MS-03 ──outbox──▶ Kafka meditrack.referrals.v1 ──▶ referral-events ──▶ RabbitMQ work queue
-                                                     │ token (Keycloak)
+MS-05 ──outbox──▶ Kafka meditrack.deadlines.v1 ──┘   │ token (Keycloak)
                                                      │ facility name (MS-02)
 RabbitMQ work queue ──▶ referral-delivery ──▶ token (Keycloak) ──▶ POST /internal/v1/notices (MS-06)
                               │ failure
@@ -39,13 +41,26 @@ RabbitMQ work queue ──▶ referral-delivery ──▶ token (Keycloak) ─�
 | `ReferralAccepted` | `REFERRAL_ACCEPTED` |
 | `ReferralReturned` | `REFERRAL_RETURNED` |
 | `ReferralClosed` | `REFERRAL_CLOSED` |
-| `ReceiptOverdue` | `RECEIPT_OVERDUE` |
+| `ReceiptOverdue` (MS-03, only where MS-05 does not run) | `RECEIPT_OVERDUE` |
+| `DeadlineExceeded` with stage `SUBMITTED` (MS-05: not received in time) | `RECEIPT_OVERDUE` |
+| `DeadlineExceeded` with stage `RECEIVED` (MS-05: received, not accepted or returned in time) | `REVIEW_OVERDUE` |
 | `ReferralSubmitted`, `ReferralResubmitted` | none: the physician did them |
 
 - The notice goes to `physician_subject`. It never copies the summary or the return reason.
+- The overdue notices go to the physician, the one person the event names: they can follow it up or,
+  when no answer comes in time, send the patient elsewhere. The coordinators of the destination, who
+  have to act, are not looked up here (n8n gets no access to the people of the directory): they see
+  the overdue referrals of their facility in MS-05 and get them live over MQTT.
+- Where MS-05 runs, MS-03 does not raise `ReceiptOverdue` (`RECEIPT_OVERDUE_ENABLED=false`), so the
+  physician gets each warning once.
+- The end-to-end tests of the pipeline load `referral-events` and `referral-delivery` into a new n8n
+  (`tests/system/run.sh`, `deploy/ci/compose.notices.yml`) and walk the whole path with a deadline of
+  one minute: referral sent, not received in time, one notice in the inbox of the physician and the
+  alert in the audit trail (`clients/web/e2e/deadline-flow.spec.ts`).
 - The job follows `services/ms03-referrals/events/delivery-job.schema.json`. MS-06 receives the
   `Idempotency-Key` `event_id:recipient_id:notice_type`, so a repeated event or job creates one notice.
-- Kafka: consumer group `meditrack-n8n-notices`; the offset moves on only when the job is in RabbitMQ.
+- Kafka: consumer groups `meditrack-n8n-notices` (referral events) and `meditrack-n8n-deadlines`
+  (alerts of MS-05); the offset moves on only when the job is in RabbitMQ.
   The facility name is optional: if MS-01 or MS-02 do not answer, the text uses the facility id.
 - RabbitMQ: the job is confirmed only when the notice exists in MS-06 or the job is safely in a retry
   queue. After the fourth failure it stays in `meditrack.referrals.delivery.dlq`.
@@ -88,7 +103,7 @@ bash automation/n8n/run-local.sh
 ```
 
 The script creates the other four credentials (two with new random secrets), imports and publishes
-the workflows, starts Samba AD, DynamoDB Local, Keycloak (with the same n8n client secret), the
+the workflows (MS-05 is not started here, so MS-03 keeps its own overdue detector), starts Samba AD, DynamoDB Local, Keycloak (with the same n8n client secret), the
 temporary databases, MS-06, MS-01, MS-02 and MS-03, and shows the events until `Ctrl+C`.
 
 Since US-58 n8n asks Keycloak for its service token. A n8n container created before that has no

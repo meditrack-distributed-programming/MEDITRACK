@@ -129,15 +129,17 @@ test('a referral goes from the physician to the receiving coordinator, the origi
   await signOut(page)
 
   // 5. An auditor reads in MS-09 who did each step, oldest first, without the summary. MS-09 reads
-  // the events from Kafka a moment after each command, so the search is repeated until all arrived
+  // the events from Kafka a moment after each command, so the search is repeated until all arrived.
+  // The deadline of the test system is one minute: on a slow run MS-05 may also raise an alert
+  // before the receipt, which is right and has its own test (deadline-flow), so it is left out here
   await signIn(page, 'auditor01', 'Audit trail')
+  const rows = page.getByRole('row').filter({ hasNotText: 'Deadline exceeded' })
   await expect(async () => {
     await page.getByLabel('Referral id').fill(id)
     await page.getByRole('button', { name: 'Search', exact: true }).click()
     // The header and the four steps
-    await expect(page.getByRole('row')).toHaveCount(5, { timeout: 3_000 })
+    await expect(rows).toHaveCount(5, { timeout: 3_000 })
   }).toPass({ timeout: 60_000 })
-  const rows = page.getByRole('row')
   const steps = [
     ['Referral submitted', 'Originating physician'],
     ['Receipt confirmed', 'Receiving coordinator'],

@@ -58,7 +58,7 @@ meditrack:
     poll-interval: 2s
   overdue:
     # false = this detector does not run, because MS-05 Tracking and Deadlines raises the alert of
-    # every stage (DeadlineExceeded). It stays on until n8n sends the notices of MS-05
+    # every stage (DeadlineExceeded) and n8n warns the physician. Off wherever MS-05 runs
     enabled: ${RECEIPT_OVERDUE_ENABLED:true}
     # Time a referral can wait to be received before its alert is raised; QA uses a few minutes
     receipt-window: ${RECEIPT_WINDOW:24h}

@@ -39,7 +39,9 @@ services:
     restart: unless-stopped
 
   kafka-init:
-    # Creates the topic and stops. Running it again changes nothing
+    # Creates the topics and stops. Running it again changes nothing. meditrack.referrals.v1 carries
+    # the facts of MS-03, meditrack.deadlines.v1 the alerts of MS-05 (read by n8n and MS-09, so it
+    # exists before MS-05 runs here)
     image: ${REGISTRY}/meditrack/kafka:${KAFKA_TAG}
     depends_on:
       kafka:
@@ -49,6 +51,9 @@ services:
       - >-
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists
         --topic meditrack.referrals.v1 --partitions 3 --replication-factor 1
+        --config retention.ms=604800000 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists
+        --topic meditrack.deadlines.v1 --partitions 3 --replication-factor 1
         --config retention.ms=604800000
     restart: "no"
 

@@ -19,9 +19,13 @@ no rule in hours; its 7-day counter-referral and the 15-day derivation of the IE
 checked yet (they would be one more row of this table). The rule lives in the domain
 (`DeadlinePolicy`).
 
-The SRS gives this job to MS-03 only "until MS-05 exists". MS-03 keeps its own detector
-(`RECEIPT_OVERDUE_ENABLED`) on until n8n sends the notices of `DeadlineExceeded`; then it is
-turned off, so a warning is never lost and never comes twice.
+The SRS gives this job to MS-03 only "until MS-05 exists". Wherever MS-05 runs, the old detector
+of MS-03 is off (`RECEIPT_OVERDUE_ENABLED=false`), so a warning never comes twice.
+
+**Who is warned.** n8n turns each `DeadlineExceeded` into one notice in the inbox of the physician
+who sent the referral (`RECEIPT_OVERDUE` or `REVIEW_OVERDUE`, see `automation/n8n/README.md`). The
+coordinators of the destination, who have to act, see the overdue referrals of their facility in
+their own list and get them live over MQTT (the next parts of MS-05).
 
 ## What is kept, and what is not
 

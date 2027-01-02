@@ -1,0 +1,104 @@
+# Added to compose.yml, compose.referrals.yml and compose.audit.yml when MS-05 is in the branch: the
+# deadline flow. MS-05 follows the referrals and publishes DeadlineExceeded; n8n reads it (workflow
+# referral-events), puts one delivery job in RabbitMQ, and the workflow referral-delivery creates
+# the notice of the physician in MS-06. tests/system/run.sh loads the two workflows with the
+# credentials of this run. The passwords are the random ones of the run.
+services:
+  postgres-ms05:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ms05
+      POSTGRES_USER: ms05
+      POSTGRES_PASSWORD: ${CI_DB_PASSWORD:?set CI_DB_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ms05 -d ms05"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  ms05:
+    build: ../../services/ms05-tracking
+    environment:
+      DB_URL: jdbc:postgresql://postgres-ms05:5432/ms05
+      DB_USERNAME: ms05
+      DB_PASSWORD: ${CI_DB_PASSWORD}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      # One minute instead of 72 hours, so the end-to-end test sees the alert. The review stage
+      # keeps a longer limit: no test leaves a received referral waiting
+      DEADLINE_SUBMITTED: 1m
+      DEADLINE_RECEIVED: 10m
+      DEADLINE_CHECK_EVERY: 5s
+    depends_on:
+      postgres-ms05:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+
+  ms03:
+    environment:
+      # MS-05 finds the overdue referrals now: the old detector of MS-03 stays off, so the physician
+      # never gets the warning twice
+      RECEIPT_OVERDUE_ENABLED: "false"
+
+  rabbitmq:
+    # The work queue between the two workflows of n8n, with the topology of the local environment
+    image: rabbitmq:4.0-management-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: meditrack
+      RABBITMQ_DEFAULT_PASS: ${CI_RABBITMQ_PASSWORD:?set CI_RABBITMQ_PASSWORD}
+      RABBITMQ_DEFAULT_VHOST: meditrack
+    volumes:
+      - ../compose/rabbitmq.conf:/etc/rabbitmq/conf.d/10-meditrack.conf:ro
+      - ../compose/rabbitmq-enabled-plugins:/etc/rabbitmq/enabled_plugins:ro
+    healthcheck:
+      test: ["CMD-SHELL", "rabbitmq-diagnostics -q check_running && rabbitmq-diagnostics -q check_local_alarms"]
+      interval: 5s
+      timeout: 10s
+      retries: 24
+
+  rabbitmq-init:
+    # Imports the exchange, the work queue, the retry queues and the dead-letter queue, and stops
+    image: rabbitmq:4.0-management-alpine
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      RABBITMQ_PASSWORD: ${CI_RABBITMQ_PASSWORD}
+    volumes:
+      - ../compose/rabbitmq-definitions.json:/definitions.json:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        auth=$$(printf 'meditrack:%s' "$$RABBITMQ_PASSWORD" | base64)
+        for i in $$(seq 1 30); do
+          wget -q -O /dev/null --header "Authorization: Basic $$auth" --header 'Content-Type: application/json' \
+            --post-file /definitions.json http://rabbitmq:15672/api/definitions && echo "topology imported" && exit 0
+          sleep 2
+        done
+        echo "the topology was not imported"; exit 1
+    restart: "no"
+
+  n8n:
+    # Same image and settings as the local environment; the services are other containers here
+    image: n8nio/n8n:2.49.8
+    environment:
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_TEMPLATES_ENABLED: "false"
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      MEDITRACK_KEYCLOAK_URL: http://keycloak:8080
+      MEDITRACK_MS06_URL: http://ms06:8086
+      MEDITRACK_MS02_URL: http://ms02:8082
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      rabbitmq-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:5678/healthz || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 36

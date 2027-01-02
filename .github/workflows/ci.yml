@@ -137,6 +137,10 @@ jobs:
       - name: Web client (Vitest) and desktop sign-in (node --test)
         if: steps.gate.outputs.run == 'true' && ((success() || failure()) && needs.scope.outputs.web == 'true')
         run: npx turbo run test:unit --filter=meditrack-web --filter=meditrack-desktop
+      # The JavaScript of the n8n workflows, read from the exported files (no n8n needed)
+      - name: n8n workflow code (node --test)
+        if: steps.gate.outputs.run == 'true' && (success() || failure())
+        run: node --test "automation/n8n/tests/*.test.mjs"
       - uses: actions/upload-artifact@v4
         if: steps.gate.outputs.run == 'true' && always()
         with:
