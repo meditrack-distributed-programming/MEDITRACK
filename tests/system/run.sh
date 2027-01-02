@@ -26,13 +26,15 @@ CI_KEYCLOAK_DB_PASSWORD="$(openssl rand -hex 16)"
 # Shared by MS-01 and MS-11 only: the token of the internal route of the registration saga
 CI_MS11_TOKEN="$(openssl rand -hex 32)"
 CI_RABBITMQ_PASSWORD="$(openssl rand -hex 16)"
+# The own RabbitMQ user of MS-05, which only publishes the live alerts (MQTT)
+CI_MQTT_PASSWORD="$(openssl rand -hex 16)"
 CI_CA_FILE="$(cd "$work" && (pwd -W 2>/dev/null || pwd))/ca.crt"
-export CI_DB_PASSWORD CI_CLIENT_SECRET CI_KEYCLOAK_DB_PASSWORD CI_MS11_TOKEN CI_RABBITMQ_PASSWORD CI_CA_FILE
+export CI_DB_PASSWORD CI_CLIENT_SECRET CI_KEYCLOAK_DB_PASSWORD CI_MS11_TOKEN CI_RABBITMQ_PASSWORD CI_MQTT_PASSWORD CI_CA_FILE
 
 cleanup() {
     status=$?
     logged=(samba-ad keycloak ms01 ms02 ms03 ms06 ms11 web); (( ${#audit[@]} )) && logged+=(ms09)
-    (( ${#notices[@]} )) && logged+=(ms05 n8n)
+    (( ${#notices[@]} )) && logged+=(ms05 n8n rabbitmq)
     if (( status != 0 )); then compose logs --tail 60 "${logged[@]}" || true; fi
     # Volumes are removed only on the disposable machine of the pipeline
     if [[ "${CI:-}" == true ]]; then compose down -v --remove-orphans >/dev/null 2>&1 || true
