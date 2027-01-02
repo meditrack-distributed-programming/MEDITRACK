@@ -53,7 +53,10 @@ function statusInDetail(page: Page, status: string) {
  * - closes a detail that is already open, because an open detail is not asked for again and would
  *   keep showing the old state;
  * - clears the bar and waits for the debounce, so the text really changes and the list asks the
- *   server again.
+ *   server again;
+ * - waits for the debounce again after typing the id, and checks that the open detail is this
+ *   referral (#short id): other tests leave referrals in the same status at the same facility,
+ *   and before the search answers the list still shows all of them.
  */
 async function openReferral(page: Page, id: string, status: string) {
   await expect(async () => {
@@ -64,7 +67,9 @@ async function openReferral(page: Page, id: string, status: string) {
     await page.getByLabel('Search referrals').fill('')
     await page.waitForTimeout(SEARCH_DEBOUNCE_MS + 200)
     await page.getByLabel('Search referrals').fill(id)
+    await page.waitForTimeout(SEARCH_DEBOUNCE_MS + 200)
     await page.getByRole('button', { name: /→/ }).first().click({ timeout: 3_000 })
+    await expect(page.getByRole('article')).toContainText(`#${id.slice(0, 8)}`, { timeout: 3_000 })
     await expect(statusInDetail(page, status)).toBeVisible({ timeout: 3_000 })
   }).toPass({ timeout: 60_000 })
   await expect(page.getByRole('heading', { level: 2 })).toContainText('→')
